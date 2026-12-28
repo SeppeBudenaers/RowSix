@@ -81,7 +81,7 @@ const titles = new Map();
 export function title(id) {
   if (isFile(id)) return Promise.resolve(fileName(id));
   if (!titles.has(id)) titles.set(id, fetch(`https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v=${id}`)
-    .then(r => r.ok ? r.json() : null).then(j => j?.title || 'Untitled film').catch(() => 'Untitled film'));
+    .then(r => r.ok ? r.json() : null).then(j => j?.title || 'Untitled film').catch(() => { setTimeout(() => titles.delete(id), 5000); return 'Untitled film'; }));   // a dropped connection may be tried again
   return titles.get(id);
 }
 
@@ -169,8 +169,10 @@ export class Show {
     const dur = p.getDuration?.() || 0;
     if (st === 0 && dur && pos < dur - 3) { p.seekTo(pos, true); p.playVideo(); return; }
     if (dur && pos > dur + 1.5) return this.finish();
-    // Seeking costs a rebuffer, so only do it when clearly out of step.
-    if (st === 1 && dur && Math.abs(p.getCurrentTime() - pos) > (force ? .7 : 1.6) && t - this.lastSeek > 5000) { this.lastSeek = t; p.seekTo(pos, true); }
+    // Somebody moved the film: follow at once, however soon after the last time.
+    if (force && dur && (st === 1 || st === 3) && Math.abs(p.getCurrentTime() - pos) > .7) { this.lastSeek = t; p.seekTo(pos, true); return; }
+    // Otherwise seeking costs a rebuffer, so only do it when clearly out of step.
+    if (st === 1 && dur && Math.abs(p.getCurrentTime() - pos) > 1.6 && t - this.lastSeek > 5000) { this.lastSeek = t; p.seekTo(pos, true); }
   }
   setVolume(v) {
     v = Math.round(v); if (!this.state || !this.ready || v === this.volume) return;

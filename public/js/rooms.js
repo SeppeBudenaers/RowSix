@@ -76,14 +76,6 @@ function booth(b, m, y, z = -0.32) {
   b.box(m.trim, 2.0, .9, .1, 0, y - .45, z - .03); b.box(mat(0x020203, .2), 1.7, .62, .12, 0, y - .31, z - .04);
 }
 
-function desk(r, b, x, z, m, y = 0) {
-  b.box(m.trim, 0.62, 1.02, 0.16, x, y, z, { solid: true, round: 0.03 }).box(m.trim, .7, .05, .5, x, y, z, { round: .02 });
-  const t = canvasTex(512, 320, (g, w, h) => { g.fillStyle = '#071033'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.font = '800 74px Urbanist'; g.fillText('Programme', 34, 100); g.font = '600 38px Urbanist'; g.fillStyle = '#9fb4ff'; g.fillText('Choose what is on', 34, 156); g.fillStyle = '#f6a800'; g.beginPath(); g.roundRect(34, 206, 190, 72, 14); g.fill(); g.fillStyle = '#071033'; g.font = '800 40px Urbanist'; g.fillText('Press F', 58, 256); });
-  b.box(mat(0x08080a, .25), .66, .44, .035, x, y + 1.02, z + .02, { rx: -.5 });
-  const p = plane(new THREE.MeshBasicMaterial({ map: t }), 0.6, 0.375, x, y + 1.24, z + .042, 0, -.5); r.group.add(p);
-  r.interact.push({ x, y: y + 1.2, z, label: () => 'Choose the programme', act: c => c.remote() });
-}
-
 /* ------------------------------------------------ IMAX */
 export function imax() {
   const W = 24, D = 30.4, rows = 12, pitch = 1.3, rise = 0.42, z0 = -4.2, low = -rows * rise, top = 8.6;
@@ -133,7 +125,7 @@ export function imax() {
   for (let i = 0; i < 5; i++) for (const x of [-9, -5.4, -1.8, 1.8, 5.4, 9]) (i + (x > 0)) % 1 === 0 && (Math.abs(x) !== 5.4 || i % 2 === 0) && downlight(r, b, x, top, -2 - i * 4.6, 0xffe3c2, 62 + i * 22, { cone: [16, 42], reach: 22 });
   // Black masking, a low stage lip and the grey wash of an empty screen.
   for (const s of [-1, 1]) b.box(m.frame, 1.3, 12.6, .2, s * 11.3, low, -29.55); b.box(m.frame, W, .5, .5, 0, low, -29.4).box(led, 20.6, .025, .03, 0, low + .5, -29.13);
-  booth(b, m, 6.5); desk(r, b, 3, -1.3, m);
+  booth(b, m, 6.5);
   // Balustrade along the back row, with a gap for the stairs.
   for (const s of [-1, 1]) { b.box(m.trim, 9.1, .05, .06, s * 5.75, .98, z0 + .12, { round: .02 }); for (let i = 0; i < 6; i++) b.box(m.trim, .04, .98, .04, s * (1.25 + i * 1.8), 0, z0 + .12); b.solid(s < 0 ? -10.3 : 1.2, s < 0 ? -1.2 : 10.3, z0 + .06, z0 + .18, 0, 1); }
   b.flush();
@@ -225,7 +217,7 @@ export function palace() {
   const spots = [];
   for (let i = 0; i < 8; i++) { const z = -6.2 - i * 1.85, y = slope(z); for (const s of [-1, 1]) { for (let k = 0; k < 9; k++) spots.push({ x: s * (1.42 + k * .64), y, z, row: i, col: s < 0 ? 9 - k : 10 + k }); b.solid(s < 0 ? -6.95 : 1.05, s < 0 ? -1.05 : 6.95, z - .3, z + .42, y, y + 1.2); b.box(aisle, .012, .035, .16, s * 1.05, y + .16, z); } }
   spots.sort((a, c) => a.row - c.row || a.col - c.col); seating(r, 'velvet', spots, m);
-  booth(b, m, 5.95); desk(r, b, 2.8, -1.4, { trim: m.wood }); b.flush();
+  booth(b, m, 5.95); b.flush();
   const curtains = [-1, 1].map(s => { const g = drape(6.8, 8.1, 17, .15); g.translate(-s * 3.4, 0, 0); const c = new THREE.Mesh(g, velvet); c.position.set(s * 6.8, 2.5, -25.6); c.receiveShadow = c.castShadow = true; group.add(c); return c; });
   let open = 0;
   r.update = (dt, t, c) => { open += ((c.show ? 1 : 0) - open) * Math.min(1, dt * .9); curtains.forEach(k => { k.scale.x = 1 - open * .9; k.scale.z = 1 + open * .8; }); house.set(c.house); };
@@ -299,7 +291,7 @@ export function starship() {
   group.add(plane(new THREE.MeshBasicMaterial({ map: textTex('DO NOT PRESS', '700 90px Michroma', '#ff5a4d', { w: 1024, h: 160, bg: '#120406' }) }), .9, .14, -5, .72, -.985));
   const holo = new THREE.Mesh(new THREE.IcosahedronGeometry(.34, 2), new THREE.MeshBasicMaterial({ color: 0x42e8ff, wireframe: true, ...GLOW, opacity: .5 })); holo.position.set(5.4, 1.75, -1.6); group.add(holo);
   b.cyl(white, .34, .46, .9, 5.4, 0, -1.6, { solid: true, seg: 32 }).cyl(cyan, .28, .28, .02, 5.4, .9, -1.6, { seg: 32 }); r.lamps.push(lamp(5.4, 1.5, -1.6, 0x40dfff, 2.5, { reach: 5, kind: 'accent' }));
-  booth(b, m, 5.9); desk(r, b, 2.8, -1.4, m); b.flush();
+  booth(b, m, 5.9); b.flush();
   let alarm = 0, press = 0, warp = 0;
   r.props.button = play => { alarm = 3.2; press = 1; play('alarm'); setTimeout(() => { warp = 7; play('warp'); }, 2600); };
   r.interact.push({ x: -4.7, y: 1.1, z: -1.22, label: () => 'Definitely do not press', act: c => c.prop('button') });
@@ -351,7 +343,6 @@ export function drivein() {
     b.cyl(steel, .03, .045, 1.25, c.x + 1.95, 0, c.z, { seg: 12 }).cyl(M.dark, .16, .2, .08, c.x + 1.95, 0, c.z).box(steel, .2, .27, .13, c.x + 1.95, 1.2, c.z, { round: .04 }).box(M.dark, .15, .14, .02, c.x + 1.95, 1.29, c.z + .06);
   });
   for (const [x, z] of [[-26, -8], [-26, -34]]) r.lamps.push(lamp(x, 34, z, 0x9db8ff, 420, { to: [0, 0, z - 4], cone: [40, 70], reach: 95, kind: 'moon' }));
-  desk(r, b, 2.8, -1.8, { trim: steel });
   // Festoon lights and trees.
   const bulbs = []; for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { b.cyl(wood, .07, .1, 5, s * 16.3, 0, -5 - i * 12, { seg: 10 }); r.lamps.push(lamp(s * 15.6, 4, -11 - i * 10, 0xffb25c, 15, { reach: 13 })); if (i < 3) for (let k = 0; k <= 18; k++) { const t = k / 18; bulbs.push({ x: s * 16.3, y: 4.85 - Math.sin(t * Math.PI) * 1.1, z: -5 - (i + t) * 12 }); } }
   group.add(instanced(new THREE.SphereGeometry(.05, 10, 8), warm, bulbs, false)); trees(group, 110, i => { const s = i % 3; return { x: s === 2 ? -44 + rand() * 88 : (s ? 1 : -1) * (20.5 + rand() * 20), y: -.2, z: s === 2 ? -52 - rand() * 18 : 2 - rand() * 62, s: .75 + rand() * .75, ry: rand() * 6 }; });

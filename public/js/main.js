@@ -3,19 +3,21 @@ import { useLamps, dimLamps, lampUniforms } from './lamps.js';
 import { clamp, damp } from './kit.js';
 import { DOOR, imax, palace, starship, drivein } from './rooms.js';
 import { LOBBY, SHOP, VENUES, lobby } from './lobby.js';
-import { ITEMS, Toss, makeItem, morsel } from './items.js';
-import { shareFile, still, ACCEPT } from './films.js';
+import { ITEMS, FLAVORS, Toss, makeItem, morsel, nameOf } from './items.js';
+import { shareFile, still, isFile, ACCEPT } from './films.js';
 import { Post, Mirror, polish } from './post.js';
 import { Beam } from './beam.js';
 import { Person } from './people.js';
-import { Show, resolveLink, videoIn, title } from './show.js';
+import { Show, title } from './show.js';
+import { youtubeApp } from './youtube.js';
+import { peek, ready } from './peek.js';
 import * as sfx from './audio.js';
 
 const $ = id => document.getElementById(id);
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('rowsix.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('rowsix.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const EMOTES = ['👏', '😂', '😱', '😭', '❤️', '🤫'];
 const COLORS = ['#c8374a', '#e8a33c', '#3f9d6b', '#2f86b8', '#7b55b5', '#d9d0bd'];
-const KEYS = [['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['R', 'remote and queue'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T', 'chat'], ['1 to 6', 'react'], ['Wheel', 'zoom'], ['C', 'mouse on the film, to skip an ad']];
+const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['R', 'queue'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T', 'chat'], ['1 to 6', 'react'], ['Wheel', 'zoom'], ['C', 'mouse on the film, to skip an ad']];
 
 /* ---------------------------------------------------------------- Scene */
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, alpha: true, powerPreference: 'high-performance' });
@@ -29,7 +31,7 @@ const hemi = new THREE.HemisphereLight(0xffffff, 0x222222, 1), key = new THREE.S
 key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0006; key.shadow.normalBias = 0.04; key.shadow.camera.near = 0.4;
 scene.add(hemi, key, key.target);
 
-const me = { pos: new THREE.Vector3(0, 0, 6.2), vy: 0, yaw: 0, pitch: 0.04, zone: 'lobby', seat: null, held: null, load: 1, bob: 0, fov: 68, moving: 0, name: 'Guest', ticket: null };
+const me = { pos: new THREE.Vector3(0, 0, 6.2), vy: 0, yaw: 0, pitch: 0.04, zone: 'lobby', seat: null, held: null, flavor: 0, load: 1, bob: 0, fov: 68, moving: 0, name: 'Guest', ticket: null };
 const cells = new Map(), NONE = [];
 const rooms = {}, people = new Map(), shows = {}, interactables = [], colliders = [], beams = {}, slides = {};
 let mode = 'start', socket, myId = null, offset = 0, bestRtt = Infinity, lanUrl = null, online = false, show, foyer, house = 1, fade = 1, volume = store.get('volume', 80), speed = store.get('speed', 100), low = store.get('low', false), locked = false, gameLock = false;
@@ -128,7 +130,7 @@ function drawSlide(name, time) {
       g.fillStyle = '#ffb52a'; g.font = '700 40px Urbanist'; g.fillText('Time for popcorn. Press R to go on.', W / 2, 408);
     } else {
       grad.addColorStop(0, '#0b1030'); grad.addColorStop(1, '#04050e'); g.fillStyle = grad; g.fillRect(0, 0, W, H); g.fillStyle = v.color; g.font = v.font; g.fillText(v.title, W / 2, 235, 880); g.fillStyle = '#f2f4ff'; g.font = '600 40px Urbanist';
-      (want === 'stuck' ? ['This programme will not play here.', 'Press R to choose another.'] : ['Take a seat.', 'The show starts when you do.']).forEach((l, k) => g.fillText(l, W / 2, 372 + k * 56));
+      (want === 'stuck' ? ['This programme will not play here.', 'Press Esc and pick another.'] : ['Take a seat.', 'The show starts when you do.']).forEach((l, k) => g.fillText(l, W / 2, 372 + k * 56));
     }
   }
   s.t.needsUpdate = true;
@@ -159,7 +161,7 @@ const receive = {
     for (const p of m.players) people.set(p.id, new Person(p, scene));
     Object.assign(shows, m.shows); if (show?.room) show.setState(shows[show.room]);
     if (connect.told) note('Connected again.'); connect.told = false;
-    sendMove(true); if (me.held) send({ type: 'hold', item: me.held }); if (me.seat) send({ type: 'sit', seat: me.seat.id });
+    sendMove(true); if (me.held) send({ type: 'hold', item: me.held, flavor: me.flavor }); if (me.seat) send({ type: 'sit', seat: me.seat.id });
     refreshRemote();
   },
   pong(m) { const rtt = (performance.now() - m.c) / 1000; if (rtt < bestRtt * 1.1) { bestRtt = Math.min(bestRtt, rtt); offset = m.now + rtt / 2 - Date.now() / 1000; } },
@@ -177,8 +179,8 @@ const receive = {
   note(m) { if (m.room === me.zone) note(m.text); },
   chat(m) { note(m.text, m.name); people.get(m.id)?.say(m.text); sfx.play('pop', .5); },
   emote(m) { const p = people.get(m.id); if (p) react(p, m.n); },
-  throw(m) { launch(m.item, new THREE.Vector3(...m.p), new THREE.Vector3(...m.v), new THREE.Vector3(...m.w), `${m.id}-${m.n}`, m.id, m.load); const p = people.get(m.id); if (p) p.fling = 1; },
-  hold(m) { people.get(m.id)?.hold(m.item); },
+  throw(m) { launch(m.item, new THREE.Vector3(...m.p), new THREE.Vector3(...m.v), new THREE.Vector3(...m.w), `${m.id}-${m.n}`, m.id, m.load, m.flavor); const p = people.get(m.id); if (p) p.fling = 1; },
+  hold(m) { people.get(m.id)?.hold(m.item, m.flavor); },
   eat(m) { const p = people.get(m.id); if (p) p.eat = 1; },
   share(m) { const q = asks.get(m.ref); asks.delete(m.ref); if (m.error) q?.no(new Error(m.error)); else q?.ok(m); },
   sharing(m) { arriving.set(m.id, m.done); refreshRemote(); },
@@ -278,19 +280,19 @@ function look() {
     const score = to.divideScalar(d || 1).dot(dir) - d * .035 + bonus + (key === last ? .035 : 0);
     if (score > best && label) { best = score; target = { key, label, act, station }; }
   };
-  for (const i of interactables) if (i.zone === me.zone || (i.door && i.door === me.zone)) { const l = i.label(me); if (l) test(i, i.at, i.reach, l, () => i.act(actions), .06, i.half, i.station); }
-  if (!me.held) for (const b of toss.bodies) if (b.still > .4) test(b, b.p, 2.6, `Pick up ${b.load ? ITEMS[b.kind].name : 'the empty'}`, () => { hold(b.kind, b.load / b.d.count, b.p); actions.prop('take:' + b.id); }, .08);
+  for (const i of interactables) if (i.zone === me.zone || (i.door && i.door === me.zone)) { if (i.station) i.station.point(camera.position, dir); const l = i.label(me); if (l) test(i, i.at, i.reach, l, () => i.act(actions), .06, i.half, i.station); }
+  if (!me.held) for (const b of toss.bodies) if (b.still > .4) test(b, b.p, 2.6, `Pick up ${b.load ? nameOf(b.kind, b.flavor) : 'the empty'}`, () => { hold(b.kind, b.load / b.d.count, b.p, b.flavor); actions.prop('take:' + b.id); }, .08);
   if (me.zone !== 'lobby') {
     const busy = takenSeats(), p = new THREE.Vector3();
     for (const s of rooms[me.zone].seats) if (!s.taken && !busy.has(s.id)) { p.copy(s.world); p.y += .75; test(s, p, 2.4, `Sit in ${s.label}`, () => send({ type: 'sit', seat: s.id })); }
   }
 }
 const actions = {
-  remote: () => openPanel('remote'), invite: () => openPanel('invite'), sound: s => sfx.play(s), say: t => note(t),
+  invite: () => openPanel('invite'), sound: s => sfx.play(s), say: t => note(t),
   prop: n => { runProp(n); send({ type: 'prop', name: n }); },
   give: (k, st) => {
-    const again = me.held === k; sfx.play(ITEMS[k].get);
-    if (again) { me.fillFrom = me.load; me.load = 1; act.fill = 1; } else { const from = st?.take(); hold(k, 1, from); if (!actions.told) { actions.told = 1; helpKeys([['E', ITEMS[k].eat === 'sip' ? 'sip' : 'eat'], ['Click', 'throw, hold for harder'], ['X', 'put away']], 9000); } }
+    const f = st?.flavor || 0, again = me.held === k && me.flavor === f; sfx.play(ITEMS[k].get);
+    if (again) { me.fillFrom = me.load; me.load = 1; act.fill = 1; } else { const from = st?.take(); hold(k, 1, from, f); if (!actions.told) { actions.told = 1; helpKeys([['E', ITEMS[k].eat === 'sip' ? 'sip' : 'eat'], ['Click', 'throw, hold for harder'], ['X', 'put away']], 9000); } }
   },
   ticket: () => {
     const names = Object.keys(VENUES), n = names[Math.floor(Math.random() * 4)], list = rooms[n].seats.filter(s => !s.taken), s = list[Math.floor(Math.random() * list.length)];
@@ -305,7 +307,7 @@ const hand = new THREE.Group(), slot = new THREE.Group(), limb = new THREE.Group
 const act = { take: 0, eat: 0, fling: 0, fill: 0 }, from = new THREE.Vector3(), bits = {}; let wind = 0, winding = false, eating = false, down = 1, lagX = 0, lagY = 0, lastYaw = 0, lastPitch = 0, sleeve;
 let toss, throws = 0;
 function makeHand() {
-  for (const k in ITEMS) { const g = makeItem(k); g.traverse(o => { o.castShadow = false; }); if (k === 'nachos') g.rotation.x = .3; slot.add(g); hand.userData[k] = g; if (ITEMS[k].eat !== 'sip') { const m = bits[k] = morsel(k); m.visible = false; hand.add(m); } }
+  for (const k in ITEMS) for (let f = 0; f < (FLAVORS[k]?.length || 1); f++) { const g = makeItem(k, false, f); g.traverse(o => { o.castShadow = false; }); if (k === 'nachos') g.rotation.x = .3; slot.add(g); hand.userData[k + f] = g; if (ITEMS[k].eat !== 'sip') { const m = bits[k] = morsel(k); m.visible = false; hand.add(m); } }
   // Your own arm: a sleeve in the colour of your jumper and a hand around the snack.
   const skin = new THREE.MeshStandardMaterial({ color: 0xd9a884, roughness: .75 }); sleeve = new THREE.MeshStandardMaterial({ color: COLORS[1], roughness: .95 }); const part = (g, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const k = new THREE.Mesh(g, m); k.position.set(x, y, z); k.rotation.set(rx, ry, rz); limb.add(k); return k; };
   const arm = new THREE.Vector3(.17, -.27, .36), wrist = new THREE.Vector3(.085, -.075, .055), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), wrist.clone().sub(arm).normalize());
@@ -320,26 +322,27 @@ function makeHand() {
     top: (x, z) => zoneOf(x, z) === 'lobby' ? z < -9 ? 3.5 : z < -4.6 ? 4.3 : 7 : { imax: 8.6, palace: 7.6, starship: 6.8, drivein: 99 }[zoneOf(x, z)],
     boxes: (p, pad) => { const z = zoneOf(p.x, p.z); const near = cells.get(Math.floor(p.x) * 1000 + Math.floor(p.z)); return !near ? NONE : near.filter(c => (c.door ? c.door.open < .55 : c.zone === z) && p.x > c.x0 - pad && p.x < c.x1 + pad && p.z > c.z0 - pad && p.z < c.z1 + pad && p.y > c.y0 - pad && p.y < c.y1 + pad); },
     people: b => { const l = [...people.values()].filter(p => p.id !== b.owner).map(p => ({ p: p.pos, h: p.seat ? 1.35 : 1.8, who: p })); if (b.owner !== 'me') l.push({ p: me.pos, h: me.seat ? 1.35 : 1.8 }); return l; },
-    bonk: (c, b) => { if (c.who) { c.who.bump = 1; sfx.play('pop', near(c.p)); } else { gesture.kick = 1; sfx.play('thud'); note(`${people.get(b.owner)?.name || 'Somebody'} hit you with ${ITEMS[b.kind].name}.`); } },
+    bonk: (c, b) => { if (c.who) { c.who.bump = 1; sfx.play('pop', near(c.p)); } else { gesture.kick = 1; sfx.play('thud'); note(`${people.get(b.owner)?.name || 'Somebody'} hit you with ${nameOf(b.kind, b.flavor)}.`); } },
     sound: (n, p, k) => sfx.play(n, near(p) * k),
   });
 }
-function hold(k, load = 1, at) {
-  me.held = k; me.load = load; wind = 0; winding = false; act.eat = 0; act.fill = 0;
-  for (const n in ITEMS) hand.userData[n].visible = n === k; if (k) { hand.userData[k].userData.fill?.(load); act.fling = 0; }
+const inHand = () => me.held && hand.userData[me.held + me.flavor];
+function hold(k, load = 1, at, flavor = 0) {
+  me.held = k; me.load = load; me.flavor = flavor; wind = 0; winding = false; act.eat = 0; act.fill = 0;
+  for (const g of slot.children) g.visible = false; if (k) { inHand().visible = true; inHand().userData.fill?.(load); act.fling = 0; }
   // It travels from where it stood into your hand.
   if (k && at) { act.take = 1; from.copy(camera.worldToLocal(at.clone())); } else act.take = 0;
-  send({ type: 'hold', item: k });
+  send({ type: 'hold', item: k, flavor });
 }
-function launch(kind, p, v, spin, id, owner, load) { sfx.play('throw', near(p)); if (kind === 'handful') toss.handful(p, v); else toss.throw(kind, p, v, spin, id, owner, load); }
+function launch(kind, p, v, spin, id, owner, load, flavor) { sfx.play('throw', near(p)); if (kind === 'handful') toss.handful(p, v); else toss.throw(kind, p, v, spin, id, owner, load, flavor); }
 /** The whole thing leaves your hand; a handful only works with popcorn. `power` 0..1. */
 function throwHeld(handful, power = 0) {
-  if (!me.held || act.take > .4 || (handful && (me.held !== 'popcorn' || me.load < .02))) return; camera.getWorldDirection(dir); const kind = handful ? 'handful' : me.held, load = me.load, R = Math.random;
+  if (!me.held || act.take > .4 || (handful && (me.held !== 'popcorn' || me.load < .02))) return; camera.getWorldDirection(dir); const kind = handful ? 'handful' : me.held, load = me.load, flavor = me.flavor, R = Math.random;
   const right = new THREE.Vector3(-dir.z, 0, dir.x).normalize(), p = camera.position.clone().addScaledVector(dir, .55).addScaledVector(right, .16); p.y -= .08;
   const v = dir.clone().multiplyScalar(handful ? 7 : 7.5 + power * 7.5).add(new THREE.Vector3(me.vx || 0, handful ? 2.2 : 2, me.vz || 0)), w = right.clone().multiplyScalar(-(4 + power * 7 + R() * 3)).add(new THREE.Vector3((R() - .5) * 3, (R() - .5) * 4, (R() - .5) * 3)), n = ++throws;
-  if (handful) { me.load = Math.max(0, me.load - .11); hand.userData.popcorn.userData.fill(me.load); gesture.kick = 1; } else hold(null);
+  if (handful) { me.load = Math.max(0, me.load - .11); inHand().userData.fill(me.load); gesture.kick = 1; } else hold(null);
   act.fling = 1; if (power > .5) sfx.play('whoosh');
-  launch(kind, p, v, w, `${myId}-${n}`, 'me', load); send({ type: 'throw', item: kind, n, load, p: p.toArray(), v: v.toArray(), w: w.toArray() });
+  launch(kind, p, v, w, `${myId}-${n}`, 'me', load, flavor); send({ type: 'throw', item: kind, n, load, flavor, p: p.toArray(), v: v.toArray(), w: w.toArray() });
 }
 function bite() {
   if (!me.held || act.eat || act.take > .2 || act.fill) return;
@@ -359,7 +362,7 @@ function moveHand(dt) {
   hand.position.set(.255 + lagX + Math.cos(me.bob) * .008 * swing + w * .1 - (sip ? up * .235 : up * .05) - f2 * .16, -.245 + lagY + Math.sin(elapsed * 1.5) * .002 + Math.abs(Math.sin(me.bob)) * .013 * swing - down * .42 + w * .1 + (sip ? up * .02 : up * .035) + f2 * .12 - gesture.kick * .03, -.54 + w * .17 + (sip ? up * .2 : up * .03) - f2 * .3 - gesture.kick * .05);
   hand.rotation.set(clamp(me.pitch, -.6, .2) * -.3 + w * .75 + (sip ? up * .5 : 0) - f2 * 1.1, -.12 + lagX * 2, -lagX * 2.4 + w * -.25);
   const [gx, gy, gz] = GRIP[me.held] || GRIP.soda; limb.position.set(damp(limb.position.x, gx, 14, dt), damp(limb.position.y, gy, 14, dt), damp(limb.position.z, gz, 14, dt));
-  const it = me.held && hand.userData[me.held]; slot.position.set(0, 0, 0); slot.rotation.set(0, 0, 0); slot.scale.setScalar(1);
+  const it = inHand(); slot.position.set(0, 0, 0); slot.rotation.set(0, 0, 0); slot.scale.setScalar(1);
   if (act.take) { const t = ease(1 - act.take); hand.updateMatrix(); arc.copy(from).applyMatrix4(hand.matrix.clone().invert()); slot.position.copy(arc).multiplyScalar(1 - t); slot.position.y += Math.sin(t * Math.PI) * .1; slot.rotation.y = (1 - t) * 4; slot.scale.setScalar(1.25 - .25 * t); }
   if (act.fill) { const k = me.fillFrom + (1 - me.fillFrom) * (1 - act.fill); it?.userData.fill?.(k); slot.position.y = Math.abs(Math.sin(act.fill * 22)) * .006 * act.fill; } else if (me.filled !== act.fill) it?.userData.fill?.(me.load); me.filled = act.fill;
   for (const k in bits) { const m = bits[k], on = me.held === k && act.eat > 0 && e < .62; m.visible = on; if (on) { const t = ease(e / .62); hand.updateMatrix(); arc.copy(MOUTH).applyMatrix4(hand.matrix.clone().invert()); m.position.set(0, k === 'nachos' ? .05 : .12 - (1 - me.load) * .1, 0).lerp(arc, t); m.position.y += Math.sin(t * Math.PI) * .07; m.rotation.set(t * 3, t * 2, 0); m.scale.setScalar(t < .12 ? t / .12 : t > .85 ? Math.max(.01, 1 - (t - .85) * 3) : 1); } }
@@ -394,19 +397,46 @@ async function grab(clicked) {
 }
 /** The mouse is loose while you walk: the pointer shows, and a click takes it back. */
 function showFree() { const free = mode === 'walk' && !locked; document.body.classList.toggle('free', free); $('free').textContent = refusals > 1 ? 'Drag to look around' : 'Click to look around'; $('free').hidden = !free; }
+/* The tablet: Esc brings it up on its home screen, R straight on the queue. */
+const APPS = ['home', 'youtube', 'movies', 'remote', 'invite', 'settings'];
+let ducked = false, tube;
 function openPanel(id) {
-  if (id === 'remote' && me.zone === 'lobby') { if (mode === 'walk') return note('Walk into a room first. The remote works the screen you are in front of.'); }
-  document.body.classList.remove('touch'); $('touch-done').hidden = true;
-  for (const p of document.querySelectorAll('.panel')) p.hidden = p.id !== id;
-  mode = 'panel'; wanted++; winding = eating = false; showFree(); keys.clear(); held.clear(); document.exitPointerLock?.(); $('p-remote').disabled = me.zone === 'lobby';
-  if (id === 'remote') { refreshRemote(); $('r-status').textContent = ''; }
-  if (id === 'invite') fillInvite();
+  const fresh = $('tablet').hidden; if (fresh) sfx.play('pop', .4); tube.closePreview();
+  document.body.classList.remove('touch'); $('touch-done').hidden = true; $('chat').hidden = true; $('tablet').hidden = false; for (const a of APPS) $(a).hidden = a !== id;
+  mode = 'panel'; wanted++; winding = eating = false; showFree(); keys.clear(); held.clear(); document.exitPointerLock?.(); $('t-home').disabled = id === 'home';
+  $('t-place').textContent = me.zone === 'lobby' ? 'Lobby' : VENUES[me.zone].title; tick(); refreshRemote(); if (id === 'invite') fillInvite(); if (id === 'youtube') tube.show();
 }
-function resume() { for (const p of document.querySelectorAll('.panel')) p.hidden = true; $('chat').hidden = true; mode = 'walk'; document.body.classList.remove('touch'); $('touch-done').hidden = true; document.activeElement?.blur?.(); grab(); }
+function resume() { tube.closePreview(); $('tablet').hidden = true; for (const a of APPS) $(a).hidden = true; $('chat').hidden = true; mode = 'walk'; document.body.classList.remove('touch'); $('touch-done').hidden = true; document.activeElement?.blur?.(); grab(); }
+/** What moves by itself on the tablet: the clock and the progress of the film. */
+function tick() {
+  if ($('tablet').hidden) return; $('t-time').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const s = shows[me.zone], d = s ? length(s) : 0;
+  for (const el of scrubs) {
+    el.hidden = !d; if (d) ready(s.ids[s.index]); if (!d || el.held) continue; const at = clamp(place(s), 0, d), r = el.querySelector('input'); r.max = Math.floor(d); r.value = at; paint(el, at, d);
+  }
+}
+setInterval(tick, 500);
+/* The timeline: drag to look for a moment; the film moves for everybody when you let go. */
+const scrubs = [...document.querySelectorAll('.scrub')], place = s => s.t + (s.playing ? now() - s.stamp : 0), length = s => show?.state === s && show.ready && show.loaded === s.ids[s.index] ? show.player.getDuration?.() || 0 : 0;
+const stamp = t => { t = Math.floor(t); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, z = String(t % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${z}` : `${m}:${z}`; };
+function paint(el, at, d) { el.querySelector('output').textContent = stamp(at); el.lastElementChild.textContent = stamp(d); const r = el.querySelector('input'); r.style.setProperty('--at', at / d * 100 + '%'); r.setAttribute('aria-valuetext', `${stamp(at)} of ${stamp(d)}`); }
+for (const el of scrubs) {
+  const r = el.querySelector('input'), tip = el.querySelector('b'), pic = peek(tip.firstChild); let film = null, late;
+  const look = t => { const s = shows[me.zone], id = s?.ids[s.index]; if (!id || !+r.max) return; const w = r.offsetWidth, k = clamp(t / r.max), half = Math.min(112, w / 2); tip.hidden = false; tip.lastChild.textContent = stamp(t); tip.style.left = clamp(9 + k * (w - 18), half, w - half) + 'px'; pic.show(id, t, !(arriving.get(id) < 100)); };
+  const away = () => { tip.hidden = true; pic.stop(); };
+  const go = () => { clearTimeout(late); const s = shows[me.zone]; el.held = false; away(); if (s && s.ids[s.index] === film) ctl('seek', { t: Math.min(+r.value, Math.max(0, r.max - 2)) }); };
+  r.oninput = () => { const s = shows[me.zone]; if (!el.held) film = s?.ids[s.index]; el.held = true; clearTimeout(late); paint(el, +r.value, +r.max); look(+r.value); };
+  r.onchange = go;
+  // Arrow keys step 5 seconds, with Shift 1 second; a held key is sent once it rests.
+  r.onkeydown = e => { const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key]; if (!by) return; e.preventDefault(); r.value = +r.value + by * (e.shiftKey ? 1 : 5); r.oninput(); late = setTimeout(go, 300); };
+  r.onpointermove = e => { if (el.held) return; const b = r.getBoundingClientRect(); look(clamp((e.clientX - b.left - 9) / (b.width - 18)) * r.max); };
+  r.onpointerleave = () => { if (!el.held) away(); };
+}
+const here = () => me.zone === 'lobby' ? 'Walk into a room first' : null;
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === $('view'); if (locked) { lockedAt = performance.now(); wanted++; }
   // Esc opens the menu. Switching to another window only lets go of the mouse.
-  if (!locked && mode === 'walk') { winding = eating = false; keys.clear(); held.clear(); if (document.hasFocus()) openPanel('pause'); }
+  if (!locked && mode === 'walk') { winding = eating = false; keys.clear(); held.clear(); if (document.hasFocus()) openPanel('home'); }
   showFree();
 });
 addEventListener('focus', () => { if (mode === 'walk' && !locked) showFree(); });
@@ -416,7 +446,8 @@ $('view').addEventListener('click', () => { if (mode === 'panel' || mode === 'ch
 const ctl = (op, more = {}) => send({ type: 'ctl', room: me.zone, op, ...more });
 let queueKey = '';
 function refreshRemote() {
-  const s = shows[me.zone]; if ($('remote').hidden || !s) return;
+  if ($('tablet').hidden) return; const s = shows[me.zone]; refreshHome(s); refreshMovies(s); if ($('remote').hidden) return;
+  $('remote').classList.toggle('lobby', !s); if (!s) { $('r-room').textContent = 'Queue'; $('r-now').textContent = 'Every room has its own queue. Walk into a room to see what is on.'; return; }
   $('r-room').textContent = VENUES[me.zone].title; $('r-toggle').textContent = s.playing || s.waiting ? 'Pause' : 'Play';
   title(s.ids[s.index]).then(t => { $('r-now').textContent = (s.started ? s.waiting ? 'Coming in: ' : s.playing ? 'Now showing: ' : 'Paused: ' : 'Up first: ') + t; });
   for (const li of $('r-queue').children) { const d = arriving.get(li.dataset.id), el = li.querySelector('.coming'); if (el) el.textContent = d === undefined || d >= 100 ? '' : `${d}% in`; }
@@ -440,37 +471,45 @@ function refreshRemote() {
     refreshRemote.seen?.disconnect(); const seen = refreshRemote.seen = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { seen.unobserve(e.target); title(e.target.dataset.id).then(t => { e.target.querySelector('.name').textContent = t; }); } }, { root: list });
     [...list.children].forEach((li, i) => { li.dataset.id = s.ids[i]; seen.observe(li); });
   }
-  $('r-recent').replaceChildren(...store.get('recent', []).map(r => { const b = document.createElement('button'); b.type = 'button'; b.textContent = r.name; b.onclick = () => load(r.link); return b; }));
 }
-async function load(link, replace) {
-  if (!link.trim()) return; const zone = me.zone, busy = v => { $('r-go').disabled = $('r-add').disabled = v; }; $('r-status').textContent = 'Looking up the link…'; busy(true);
-  try {
-    // A video opened from a list or mix queues as just that video.
-    const one = replace ? null : videoIn(link), r = one ? { ids: [one], index: 0 } : await resolveLink(link); if (me.zone !== zone) return;
-    const name = await title(r.ids[0]) + (r.ids.length > 1 ? ` and ${r.ids.length - 1} more` : ''); if (me.zone !== zone) return;
-    if (replace) ctl('load', { ids: r.ids, index: r.index }); else ctl('add', { ids: r.ids });
-    $('r-status').textContent = !replace ? `Added ${name}.` : r.partial === 'mix' ? 'YouTube has no mix for this video, so only the video itself is on.' : r.partial ? 'Only this one video is on. The playlist in the link is private: set it to unlisted on YouTube and paste it again.' : r.ids.length > 1 ? `${r.ids.length} films in the programme.` : 'One film in the programme.';
-    store.set('recent', [{ link: link.trim(), name }, ...store.get('recent', []).filter(x => x.link !== link.trim())].slice(0, 5)); $('r-link').value = ''; refreshRemote();
-  } catch (e) { $('r-status').textContent = e.message === 'offline' ? 'YouTube is out of reach. Check the internet connection.' : e.message; } finally { busy(false); }
+function refreshHome(s) {
+  $('h-room').textContent = s ? s.waiting ? 'The film is coming in' : s.started ? s.playing ? 'Now showing' : 'Paused' : 'Up first' : 'RowSix'; $('h-now').classList.toggle('lobby', !s);
+  $('h-toggle').textContent = s?.playing || s?.waiting ? 'Pause' : 'Play'; if (!s) { $('h-title').textContent = 'Welcome to the cinema'; $('h-next').textContent = 'Walk into a room to choose what is on. You can already look around on YouTube.'; $('h-still').removeAttribute('src'); return; }
+  const id = s.ids[s.index], next = s.ids[s.index + 1], src = still(id); if ($('h-still').getAttribute('src') !== src) $('h-still').src = src; title(id).then(t => { if (shows[me.zone]?.ids[shows[me.zone].index] === id) $('h-title').textContent = t; });
+  if (next) title(next).then(t => { const q = shows[me.zone]; if (q?.ids[q.index + 1] === next) $('h-next').textContent = 'Next: ' + t; }); else $('h-next').textContent = 'Nothing queued after this one';
 }
+/** Films people brought along, in the queue of this room. */
+function refreshMovies(s) {
+  if ($('movies').hidden) return; $('r-share').disabled = !s; const list = s ? s.ids.map((id, i) => ({ id, i })).filter(f => isFile(f.id)) : [];
+  $('m-count').textContent = !s ? 'Walk into a room to share a film there.' : list.length ? 'Shared in this room' : 'No films shared in this room yet';
+  $('m-list').replaceChildren(...list.map(({ id, i }) => {
+    const li = document.createElement('li'), text = document.createElement('span'), b = document.createElement('b'), small = document.createElement('small'), d = arriving.get(id), on = i === s.index; title(id).then(t => { b.textContent = t; });
+    small.textContent = [s.by[i] && `Added by ${s.by[i]}`, on ? 'on now' : i < s.index ? 'already shown' : 'in the queue', d < 100 && `${d}% in`].filter(Boolean).join(', '); text.append(b, small); li.append(text);
+    if (!on) for (const [label, act] of [['Play now', () => ctl('jump', { index: i })], ['Remove', () => ctl('remove', { index: i, id })]]) { const k = document.createElement('button'); k.type = 'button'; k.textContent = label; k.onclick = act; li.append(k); }
+    return li;
+  }));
+}
+
 /* A film from your own computer: button in the remote, or drop the file on the window. */
-const asks = new Map(), arriving = new Map(); let sharing = null, askNo = 0;
-$('r-file').accept = ACCEPT; $('r-share').onclick = () => $('r-file').click(); $('r-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) shareFilm(f); };
+const asks = new Map(), arriving = new Map(), waiting = []; let sharing = null, askNo = 0;
+$('r-file').accept = ACCEPT; $('r-share').onclick = () => $('r-file').click(); $('r-file').onchange = e => { const f = [...e.target.files]; e.target.value = ''; for (const k of f) shareFilm(k); };
 const span = s => s < 90 ? 'about a minute' : s < 5400 ? `about ${Math.round(s / 60)} minutes` : `about ${(s / 3600).toFixed(1)} hours`;
-async function shareFilm(file) {
-  const zone = me.zone, say = t => { $('r-share-status').textContent = t; };
-  if (zone === 'lobby') return note('Walk into a room first, then share the film there.'); if (sharing) return say('One film at a time. Wait for the first one to finish.');
-  sharing = file; $('r-share').disabled = true;
+/** One film at a time; more of them line up. */
+async function shareFilm(file, zone = me.zone) {
+  const say = t => { $('r-share-status').textContent = t + (waiting.length ? ` ${waiting.length} more to go.` : ''); };
+  if (zone === 'lobby') return note('Walk into a room first, then share the film there.');
+  if (sharing) { waiting.push([file, zone]); return; }
+  sharing = file; $('m-send').hidden = false; $('m-name').textContent = file.name; const fill = $('m-send').querySelector('i'); fill.style.width = 0;
   try {
     await shareFile(file, info => new Promise((ok, no) => { const ref = ++askNo; asks.set(ref, { ok, no }); send({ type: 'share', ref, ...info }); setTimeout(() => { if (asks.delete(ref)) no(new Error('RowSix did not answer. Try again.')); }, 10000); }),
-      id => send({ type: 'ctl', room: zone, op: 'add', ids: [id] }),
-      s => say(s.stage === 'check' ? 'Checking whether browsers can play it…' : s.stage === 'removed' ? 'The film was taken out of the queue, so sharing stopped.' : s.stage === 'done' ? `Everything is in.${s.silent ? ' No sound was found in it, so it may play silently.' : ' You can close this window now.'}`
-        : `${Math.floor(s.done * 100)}% shared. ${s.soon < 20 ? 'You can start watching now.' : `Start in ${span(s.soon)} to watch without a break.`} Keep this window open.${s.silent ? ' No sound was found in it, so it may play silently.' : ''}`));
-  } catch (e) { say(e.message); if ($('remote').hidden) note(e.message); } finally { sharing = null; $('r-share').disabled = false; }
+      id => { if (me.zone !== zone) note(`Go back to ${VENUES[zone].title} to add the film there.`); send({ type: 'ctl', room: zone, op: 'add', ids: [id] }); },
+      s => { if (s.done) fill.style.width = s.done * 100 + '%'; say(s.stage === 'check' ? 'Checking whether browsers can play it…' : s.stage === 'removed' ? 'The film was taken out of the queue, so sharing stopped.' : s.stage === 'done' ? `Everything is in.${s.silent ? ' No sound was found in it, so it may play silently.' : ''}`
+        : `${Math.floor(s.done * 100)}% shared. ${s.soon < 20 ? 'You can start watching now.' : `Start in ${span(s.soon)} to watch without a break.`} Keep RowSix open until it is all in.${s.silent ? ' No sound was found in it, so it may play silently.' : ''}`); });
+  } catch (e) { say(`${file.name}: ${e.message}`); if ($('movies').hidden) note(e.message); } finally { sharing = null; $('m-send').hidden = true; const n = waiting.shift(); if (n) shareFilm(...n); }
 }
 addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); document.body.classList.add('drop'); } });
 addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
-addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('drop'); const f = e.dataTransfer.files[0]; if (!f || mode === 'start') return; if (me.zone !== 'lobby') openPanel('remote'); shareFilm(f); });
+addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('drop'); const files = [...e.dataTransfer.files]; if (!files.length || mode === 'start') return; if (me.zone !== 'lobby') openPanel('movies'); for (const f of files) shareFilm(f); });
 
 function fillInvite() {
   const localhost = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname), base = localhost ? lanUrl : location.origin;
@@ -480,25 +519,29 @@ function fillInvite() {
   $('i-party').textContent = `Here now: ${[me.name, ...[...people.values()].map(p => p.name)].join(', ')}`;
 }
 $('i-copy').onclick = async () => { try { await navigator.clipboard.writeText($('i-link').value); } catch { $('i-link').select(); document.execCommand('copy'); } $('i-copy').textContent = 'Copied'; setTimeout(() => { $('i-copy').textContent = 'Copy'; }, 1500); };
-$('remote').onclick = e => {
+$('tablet').onclick = e => {
+  const app = e.target.closest('[data-app]')?.dataset.app; if (app) return openPanel(app);
   const op = e.target.dataset?.op, s = shows[me.zone]; if (!op || !s) return;
   const pos = Math.max(0, s.t + (s.playing ? now() - s.stamp : 0));
-  ({ prev: () => ctl('jump', { index: (s.index + s.ids.length - 1) % s.ids.length }), next: () => ctl('jump', { index: (s.index + 1) % s.ids.length }), toggle: () => ctl(s.playing || s.waiting ? 'pause' : 'play'), back: () => ctl('seek', { t: Math.max(0, pos - 30) }), forward: () => ctl('seek', { t: pos + 30 }) })[op]();
+  const d = length(s), skip = by => ctl('seek', { t: Math.max(0, d ? Math.min(pos + by, d - 2) : pos + by) });
+  ({ prev: () => ctl('jump', { index: (s.index + s.ids.length - 1) % s.ids.length }), next: () => ctl('jump', { index: (s.index + 1) % s.ids.length }), toggle: () => ctl(s.playing || s.waiting ? 'pause' : 'play'), back: () => skip(-30), forward: () => skip(30), 'nudge-': () => skip(-5), nudge: () => skip(5) })[op]();
 };
-$('r-load').onsubmit = e => { e.preventDefault(); load($('r-link').value); };
-$('r-go').onclick = () => { if ($('r-link').value.trim()) load($('r-link').value, true); else { $('r-status').textContent = 'Paste a link first.'; $('r-link').focus(); } };
-$('r-volume').value = volume; $('r-volume').oninput = e => { volume = +e.target.value; store.set('volume', volume); };
+for (const v of document.querySelectorAll('.volume')) { v.value = volume; v.oninput = () => { volume = +v.value; store.set('volume', volume); for (const o of document.querySelectorAll('.volume')) o.value = volume; }; }
+tube = youtubeApp($('youtube'), {
+  playing: () => { const s = shows[me.zone], id = s?.ids[s.index]; return id && !isFile(id) ? id : null; }, duck: v => { ducked = v; },
+  queue: (ids, when) => here() || void ctl('add', { ids, when }), replace: (ids, index) => here() || void ctl('load', { ids, index }),
+});
 $('p-speed').value = speed; $('p-speed').oninput = e => { speed = +e.target.value; store.set('speed', speed); };
 $('p-fx').value = store.get('fx', 60); $('p-fx').oninput = e => { store.set('fx', +e.target.value); sfx.setLevel(e.target.value / 100); };
 $('p-low').checked = low; $('p-low').onchange = e => { low = e.target.checked; store.set('low', low); quality(); };
 for (const b of document.querySelectorAll('.close')) b.onclick = resume;
-$('p-back').onclick = resume; $('p-remote').onclick = () => openPanel('remote'); $('p-invite').onclick = () => openPanel('invite'); $('touch-done').onclick = resume;
+$('t-home').onclick = () => openPanel('home'); $('touch-done').onclick = resume;
 $('p-keys').replaceChildren(...KEYS.map(([k, t]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = t; d.append(a, b); return d; }));
 $('chat').onsubmit = e => { e.preventDefault(); const t = $('chat-text').value.trim(); if (t) send({ type: 'chat', text: t }); $('chat-text').value = ''; resume(); };
 
 addEventListener('keydown', e => {
-  const typing = e.target.matches?.('input:not([type=range]):not([type=checkbox])');
-  if (mode === 'panel' || mode === 'chat') { if (e.key === 'Escape' || (mode === 'panel' && !typing && !e.repeat && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'r' && !$('remote').hidden)) { e.preventDefault(); resume(); } return; }
+  const typing = e.target.matches?.('input:not([type=range]):not([type=checkbox]), select');
+  if (mode === 'panel' || mode === 'chat') { if (e.key === 'Escape' || (mode === 'panel' && !typing && !e.repeat && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'r' && !$('remote').hidden)) { e.preventDefault(); if (e.key !== 'Escape' || !tube.closePreview()) resume(); } return; }
   if (mode === 'touch') { if (e.key === 'Escape' || e.key.toLowerCase() === 'c') { e.preventDefault(); resume(); } return; }
   if (mode !== 'walk' || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase(), a = MOVE[e.code] || LETTER[k];
@@ -511,7 +554,7 @@ addEventListener('keydown', e => {
   else if (k === 'x' && me.held) { hold(null); }
   else if (k === 'c') { if (me.zone === 'lobby') return; mode = 'touch'; keys.clear(); held.clear(); document.exitPointerLock?.(); document.body.classList.add('touch'); $('touch-done').hidden = false; }
   else if (/^Digit[1-6]$/.test(e.code)) { const n = +e.code[5] - 1; send({ type: 'emote', n }); if (n === 0) sfx.play('clap'); note(EMOTES[n], me.name); }
-  else if (k === 'escape') openPanel('pause');
+  else if (k === 'escape') openPanel('home');
 });
 addEventListener('keyup', e => { if (e.key.toLowerCase() === 'e') eating = false; const a = held.get(e.code); held.delete(e.code); if (a && ![...held.values()].includes(a)) keys.delete(a); });
 addEventListener('blur', () => { keys.clear(); held.clear(); eating = winding = false; });
@@ -543,7 +586,7 @@ function chooseFilm() {
   if (want !== filmRoom) { filmRoom = want; if (want && shows[want]) show.enter(want, shows[want], rooms[want].screen, rooms[want].group); else show.leave(); }
   if (filmRoom && !show.state && shows[filmRoom]) show.enter(filmRoom, shows[filmRoom], rooms[filmRoom].screen, rooms[filmRoom].group);
   const open = filmRoom ? foyer.doors[filmRoom].open : 0;
-  show.setVolume(me.zone !== 'lobby' ? volume : filmRoom ? volume * clamp(1 - d / 9) * (.12 + open * .4) : 0);
+  show.setVolume(ducked ? volume * .12 : me.zone !== 'lobby' ? volume : filmRoom ? volume * clamp(1 - d / 9) * (.12 + open * .4) : 0);
 }
 let zoneShown = null, ramp = 0, lampKey = '', filmLight = 0;
 const lp = new THREE.Vector3(), filmColor = new THREE.Color(), BLACK = new THREE.Color(0);
@@ -553,7 +596,7 @@ function light(dt) {
     zoneShown = me.zone; ramp = .35;
     if (out) { const s = r.screen; key.position.copy(r.group.localToWorld(lp.set(0, s.y, s.z + .5))); key.target.position.copy(r.group.localToWorld(lp.set(0, r.outdoors ? 0 : -1.5, s.z + 17))); key.angle = 1.2; } else { key.position.set(0, 7, 2.2); key.target.position.set(0, 0, 2.19); key.angle = 1.2; key.color.set(0xf0e6ff); }
     key.target.updateMatrixWorld(); scene.environment = r.env;
-    if (mode !== 'start') { $('venue').textContent = out ? r.title : 'RowSix'; $('venue').classList.add('on'); clearTimeout(light.h); light.h = setTimeout(() => $('venue').classList.remove('on'), 2400); if (out && !light.told) { light.told = 1; helpKeys([['F', 'sit down'], ['R', 'remote and queue']], 14000); } }
+    if (mode !== 'start') { $('venue').textContent = out ? r.title : 'RowSix'; $('venue').classList.add('on'); clearTimeout(light.h); light.h = setTimeout(() => $('venue').classList.remove('on'), 2400); if (out && !light.told) { light.told = 1; helpKeys([['F', 'sit down'], ['R', 'queue']], 14000); } }
     refreshRemote();
   }
   ramp = Math.min(1, ramp + dt * 1.5);
@@ -653,7 +696,7 @@ $('enter').onsubmit = e => {
   sfx.startAudio(); sfx.setLevel(store.get('fx', 60) / 100);
   $('start').classList.add('gone'); $('start').inert = true; $('hud').hidden = false; mode = 'walk'; sleeve.color.set(me.color); document.activeElement?.blur(); grab(true); connect();
   show.open().catch(() => note('YouTube is out of reach, so the screens stay dark. Check the internet connection and reload.'));
-  helpKeys([['WASD', 'walk'], ['F', 'use'], ['Shift', 'run'], ['Esc', 'all keys']], 16000);
+  helpKeys([['WASD', 'walk'], ['F', 'use'], ['Shift', 'run'], ['Esc', 'tablet']], 16000);
 };
 async function start() {
   // Signs are painted onto textures, so their lettering has to be here first.

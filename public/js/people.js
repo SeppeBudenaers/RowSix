@@ -38,9 +38,9 @@ export class Person {
     this.tag.scale.set(.9, .225, 1); this.tag.position.y = 2.02; g.add(this.tag);
     this.pos = new THREE.Vector3(...info.p); this.to = this.pos.clone(); this.yaw = this.toYaw = info.r; this.stride = 0;
     this.cheer = 0;
-    scene.add(g); this.eat = 0; this.fling = 0; this.hold(info.item);
+    scene.add(g); this.eat = 0; this.fling = 0; this.hold(info.item, info.flavor);
   }
-  hold(kind) { if (this.item) this.upper.remove(this.item); this.item = null; if (kind) { this.item = makeItem(kind, true); this.item.traverse(o => { o.castShadow = false; }); this.upper.add(this.item); } }
+  hold(kind, flavor) { if (this.item) this.upper.remove(this.item); this.item = null; if (kind) { this.item = makeItem(kind, true, flavor); this.item.traverse(o => { o.castShadow = false; }); this.upper.add(this.item); } }
   say(text, big) {
     if (this.bubble) { this.group.remove(this.bubble); this.bubble.material.map.dispose(); this.bubble.material.dispose(); }
     const b = this.bubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: bubbleTex(text, big), transparent: true, depthWrite: false }));

@@ -25,7 +25,8 @@ Add `?party=some-name` to the address for a separate cinema with its own program
 | W A S D | walk (the same positions work on AZERTY) |
 | Shift, Space | run, jump |
 | F | use, sit down, stand up, pick up something you threw |
-| R | remote: add videos to the queue, pause, skip, volume |
+| Esc | your tablet: YouTube, Movies, Queue, Invite, Settings |
+| R | the queue: pause, skip, volume |
 | Click | throw what you hold; keep the button down to throw harder |
 | Right click | toss a handful of popcorn |
 | E | eat or drink, until it is empty; F at the bar fills it up |
@@ -34,7 +35,6 @@ Add `?party=some-name` to the address for a separate cinema with its own program
 | 1 to 6 | react |
 | Mouse wheel | zoom |
 | C | free the mouse to click the YouTube player, for instance to skip an ad; C again to go back |
-| Esc | menu |
 
 ## Rooms
 
@@ -50,14 +50,20 @@ and resumes when somebody walks back in.
 
 ## The queue
 
-Everyone in a room shares one queue. Press R, paste a YouTube link and choose *Add to queue*.
+Everyone in a room shares one queue. Press Esc, open YouTube on the tablet and scroll, search or
+paste a link; *Like this film* starts from what is on screen. Watch a preview on the tablet, then
+add it to the queue, play it next, or play it now for everyone.
+
+The timeline in Home and Queue moves the film for everyone in the room: drag it, or select it and
+press the arrow keys for 5 seconds, with Shift for 1 second.
+A small picture shows what is on at that moment.
 Added videos play after the current one, in the order people added them, and before the rest
 of the programme. Anyone in the room can move a video up, remove it or skip to it. A link to a
 video inside a playlist adds just that video; a link to the playlist itself adds all of it.
 
 ## Films from your own computer
 
-Anyone in a room can press R and choose *Share a film from this computer*, or drop the file on
+Anyone in a room can press Esc, open Movies and choose one or more films, or drop them on
 the window. It joins the queue like any other video.
 
 - Browsers play `.mp4` with H.264 video and AAC sound best. `.webm` and many `.mkv` files work

@@ -30,6 +30,13 @@ const chipGeo = () => { const g = new THREE.CylinderGeometry(.037, .037, .0035, 
 let popG, popLow;
 const kernels = low => low ? popLow ??= popGeo(0) : popG ??= popGeo(1);
 
+/** Drinks come in colours: name, cup from top to bottom, and what spills out. */
+export const FLAVORS = {
+  soda: [['a red drink', '#e8303f', '#7d0a18', 0xd0101f], ['an orange drink', '#ff9328', '#b34700', 0xff7a0a], ['a green drink', '#3fbf5c', '#0b5a28', 0x25b045], ['a blue drink', '#3b86f0', '#0c2f86', 0x1f6bea]],
+  shake: [['a strawberry shake', '#ffdbe4', '#ec8fae', 0xf0a3bb], ['a vanilla shake', '#fffaf0', '#f0dcae', 0xf6e8c6], ['a chocolate shake', '#b98a6c', '#6e402a', 0x7d4c33], ['a mint shake', '#dcf7e4', '#86d6a6', 0x9fe0b8]],
+};
+export const nameOf = (kind, flavor = 0) => FLAVORS[kind]?.[flavor][0] ?? ITEMS[kind].name;
+
 /** Every maker returns a group, and where it can run low also [parts, how to show 0..1 of it]. */
 const make = {
   popcorn(low) {
@@ -44,20 +51,22 @@ const make = {
     const top = instanced(kernels(low), corn, heap, false), bed = mesh(new THREE.SphereGeometry(.088, 24, 10, 0, 6.3, 0, 1.57).scale(1, .55, 1), mat(0xd9a94e, .95), 0, .07); g.add(top, bed);
     return [g, [top, bed], ([top, bed], k) => { const d = (1 - k) * .13, w = 1 - d * 1.25; top.position.y = -d; bed.position.y = .07 - d; top.scale.set(w, 1, w); bed.scale.copy(top.scale); top.visible = bed.visible = k > .01; }];
   },
-  soda() {
+  soda(low, f) {
+    const [, light, deep] = FLAVORS.soda[f];
     const g = new THREE.Group(), cup = paper(1024, 512, (c, w, h) => {
-      const l = c.createLinearGradient(0, 0, 0, h); l.addColorStop(0, '#17307c'); l.addColorStop(1, '#091240'); c.fillStyle = l; c.fillRect(0, 0, w, h); c.fillStyle = '#ffffff24'; for (let i = 0; i < 90; i++) { c.beginPath(); c.arc(rand() * w, h - rand() ** 2 * h, 3 + rand() * 13, 0, 7); c.fill(); }
-      for (const [col, o] of [['#ffb52a', 0], ['#e4364a', 34]]) { c.fillStyle = col; c.beginPath(); c.moveTo(0, 390 + o); for (let x = 0; x <= w; x += 16) c.lineTo(x, 390 + o + Math.sin(x / w * 12.566) * 34); c.lineTo(w, 416 + o); for (let x = w; x >= 0; x -= 16) c.lineTo(x, 416 + o + Math.sin(x / w * 12.566) * 34); c.fill(); } for (const x of [w * .25, w * .75]) logo(c, x, 210, 124, '#fff');
+      const l = c.createLinearGradient(0, 0, 0, h); l.addColorStop(0, light); l.addColorStop(1, deep); c.fillStyle = l; c.fillRect(0, 0, w, h); c.fillStyle = '#ffffff24'; for (let i = 0; i < 90; i++) { c.beginPath(); c.arc(rand() * w, h - rand() ** 2 * h, 3 + rand() * 13, 0, 7); c.fill(); }
+      for (const [col, o] of [['#ffffff', 0], ['#ffffff88', 34]]) { c.fillStyle = col; c.beginPath(); c.moveTo(0, 390 + o); for (let x = 0; x <= w; x += 16) c.lineTo(x, 390 + o + Math.sin(x / w * 12.566) * 34); c.lineTo(w, 416 + o); for (let x = w; x >= 0; x -= 16) c.lineTo(x, 416 + o + Math.sin(x / w * 12.566) * 34); c.fill(); } for (const x of [w * .25, w * .75]) logo(c, x, 210, 124, '#fff');
     });
-    const lid = mat(0xf7f8fa, .25); g.add(mesh(lathe([[.036, -.092], [.05, .088]], 48), cup), mesh(new THREE.CylinderGeometry(.036, .034, .006, 36), mat(0x091240, .6), 0, -.095), mesh(lathe([[.05, .078], [.055, .08], [.055, .09], [.05, .094], [.046, .106], [.04, .11], [.038, .104], [0, .104]]), lid), mesh(new THREE.TorusGeometry(.012, .002, 6, 20).rotateX(Math.PI / 2), lid, 0, .105), straw('#d3202e', .0043, 0, .04, 0, -.08)); return g;
+    const lid = mat(0xf7f8fa, .25); g.add(mesh(lathe([[.036, -.092], [.05, .088]], 48), cup), mesh(new THREE.CylinderGeometry(.036, .034, .006, 36), mat(deep, .6), 0, -.095), mesh(lathe([[.05, .078], [.055, .08], [.055, .09], [.05, .094], [.046, .106], [.04, .11], [.038, .104], [0, .104]]), lid), mesh(new THREE.TorusGeometry(.012, .002, 6, 20).rotateX(Math.PI / 2), lid, 0, .105), straw(light, .0043, 0, .04, 0, -.08)); return g;
   },
-  shake() {
+  shake(low, f) {
+    const [, light, deep] = FLAVORS.shake[f];
     const g = new THREE.Group(), side = lathe([[.026, -.045], [.034, -.02], [.043, .03], [.05, .08], [.053, .084], [.05, .087], [0, .083]], 60), p = side.attributes.position; for (let i = 0; i < p.count; i++) { const a = Math.atan2(p.getZ(i), p.getX(i)), k = p.getY(i) < .075 ? 1 + Math.cos(a * 12) * .028 : 1; p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); } side.computeVertexNormals();
-    const milk = new THREE.MeshStandardMaterial({ roughness: .1, map: canvasTex(512, 256, (c, w, h) => { const l = c.createLinearGradient(0, 0, 0, h); l.addColorStop(0, '#ffdbe4'); l.addColorStop(1, '#ec8fae'); c.fillStyle = l; c.fillRect(0, 0, w, h); c.fillStyle = '#4a1c12'; for (let i = 0; i < 9; i++) { c.beginPath(); c.ellipse(i * 57 + 28, 60, 9 + rand() * 6, 40 + rand() * 70, 0, 0, 7); c.fill(); } }) });
+    const milk = new THREE.MeshStandardMaterial({ roughness: .1, map: canvasTex(512, 256, (c, w, h) => { const l = c.createLinearGradient(0, 0, 0, h); l.addColorStop(0, light); l.addColorStop(1, deep); c.fillStyle = l; c.fillRect(0, 0, w, h); c.fillStyle = '#4a1c12'; for (let i = 0; i < 9; i++) { c.beginPath(); c.ellipse(i * 57 + 28, 60, 9 + rand() * 6, 40 + rand() * 70, 0, 0, 7); c.fill(); } }) });
     g.add(mesh(side, milk), mesh(lathe([[0, -.1], [.04, -.1], [.042, -.093], [.014, -.082], [.012, -.062], [.026, -.045]]), mat(0xe9eef2, .06, .2)));
     const turns = 3.6, pts = Array.from({ length: 70 }, (_, i) => { const t = i / 69, a = t * turns * 6.283, r = .037 * (1 - t) + .001; return V(Math.cos(a) * r, .088 + t * .056, Math.sin(a) * r); }); g.add(mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 150, .0135, 10), CREAM), mesh(new THREE.SphereGeometry(.032, 20, 12).scale(1, .8, 1), CREAM, 0, .096));
     for (let i = 0; i < 26; i++) { const a = i * 2.4, t = rand() * .8, r = .05 - t * .034, k = mesh(new THREE.CapsuleGeometry(.0013, .005, 2, 5), SWEETS[i % 6], Math.cos(a) * r, .098 + t * .05, Math.sin(a) * r); k.rotation.set(rand() * 3, rand() * 3, rand() * 3); g.add(k); }
-    g.add(mesh(new THREE.SphereGeometry(.013, 20, 14), mat(0xc20d1d, .08), 0, .158), mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V(0, .167, 0), V(.003, .182, 0), V(.013, .196, 0)]), 8, .001, 5), mat(0x3d5a22, .7)), straw('#e8557d', .0047, .026, .05, .012, -.2)); return g;
+    g.add(mesh(new THREE.SphereGeometry(.013, 20, 14), mat(0xc20d1d, .08), 0, .158), mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V(0, .167, 0), V(.003, .182, 0), V(.013, .196, 0)]), 8, .001, 5), mat(0x3d5a22, .7)), straw(deep, .0047, .026, .05, .012, -.2)); return g;
   },
   nachos(low) {
     const g = new THREE.Group(), boat = paper(512, 128, (c, w, h) => { for (let y = 0; y < 4; y++) for (let x = 0; x < 16; x++) { c.fillStyle = (x + y) % 2 ? '#c81e2c' : '#fbf4e4'; c.fillRect(x * 32, y * 32, 32, 32); } }), inner = mat(0xf0e6d0, .8);
@@ -84,10 +93,10 @@ export const ITEMS = {
 };
 /** Copies share their shapes; `low` is for shelves, other visitors and things in the air. */
 const molds = new Map();
-export function makeItem(kind, low = false) {
-  const key = kind + low;
+export function makeItem(kind, low = false, flavor = 0) {
+  const key = kind + low + flavor;
   if (!molds.has(key)) {
-    const made = make[kind](low), [g, parts = [], pour] = Array.isArray(made) ? made : [made], all = []; g.traverse(o => all.push(o));
+    const made = make[kind](low, flavor), [g, parts = [], pour] = Array.isArray(made) ? made : [made], all = []; g.traverse(o => all.push(o));
     molds.set(key, { g, at: parts.map(p => all.indexOf(p)), pour });
   }
   const m = molds.get(key), copy = m.g.clone(true); if (m.pour) { const all = []; copy.traverse(o => all.push(o)); const parts = m.at.map(i => all[i]); copy.userData.fill = k => m.pour(parts, k); }
@@ -104,23 +113,29 @@ export function morsel(kind) {
 export function station(room, group, kind, x, y, z, { row = 3, gap = .24, turn = 0, box = [1.2, 1.1, .8], reach = 3.2, sign = .62 } = {}) {
   const d = ITEMS[kind], root = new THREE.Group(); root.position.set(x, y, z); root.rotation.y = turn; group.add(root); const items = [], base = kind === 'nachos' ? .037 : .1, big = 1.25;
   const wide = row * gap + .14, tray = mesh(new THREE.BoxGeometry(wide, .012, .3), mat(0x15171c, .25, .4), 0, .006); tray.receiveShadow = true; const glow = new THREE.MeshBasicMaterial({ color: 0xffb52a }), rim = new THREE.Mesh(new THREE.BoxGeometry(wide, .006, .008), glow); rim.position.set(0, .012, .152); root.add(tray, rim);
-  for (let i = 0; i < row; i++) { const g = makeItem(kind, true); g.scale.setScalar(big); g.position.set((i - (row - 1) / 2) * gap, .012 + base * big, 0); g.rotation.y = i * .7 + .4; g.userData.y = g.position.y; g.traverse(o => { o.castShadow = false; }); root.add(g); items.push(g); }
+  for (let i = 0; i < row; i++) { const g = makeItem(kind, true, FLAVORS[kind] ? i % 4 : 0); g.scale.setScalar(big); g.position.set((i - (row - 1) / 2) * gap, .012 + base * big, 0); g.rotation.y = i * .7 + .4; g.userData.y = g.position.y; g.traverse(o => { o.castShadow = false; }); root.add(g); items.push(g); }
   const text = canvasTex(1024, 256, (c, w, h) => { c.fillStyle = '#0d1b4c'; c.beginPath(); c.roundRect(6, 6, w - 12, h - 12, 46); c.fill(); c.fillStyle = '#fff'; c.font = '900 150px Urbanist'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(d.sign, w / 2, h * .53, 900); }), board = new THREE.MeshBasicMaterial({ map: text, transparent: true, side: THREE.DoubleSide }), plate = new THREE.Mesh(new THREE.PlaneGeometry(.72, .18), board); plate.position.set(0, sign, -.06); root.add(plate);
   for (const s of [-1, 1]) root.add(mesh(new THREE.CylinderGeometry(.006, .006, sign - .06, 8), mat(0xb9bcc2, .3, 1), s * .3, (sign - .06) / 2, -.065));
-  const st = { kind, root, items, hot: 0, taken: 0, item: 0,
+  // Every item rises, turns and lights its own spot when it is the one you point at.
+  const spots = items.map((g, i) => { const c = FLAVORS[kind]?.[i % 4][3] ?? 0xffb52a, m = new THREE.Mesh(new THREE.RingGeometry(.085, .1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0, depthWrite: false })); m.material.color.multiplyScalar(4); m.scale.setScalar(kind === 'nachos' ? 1.5 : kind === 'popcorn' ? 1.05 : .8); m.position.set(g.position.x, .0145, 0); root.add(m); return { m, hot: 0, gone: 0 }; });
+  const at = new THREE.Vector3(), off = new THREE.Vector3();
+  const st = { kind, root, items, item: 0, hot: 0,
+    /** Which item lies closest to the line of sight. */
+    point(eye, dir) { let best = 9; items.forEach((g, i) => { if (spots[i].gone > .5) return; g.getWorldPosition(at); off.copy(at).sub(eye); const d = off.addScaledVector(dir, -off.dot(dir)).length() - (i === st.item ? .02 : 0); if (d < best) { best = d; st.item = i; } }); return st.item; },
+    get flavor() { return FLAVORS[kind] ? st.item % 4 : 0; },
     update(dt, t, hot) {
-      st.hot += ((hot ? 1 : 0) - st.hot) * (1 - Math.exp(-9 * dt)); st.taken = Math.max(0, st.taken - dt); glow.color.setHex(0xffb52a).multiplyScalar(.5 + st.hot * 6); board.color.setScalar(1 + st.hot * .9); plate.scale.setScalar(1 + st.hot * .08);
-      items.forEach((g, i) => { const mine = i === st.item, k = mine ? st.hot : 0, back = mine ? clamp(1 - st.taken / .5) : 1; g.visible = back > 0; g.position.y = g.userData.y + k * (.05 + Math.sin(t * 3) * .008); g.scale.setScalar(big * (back * (2 - back)) * (1 + k * .08) || .001); if (k > .01) g.rotation.y += dt * k * 1.6; });
+      st.hot += ((hot ? 1 : 0) - st.hot) * (1 - Math.exp(-9 * dt)); glow.color.setHex(0xffb52a).multiplyScalar(.5 + st.hot * 6); board.color.setScalar(1 + st.hot * .9); plate.scale.setScalar(1 + st.hot * .08);
+      items.forEach((g, i) => { const s = spots[i], on = hot && i === st.item; s.hot += ((on ? 1 : 0) - s.hot) * (1 - Math.exp(-(on ? 13 : 8) * dt)); s.gone = Math.max(0, s.gone - dt); const k = s.hot, back = clamp(1 - s.gone / .5); g.visible = back > 0; g.position.y = g.userData.y + k * (.07 + Math.sin(t * 3) * .008); g.position.z = k * .05; g.scale.setScalar(big * (back * (2 - back)) * (1 + k * .16) || .001); if (k > .01) g.rotation.y += dt * k * 1.8; s.m.material.opacity = k; });
     },
-    take() { const p = items[st.item].getWorldPosition(new THREE.Vector3()); st.taken = 1.1; st.next = (st.item + 1) % row; setTimeout(() => { st.item = st.next; }, 1200); return p; } };
+    take() { spots[st.item].gone = 1.1; return items[st.item].getWorldPosition(new THREE.Vector3()); } };
   (room.stations ??= []).push(st);
-  const verb = { popcorn: 'Take popcorn', soda: 'Take a drink', shake: 'Take a milkshake', nachos: 'Take nachos', sweets: 'Take sweets' }[kind];
-  room.interact.push({ x, y: y + .3, z, box, reach, station: st, label: me => me.held === kind ? me.load < .98 ? 'Fill it up again' : null : me.held ? `Swap for ${d.name}` : verb, act: c => c.give(kind, st) });
+  room.interact.push({ x, y: y + .3, z, box, reach, station: st, act: c => c.give(kind, st),
+    label: me => { const name = nameOf(kind, st.flavor); return me.held === kind && (me.flavor || 0) === st.flavor ? me.load < .98 ? 'Fill it up again' : null : `${me.held ? 'Swap for' : 'Take'} ${name}`; } });
   return st;
 }
 
 const BITS = { corn: { n: 1800, g: () => kernels(true), m: () => [corn] }, chip: { n: 200, g: chipGeo, c: [0xe2a13c] }, sweet: { n: 360, g: () => new THREE.SphereGeometry(.012, 12, 8), c: [0xd81e3a, 0xf6b400, 0x2fa84f, 0x2c6fd6, 0xe85f9c, 0xf07a1c] }, soda: { n: 400, g: () => new THREE.SphereGeometry(.009, 8, 6), c: [0x3a1408], wet: true }, shake: { n: 400, g: () => new THREE.SphereGeometry(.011, 8, 6), c: [0xe9b7c6], wet: true } };
-const STEP = 1 / 90, G = 9.81, X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), Q = new THREE.Quaternion(), O = new THREE.Object3D();
+const tint = new THREE.Color(), STEP = 1 / 90, G = 9.81, X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), Q = new THREE.Quaternion(), O = new THREE.Object3D();
 
 export class Toss {
   constructor(scene, world) {
@@ -131,14 +146,14 @@ export class Toss {
       mesh.frustumCulled = false; mesh.visible = false; mesh.count = 0; if (k === 'corn') mesh.castShadow = false; scene.add(mesh); this.pools[k] = { mesh, bits: [], next: 0, ...d };
     }
   }
-  bit(kind, p, v) { const P = this.pools[kind]; P.bits[P.next] = { p: p.clone(), v, life: 26 + Math.random() * 8, r: new THREE.Euler(Math.random() * 6, Math.random() * 6, 0), w: 6 + Math.random() * 10, rest: 0 }; P.next = (P.next + 1) % P.n; P.mesh.count = Math.max(P.mesh.count, P.next || P.n); P.mesh.visible = true; }
+  bit(kind, p, v, color) { const P = this.pools[kind]; if (color !== undefined) { P.mesh.setColorAt(P.next, tint.setHex(color)); P.mesh.instanceColor.needsUpdate = true; } P.bits[P.next] = { p: p.clone(), v, life: 26 + Math.random() * 8, r: new THREE.Euler(Math.random() * 6, Math.random() * 6, 0), w: 6 + Math.random() * 10, rest: 0 }; P.next = (P.next + 1) % P.n; P.mesh.count = Math.max(P.mesh.count, P.next || P.n); P.mesh.visible = true; }
   handful(p, v) { for (let i = 0; i < 34; i++) this.bit('corn', p.clone().add(jitter(.04)), v.clone().multiplyScalar(.8 + Math.random() * .35).add(jitter(.9))); }
   /** Everything jumps out at once. */
-  burst(kind, p, n, f, v) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, u = Math.random(); this.bit(kind, p.clone().add(jitter(.05)), new THREE.Vector3(Math.cos(a) * (1 - u * .6), .5 + u * 1.5, Math.sin(a) * (1 - u * .6)).multiplyScalar(f * (.4 + Math.random() * .8)).addScaledVector(v, .3)); } }
-  throw(kind, p, v, spin, id, owner, load = 1) {
-    const d = ITEMS[kind], g = makeItem(kind, true); g.userData.fill?.(load); g.position.copy(p); this.scene.add(g);
+  burst(kind, p, n, f, v, color) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, u = Math.random(); this.bit(kind, p.clone().add(jitter(.05)), new THREE.Vector3(Math.cos(a) * (1 - u * .6), .5 + u * 1.5, Math.sin(a) * (1 - u * .6)).multiplyScalar(f * (.4 + Math.random() * .8)).addScaledVector(v, .3), color); } }
+  throw(kind, p, v, spin, id, owner, load = 1, flavor = 0) {
+    const d = ITEMS[kind], g = makeItem(kind, true, flavor); g.userData.fill?.(load); g.position.copy(p); this.scene.add(g);
     if (this.bodies.length > 24) this.drop(this.bodies[0]);
-    this.bodies.push({ id, owner, kind, d, g, p: p.clone(), v: v.clone(), q: new THREE.Quaternion(), w: spin.clone(), life: 45, load: Math.round(d.count * load), still: 0, hit: 0 });
+    this.bodies.push({ id, owner, kind, flavor, color: FLAVORS[kind]?.[flavor][3], d, g, p: p.clone(), v: v.clone(), q: new THREE.Quaternion(), w: spin.clone(), life: 45, load: Math.round(d.count * load), still: 0, hit: 0 });
   }
   drop(b) { this.scene.remove(b.g); b.g.traverse(o => { if (o.isInstancedMesh) o.dispose(); }); this.bodies.splice(this.bodies.indexOf(b), 1); }
 
@@ -175,11 +190,11 @@ export class Toss {
     if (b.load > 0) {
       const many = b.d.count / 85, mouth = b.p.clone().addScaledVector(up, h);
       if (hard > 2.4 && !(b.boom > this.clock)) {
-        b.boom = this.clock + .3; const n = Math.min(b.load, Math.ceil(b.d.count * clamp(hard * .075, .15, .6))); b.load -= n; this.burst(b.d.spill, mouth, n, Math.min(3.4, .9 + hard * .28), b.v);
+        b.boom = this.clock + .3; const n = Math.min(b.load, Math.ceil(b.d.count * clamp(hard * .075, .15, .6))); b.load -= n; this.burst(b.d.spill, mouth, n, Math.min(3.4, .9 + hard * .28), b.v, b.color);
         if (n > 12) this.w.sound(b.d.eat === 'sip' ? 'splash' : 'scatter', b.p, Math.min(1, n / 90)); b.dirty = true;
       }
       const tip = up.y < .35 ? .6 : up.y < .75 ? .2 : 0, out = Math.min(b.load, hard > 1.2 ? Math.floor(3 * many) : Math.random() < tip * .55 ? Math.ceil(Math.random() * many) : 0);
-      if (out) { b.load -= out; b.dirty = true; for (let i = 0; i < out; i++) this.bit(b.d.spill, mouth.clone().add(jitter(r * .7)), b.v.clone().multiplyScalar(.8).addScaledVector(up, .4 + Math.random() * .9).add(jitter(.6 + hard * .15))); }
+      if (out) { b.load -= out; b.dirty = true; for (let i = 0; i < out; i++) this.bit(b.d.spill, mouth.clone().add(jitter(r * .7)), b.v.clone().multiplyScalar(.8).addScaledVector(up, .4 + Math.random() * .9).add(jitter(.6 + hard * .15)), b.color); }
       if (b.dirty) { b.dirty = false; b.g.userData.fill?.(b.load / b.d.count); }
     }
     if (hard > .7 && b.hit < this.clock) { b.hit = this.clock + .12; this.w.sound('thud', b.p, Math.min(1, hard / 5)); }

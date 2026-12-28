@@ -8,6 +8,8 @@ export const fileName = id => names.get(id) || 'A shared film';
 const REEL = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="320" height="180"><rect width="320" height="180" fill="#14256e"/><g fill="#ffb52a"><circle cx="160" cy="90" r="54"/></g><g fill="#14256e"><circle cx="160" cy="60" r="13"/><circle cx="160" cy="120" r="13"/><circle cx="130" cy="90" r="13"/><circle cx="190" cy="90" r="13"/><circle cx="160" cy="90" r="6"/></g></svg>');
 export const still = (id, n = 'mqdefault') => isFile(id) ? REEL : `https://i.ytimg.com/vi/${id}/${n}.jpg`;
 
+export const source = id => mine.get(id)?.url || `/media/${id}`, own = id => mine.has(id);
+
 /** A <video> that answers to the same calls as the YouTube player. */
 export class FilePlayer {
   constructor(parent, { ended, error }) {
@@ -16,7 +18,7 @@ export class FilePlayer {
     this.cued = false;
   }
   load(id, at, play) {
-    this.id = id; this.cued = !play; this.v.src = mine.get(id)?.url || `/media/${id}`; this.v.currentTime = at || 0; if (play) this.playVideo(); else this.v.pause();
+    this.id = id; this.cued = !play; this.v.src = source(id); this.v.currentTime = at || 0; if (play) this.playVideo(); else this.v.pause();
   }
   loadVideoById(id, at) { this.load(id, at, true); }
   cueVideoById(id, at) { this.load(id, at, false); }

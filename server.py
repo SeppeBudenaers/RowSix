@@ -84,11 +84,11 @@ class Show:
         self.held = self.waiting = False
         self.set(-lead, True)
 
-    def add(self, ids, name):
+    def add(self, ids, name, first=False):
         """Queued films play after the current one and earlier requests, before the programme."""
         ids = ids[:MAX_FILMS - len(self.ids)]
         at = self.index + 1
-        while at < len(self.ids) and self.by[at]:
+        while not first and at < len(self.ids) and self.by[at]:
             at += 1
         self.ids[at:at] = ids
         self.by[at:at] = [name] * len(ids)
@@ -321,7 +321,7 @@ class Member:
         self.id, self.writer = next_id, writer
         self.name, self.color = "Guest", "#e8b04a"
         self.p, self.r, self.zone, self.seat = [0, 0, 6], 0.0, "lobby", None
-        self.item = None
+        self.item, self.flavor = None, 0
         self.budget, self.budget_at = 60.0, time.time()
 
     def write(self, data):
@@ -347,7 +347,7 @@ class Member:
 
     def info(self):
         return {"id": self.id, "name": self.name, "color": self.color, "p": self.p,
-                "r": self.r, "zone": self.zone, "seat": self.seat, "item": self.item}
+                "r": self.r, "zone": self.zone, "seat": self.seat, "item": self.item, "flavor": self.flavor}
 
 
 async def read_frame(reader):
@@ -389,11 +389,14 @@ def control(party, member, msg):
         if not ids:
             return
     if op == "add":
-        ids = show.add(ids, member.name)
+        now = msg.get("when") == "now"
+        ids = show.add(ids, member.name, now or msg.get("when") == "next")
         if not ids:
             member.send({"type": "note", "text": f"The queue is full at {MAX_FILMS} videos. Remove some first.", "room": room})
             return
-        party.send({"type": "queued", "room": room, "name": member.name, "id": ids[0], "count": len(ids),
+        if now:
+            show.goto(show.index + 1, GAP)
+        party.send({"type": "queued", "now": now, "room": room, "name": member.name, "id": ids[0], "count": len(ids),
                     "title": files[ids[0]].name if ids[0] in files else None})
     elif op in ("remove", "next"):
         index = int(number(msg.get("index"), 0, MAX_FILMS, -1))
@@ -478,6 +481,7 @@ def handle(party, member, msg):
             spin = msg.get("w") if isinstance(msg.get("w"), list) and len(msg["w"]) == 3 else [0, 0, 0]
             party.send({"type": "throw", "id": member.id, "n": int(number(msg.get("n"), 0, 10 ** 6)),
                         "item": item if isinstance(item, str) and item in ITEMS else "handful",
+                        "flavor": int(number(msg.get("flavor"), 0, 3)),
                         "load": round(number(msg.get("load"), 0, 1, 1.0), 2),
                         "w": [number(x, -40, 40) for x in spin],
                         "p": [number(x, -300, 300) for x in p],
@@ -485,7 +489,8 @@ def handle(party, member, msg):
     elif kind == "hold":
         item = msg.get("item")
         member.item = item if isinstance(item, str) and item in ITEMS else None
-        party.send({"type": "hold", "id": member.id, "item": member.item}, skip=member)
+        member.flavor = int(number(msg.get("flavor"), 0, 3))
+        party.send({"type": "hold", "id": member.id, "item": member.item, "flavor": member.flavor}, skip=member)
     elif kind == "eat":
         party.send({"type": "eat", "id": member.id}, skip=member)
     elif kind == "share":
@@ -584,6 +589,118 @@ def read_list(list_id, video):
     return list(dict.fromkeys(found))[:200]
 
 
+class YouTube:
+    """What the YouTube app on the tablet scrolls through. It asks the same address as
+    YouTube's own page, so it needs no account; if YouTube changes it, look here first."""
+    TOKEN = re.compile(r"^[A-Za-z0-9_%=-]{16,6000}$")
+    # Videos only, by length.
+    FILTERS = {"": "EgIQAQ==", "short": "EgQQARgB", "medium": "EgQQARgD", "long": "EgQQARgC"}
+    cache = {}
+    budget, budget_at = 30.0, time.time()
+
+    @staticmethod
+    def find(node, name):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == name:
+                    yield value
+                else:
+                    yield from YouTube.find(value, name)
+        elif isinstance(node, list):
+            for value in node:
+                yield from YouTube.find(value, name)
+
+    @staticmethod
+    def text(node):
+        if not isinstance(node, dict):
+            return ""
+        return node.get("simpleText") or node.get("content") or "".join(r.get("text", "") for r in node.get("runs", []))
+
+    @classmethod
+    def call(cls, endpoint, body):
+        body = {"context": {"client": {"clientName": "WEB", "clientVersion": "2.20261222.00.00", "hl": "en"}}, **body}
+        request = urllib.request.Request(
+            f"https://www.youtube.com/youtubei/v1/{endpoint}?prettyPrint=false", json.dumps(body).encode(),
+            {"User-Agent": "Mozilla/5.0", "Content-Type": "application/json", "Accept-Language": "en", "Cookie": "SOCS=CAI"})
+        with urllib.request.urlopen(request, timeout=12) as reply:
+            return cls.read(json.loads(reply.read(8_000_000)))
+
+    @classmethod
+    def frames(cls, video):
+        """The little pictures YouTube shows along its own timeline: sheets of several each."""
+        request = urllib.request.Request("https://www.youtube.com/watch?v=" + video,
+                                         headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "en", "Cookie": "SOCS=CAI"})
+        with urllib.request.urlopen(request, timeout=15) as reply:
+            page = reply.read(8_000_000).decode("utf-8", "replace")
+        start = page.index("ytInitialPlayerResponse = ") + 26
+        spec = next(cls.find(json.JSONDecoder().raw_decode(page[start:])[0].get("storyboards"), "spec"), "")
+        base, *levels = spec.split("|")
+        for level in reversed(range(len(levels))):
+            part = levels[level].split("#")
+            if len(part) != 8 or not base.startswith("https://i.ytimg.com/sb/"):
+                continue
+            w, h, count, cols, rows, every = map(int, part[:6])
+            if min(w, h, count, cols, rows, every) > 0:
+                url = base.replace("$L", str(level)).replace("$N", part[6]) + "&sigh=" + part[7]
+                return {"w": w, "h": h, "count": count, "cols": cols, "rows": rows, "every": every / 1000, "url": url}
+        return {"count": 0}
+
+    @classmethod
+    def read(cls, page):
+        videos, text = {}, cls.text
+        for v in cls.find(page, "videoRenderer"):
+            length = text(v.get("lengthText"))
+            if length:      # live streams have none, and cannot be kept in step
+                videos[v.get("videoId")] = {"title": text(v.get("title")), "length": length, "channel": text(v.get("ownerText")),
+                                            "views": text(v.get("shortViewCountText")), "age": text(v.get("publishedTimeText"))}
+        for v in cls.find(page, "lockupViewModel"):
+            length = next((b.get("text", "") for b in cls.find(v, "thumbnailBadgeViewModel") if re.match(r"^[\d:]+$", b.get("text", ""))), "")
+            meta = v.get("metadata", {}).get("lockupMetadataViewModel", {})
+            rows = [[text(p.get("text")) for p in row.get("metadataParts", [])] for found in cls.find(meta, "metadataRows") for row in found]
+            facts = rows[1] if len(rows) > 1 else []
+            if length:
+                videos[v.get("contentId")] = {"title": text(meta.get("title")), "length": length, "channel": rows[0][0] if rows and rows[0] else "",
+                                              "views": facts[0] if facts else "", "age": facts[1] if len(facts) > 1 else ""}
+        # Beside a video the comments have a "more" of their own; only the videos count.
+        side = next(cls.find(page, "secondaryResults"), page)
+        more = [c.get("token", "") for item in cls.find(side, "continuationItemRenderer") for c in cls.find(item, "continuationCommand")]
+        return {"videos": [{"id": k, **v} for k, v in videos.items() if isinstance(k, str) and VIDEO_ID.match(k)],
+                "more": next((t for t in reversed(more) if cls.TOKEN.match(t)), None)}
+
+    @classmethod
+    async def answer(cls, query):
+        q, like, more, length, frames = (query.get(k, [""])[0] for k in ("q", "like", "more", "length", "frames"))
+        q = q.strip()[:120]
+        if VIDEO_ID.match(frames):
+            ask = ("frames", frames)
+        elif more and cls.TOKEN.match(more):
+            ask = ("next" if like else "search", {"continuation": more})
+        elif VIDEO_ID.match(like):
+            ask = ("next", {"videoId": like})
+        elif q:
+            ask = ("search", {"query": q, "params": cls.FILTERS.get(length, cls.FILTERS[""])})
+        else:
+            return None
+        key = json.dumps(ask)
+        if key in cls.cache and time.time() - cls.cache[key][0] < 900:
+            return cls.cache[key][1]
+        # A public link must not turn this computer into a machine that floods YouTube.
+        now = time.time()
+        cls.budget, cls.budget_at = min(30.0, cls.budget + (now - cls.budget_at) * 2), now
+        if cls.budget < 1:
+            return None
+        cls.budget -= 1
+        try:
+            async with LOOKUPS:
+                found = await (asyncio.to_thread(cls.frames, frames) if ask[0] == "frames" else asyncio.to_thread(cls.call, *ask))
+        except (OSError, ValueError, AttributeError, TypeError):
+            return None
+        if len(cls.cache) > 200:
+            cls.cache.clear()
+        cls.cache[key] = (time.time(), found)
+        return found
+
+
 async def playlist(query):
     list_id, video = query.get("list", [""])[0], query.get("v", [""])[0]
     if not LIST_ID.match(list_id) or (video and not VIDEO_ID.match(video)):
@@ -602,7 +719,7 @@ async def playlist(query):
 
 
 def respond(writer, status, body, kind="text/plain; charset=utf-8"):
-    reason = {200: "OK", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed"}[status]
+    reason = {200: "OK", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 503: "Service Unavailable"}[status]
     writer.write((f"HTTP/1.1 {status} {reason}\r\nContent-Type: {kind}\r\nContent-Length: {len(body)}\r\n"
                   "Cache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\n"
                   # YouTube refuses to play in pages that hide where they are.
@@ -666,6 +783,9 @@ async def client(reader, writer):
         elif url.path == "/api/playlist" and method == "GET":
             ids = await playlist(urllib.parse.parse_qs(url.query))
             respond(writer, 200, json.dumps(ids).encode(), "application/json")
+        elif url.path == "/api/youtube" and method == "GET":
+            found = await YouTube.answer(urllib.parse.parse_qs(url.query))
+            respond(writer, 200 if found else 503, json.dumps(found or {}).encode(), "application/json")
         elif url.path.startswith("/media/") and method == "PUT":
             await receive_part(reader, writer, headers, url.path, urllib.parse.parse_qs(url.query))
         elif url.path.startswith("/media/") and method == "GET":
