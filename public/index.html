@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RowSix</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%230e1c5a'/><path d='M9 12h14l-2 14H11z' fill='%23fff1cf'/><path d='M13 12l1 14M19 12l-1 14' stroke='%23c4202f' stroke-width='2.4'/><g fill='%23ffd980'><circle cx='11' cy='10' r='3.4'/><circle cx='16' cy='8' r='3.8'/><circle cx='21' cy='10' r='3.4'/></g></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Limelight&family=Michroma&family=Urbanist:wght@400;500;600;700;800;900&family=Yellowtail&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="film"></div>
+<canvas id="view" aria-label="Three-dimensional view of the cinema"></canvas>
+
+<div id="hud" hidden>
+  <i id="dot"></i>
+  <p id="prompt" hidden></p>
+  <p id="venue"></p>
+  <div id="notes" aria-live="polite"></div>
+  <form id="chat" hidden><input id="chat-text" maxlength="200" autocomplete="off" placeholder="Say something" aria-label="Message"></form>
+  <div id="ticket" hidden><b>RowSix</b><span id="ticket-room"></span><strong id="ticket-seat"></strong><small>Admit one</small></div>
+  <p id="keys"></p>
+</div>
+
+<section id="start">
+  <form id="enter">
+    <h1>RowSix</h1>
+    <p>A cinema you can walk around in. IMAX and three more rooms, any YouTube playlist, and seats for your friends.</p>
+    <label>Name <input id="name" maxlength="20" autocomplete="off" placeholder="Guest"></label>
+    <fieldset><legend>Your jumper</legend><div id="colors"></div></fieldset>
+    <button id="go" disabled>Opening the doors…</button>
+    <p id="start-error" role="alert"></p>
+    <dl><div><dt>W A S D</dt><dd>walk</dd></div><div><dt>Mouse</dt><dd>look</dd></div><div><dt>F</dt><dd>use things</dd></div><div><dt>R</dt><dd>remote</dd></div></dl>
+  </form>
+</section>
+
+<section id="remote" class="panel" hidden role="dialog" aria-label="Remote control">
+  <header><h2 id="r-room"></h2><button type="button" class="close" aria-label="Close">Close</button></header>
+  <p id="r-now"></p>
+  <div class="row">
+    <button type="button" data-op="prev">Previous</button><button type="button" data-op="back">Back 30 s</button>
+    <button type="button" data-op="toggle" id="r-toggle" class="main">Play</button>
+    <button type="button" data-op="forward">On 30 s</button><button type="button" data-op="next">Next</button>
+  </div>
+  <label class="slide">Film volume <input id="r-volume" type="range" min="0" max="100" value="80"></label>
+  <form id="r-load"><label for="r-link">YouTube playlist or video</label><div class="row"><input id="r-link" placeholder="https://www.youtube.com/playlist?list=…" autocomplete="off" spellcheck="false"><button class="main" id="r-go">Show it</button></div><p id="r-status" role="status"></p></form>
+  <div id="r-recent"></div>
+  <ol id="r-queue"></ol>
+</section>
+
+<section id="invite" class="panel" hidden role="dialog" aria-label="Invite friends">
+  <header><h2>Bring friends</h2><button type="button" class="close" aria-label="Close">Close</button></header>
+  <p id="i-text"></p>
+  <div class="row"><input id="i-link" readonly aria-label="Invitation link"><button type="button" class="main" id="i-copy">Copy</button></div>
+  <p id="i-party"></p>
+</section>
+
+<section id="pause" class="panel" hidden role="dialog" aria-label="Paused">
+  <h2>Pauze</h2>
+  <button type="button" class="main" id="p-back">Back inside</button>
+  <button type="button" id="p-remote">Remote control</button>
+  <button type="button" id="p-invite">Invite friends</button>
+  <label class="slide">Mouse speed <input id="p-speed" type="range" min="20" max="250" value="100"></label>
+  <label class="slide">Sound effects <input id="p-fx" type="range" min="0" max="100" value="60"></label>
+  <label class="tick"><input type="checkbox" id="p-low"> Lighter graphics, for slower computers</label>
+  <dl id="p-keys"></dl>
+</section>
+<button id="touch-done" hidden>Back to my seat</button>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
