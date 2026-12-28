@@ -51,15 +51,27 @@ async function inspect(url) {
   } finally { v.removeAttribute('src'); v.load(); }
 }
 
+/** Where an MP4 keeps its table of contents: often at the very end. Players need it first. */
+async function contents(file) {
+  for (let at = 0, n = 0; at + 16 <= file.size && n < 200; n++) {
+    const v = new DataView(await file.slice(at, at + 16).arrayBuffer()), type = v.getUint32(4); let size = v.getUint32(0);
+    if (size === 1) size = Number(v.getBigUint64(8)); else if (size === 0) size = file.size - at;
+    if (type === 0x6d6f6f76) return [at, Math.min(file.size, at + size) - 1];
+    if (size < 8) break; at += size;
+  }
+}
+
 /** Shares one file. `ask` requests a place on the server, `tell` reports how it goes. */
 export async function shareFile(file, ask, added, tell) {
   const kind = KINDS[file.name.split('.').pop().toLowerCase()]; if (!kind) throw new Error('Choose a video file, for example an .mp4.');
   tell({ stage: 'check' }); const url = URL.createObjectURL(file); let info;
   try { info = await inspect(url); } catch { URL.revokeObjectURL(url); throw new Error('Browsers cannot play this file. Convert it to .mp4 with H.264 video and AAC sound, for example with HandBrake.'); }
-  let spot; try { spot = await ask({ name: file.name.replace(/\.[^.]+$/, ''), size: file.size, kind, duration: info.seconds }); } catch (e) { URL.revokeObjectURL(url); throw e; }
+  const table = kind === 'video/mp4' ? await contents(file).catch(() => undefined) : undefined;
+  let spot; try { spot = await ask({ table, name: file.name.replace(/\.[^.]+$/, ''), size: file.size, kind, duration: info.seconds }); } catch (e) { URL.revokeObjectURL(url); throw e; }
   mine.set(spot.id, { url, done: 0 }); added(spot.id);
 
-  const count = Math.ceil(file.size / spot.part), todo = new Set(Array.from({ length: count }, (_, i) => i)), sent = [], started = performance.now(); let want = [0, count - 1], bytes = 0, next = 0, stopped = null;
+  const count = Math.ceil(file.size / spot.part), todo = new Set(Array.from({ length: count }, (_, i) => i)), started = performance.now(); let want = [0], bytes = 0, next = 0, stopped = null;
+  if (table) for (let p = Math.floor(table[0] / spot.part); p <= table[1] / spot.part; p++) want.push(p); want.push(count - 1);
   const leaving = e => { e.preventDefault(); }; addEventListener('beforeunload', leaving);
   const pick = () => { for (const p of want) if (todo.has(p)) return p; while (next < count && !todo.has(next)) next++; return next < count ? next : undefined; };
   const worker = async () => {
@@ -67,17 +79,17 @@ export async function shareFile(file, ask, added, tell) {
       todo.delete(part); const blob = file.slice(part * spot.part, (part + 1) * spot.part);
       for (let tries = 0; ; tries++) {
         try {
-          const r = await fetch(`/media/${spot.id}?part=${part}`, { method: 'PUT', headers: { 'X-Key': spot.key, 'Content-Type': 'application/octet-stream' }, body: blob });
+          const r = await fetch(`/media/${spot.id}?part=${part}`, { method: 'PUT', headers: { 'X-Key': spot.key, 'Content-Type': 'application/octet-stream' }, body: blob, signal: AbortSignal.timeout(150000) });
           if (r.status === 404) { stopped = 'removed'; return; }
           if (!r.ok) throw new Error('retry'); want = (await r.json()).want; break;
         } catch (e) { if (e.name === 'NotReadableError' || tries > 7) { stopped = 'failed'; return; } await new Promise(r => setTimeout(r, Math.min(8000, 500 * 2 ** tries))); }
       }
-      bytes += blob.size; sent.push([performance.now(), blob.size]); while (sent.length > 12) sent.shift();
+      bytes += blob.size;
       const speed = bytes / ((performance.now() - started) / 1000), left = (file.size - bytes) / speed;
       mine.get(spot.id).done = bytes / file.size; tell({ stage: 'send', done: bytes / file.size, left, soon: Math.max(0, left - info.seconds), silent: info.silent, rate: file.size * 8 / info.seconds / 1e6 });
     }
   };
-  try { await Promise.all([worker(), worker(), worker()]); } finally { removeEventListener('beforeunload', leaving); }
+  try { await Promise.all(Array.from({ length: 6 }, worker)); } finally { removeEventListener('beforeunload', leaving); }
   if (stopped === 'failed') throw new Error('The connection dropped too often, so sharing stopped.');
   tell({ stage: stopped ? 'removed' : 'done', silent: info.silent });
 }

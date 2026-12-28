@@ -6,6 +6,7 @@ Standard library only.   python server.py            this computer only
 """
 import argparse
 import asyncio
+import collections
 import base64
 import hashlib
 import json
@@ -32,7 +33,7 @@ MAX_FILMS = 200
 VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 ITEMS = {"popcorn", "soda", "shake", "nachos", "sweets"}
 SEAT_ID = re.compile(r"^(palace|imax|starship|drivein):\d{1,3}$")
-PART = 4 * 1024 * 1024            # shared films travel in pieces of this size
+PART = 1024 * 1024                # shared films travel in pieces of this size
 MAX_FILE = 20 * 1024 ** 3
 MAX_FILES = 8                     # per party
 KEEP_FREE = 5 * 1024 ** 3         # disk space that sharing never touches
@@ -147,13 +148,17 @@ class Film:
     start long before the last one is here."""
     folder = None
 
-    def __init__(self, party, member, name, size, kind, duration):
+    def __init__(self, party, member, name, size, kind, duration, table=None):
         self.id, self.key = "~" + secrets.token_hex(12), secrets.token_urlsafe(24)
         self.party, self.owner = party, member.name
         self.code = next((c for c, p in parties.items() if p is party), None)
         self.name, self.size, self.kind, self.duration = name, size, kind, duration
         self.count = (size + PART - 1) // PART
         self.parts, self.wanted = set(), {}
+        # Where the film keeps its table of contents; nothing plays before that is in.
+        first, last = table or (size - 1 - min(2 * 1024 * 1024, size // 50), size - 1)
+        self.table = {0, self.count - 1, *range(first // PART, last // PART + 1)}
+        self.began, self.lately = time.time(), collections.deque()
         self.arrived, self.gone = asyncio.Event(), False
         self.touched = self.used = time.time()
         self.told = 0
@@ -173,31 +178,66 @@ class Film:
         temp.replace(self.path / str(part))
         self.parts.add(part)
         self.touched = time.time()
+        self.lately.append((self.touched, len(data)))
         self.wake()
 
     def wake(self):
         self.arrived.set()
         self.arrived = asyncio.Event()
 
-    def ready(self, position, ahead):
-        """Is there enough to play on from here? Both ends hold the table of contents."""
-        if self.complete:
-            return True
-        rate = self.count / self.duration
-        first = max(0, int(max(0, position) * rate) - 1)
-        last = min(self.count - 1, int((max(0, position) + ahead) * rate) + 2)
-        return {0, self.count - 1}.issubset(self.parts) and self.parts.issuperset(range(first, last + 1))
+    def pace(self):
+        """How many times faster than it plays the film has been coming in, these last seconds."""
+        now = time.time()
+        while self.lately and self.lately[0][0] < now - 12:
+            self.lately.popleft()
+        span = max(1, min(12, now - self.began))
+        return sum(n for _, n in self.lately) / span / (self.size / self.duration)
 
-    async def read(self, start, end):
+    def needs(self, position, ahead):
+        """The parts still missing to play on from here."""
+        rate = self.size / self.duration / PART
+        first = max(0, int((position - 5) * rate) - 1)
+        last = min(self.count - 1, int((max(0, position) + ahead) * rate) + 2)
+        return (self.table | set(range(first, last + 1))) - self.parts
+
+    def ahead(self):
+        """Seconds to have in hand before starting: few when it comes in quicker than it plays."""
+        pace = self.pace()
+        return 8 if pace > 1.3 else 15 if pace > 1 else 25
+
+    def ready(self, position, ahead):
+        return self.complete or not self.needs(position, ahead)
+
+    def want(self, most=24):
+        """What the sender should send next: what players wait for, then on from where the screens are."""
+        order = dict.fromkeys(sorted(self.table - self.parts))
+        rate = self.size / self.duration / PART
+        screens = [show for show in self.party.shows.values() if show.ids[show.index] == self.id]
+        for show in screens:
+            if show.waiting:
+                order.update(dict.fromkeys(sorted(self.needs(show.position(), self.ahead()))))
+        starts = [(p, 1) for p in sorted(self.wanted)]
+        starts += [(max(0, int((show.position() - 5) * rate) - 1), most) for show in screens]
+        for part, few in starts:
+            while part < self.count and few:
+                if part not in self.parts and part not in order:
+                    order[part] = None
+                    few -= 1
+                part += 1
+        return list(order)[:most]
+
+    async def read(self, start, end, alive=lambda: True):
         """Bytes start..end, waiting for parts that are still on their way."""
         while start <= end:
             part = start // PART
             while part not in self.parts:
-                if self.gone:
+                if self.gone or not alive():
                     return
                 self.wanted[part] = self.wanted.get(part, 0) + 1
                 try:
-                    await self.arrived.wait()
+                    await asyncio.wait_for(self.arrived.wait(), 2)
+                except asyncio.TimeoutError:
+                    pass        # look whether the viewer is still there
                 finally:
                     self.wanted[part] -= 1
                     if not self.wanted[part]:
@@ -242,7 +282,11 @@ def share(party, member, msg):
     if error:
         member.send({"type": "share", "ref": msg.get("ref"), "error": error})
         return
-    film = Film(party, member, name, size, kind, duration)
+    table = msg.get("table")
+    if not (isinstance(table, list) and len(table) == 2 and all(type(n) is int for n in table)
+            and 0 <= table[0] <= table[1] < size and table[1] - table[0] < 64 * 1024 * 1024):
+        table = None
+    film = Film(party, member, name, size, kind, duration, table)
     files[film.id] = film
     member.send({"type": "share", "ref": msg.get("ref"), "id": film.id, "key": film.key, "part": PART})
 
@@ -285,14 +329,19 @@ async def projectionist():
                     show.set(playing=False)
                     show.waiting = True
                     party.send_show(name)
-                elif show.waiting and (not film or film.ready(position, 40)):
+                elif show.waiting and (not film or film.ready(position, film.ahead())):
                     show.waiting = False
                     show.set(playing=True)
                     party.send_show(name)
+                elif show.waiting:
+                    pace = film.pace()
+                    left = len(film.needs(position, film.ahead())) * PART
+                    party.send({"type": "sharing", "id": film.id, "done": int(len(film.parts) / film.count * 100), "slow": 0 < pace < 1 and time.time() - film.began > 8,
+                                "eta": round(left / (pace * film.size / film.duration)) if pace > 0 else None})
         for film in list(files.values()):
             if any(film.id in show.ids for show in film.party.shows.values()) and parties.get(film.code) is film.party:
                 film.used = now
-            if not film.complete and now - film.touched > 90:
+            if not film.complete and now - film.touched > 150:
                 withdraw(film, f"{film.name} stopped coming in from {film.owner}, so it was taken off.")
             elif now - film.used > (600 if film.complete else 20):
                 film.remove()
@@ -743,10 +792,10 @@ async def receive_part(reader, writer, headers, path, query):
     if part not in film.parts:
         film.add(part, data)
     # Tells the sender which parts somebody is waiting for right now.
-    respond(writer, 200, json.dumps({"want": sorted(film.wanted)[:8]}).encode(), "application/json")
+    respond(writer, 200, json.dumps({"want": film.want()}).encode(), "application/json")
 
 
-async def send_film(writer, headers, path):
+async def send_film(reader, writer, headers, path):
     film = files.get(path.rsplit("/", 1)[-1])
     if not film:
         return respond(writer, 404, b"Not found")
@@ -766,7 +815,7 @@ async def send_film(writer, headers, path):
                   + "Cache-Control: private, no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: sandbox\r\n"
                   "Connection: close\r\n\r\n").encode())
     await writer.drain()
-    async for data in film.read(start, end):
+    async for data in film.read(start, end, lambda: not reader.at_eof() and not writer.is_closing()):
         writer.write(data)
         await writer.drain()
 
@@ -789,7 +838,7 @@ async def client(reader, writer):
         elif url.path.startswith("/media/") and method == "PUT":
             await receive_part(reader, writer, headers, url.path, urllib.parse.parse_qs(url.query))
         elif url.path.startswith("/media/") and method == "GET":
-            await send_film(writer, headers, url.path)
+            await send_film(reader, writer, headers, url.path)
         elif method != "GET":
             respond(writer, 405, b"Method not allowed")
         else:

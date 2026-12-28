@@ -110,7 +110,7 @@ function drawSlide(name, time) {
   s.mesh.material.opacity = damp(s.mesh.material.opacity, want === 'film' ? 0 : 1, 7, 1 / 60);
   s.mesh.visible = s.mesh.material.opacity > .01;
   s.want = want;
-  const tick = want === 'count' ? want + Math.floor(time * 24) : want === 'wait' || want === 'arrive' ? want + Math.floor(time * 3) + (arriving.get(st.ids[st.index]) || 0) : want;
+  const tick = want === 'count' ? want + Math.floor(time * 24) : want === 'wait' || want === 'arrive' ? want + Math.floor(time * 3) + '/' + coming.get(st.ids[st.index])?.eta : want;
   if (want === 'film' || tick === s.last) return;
   s.last = tick;
   if (want === 'count') {
@@ -123,7 +123,9 @@ function drawSlide(name, time) {
     if (active && s.beep !== v) { s.beep = v; if (me.zone === name) sfx.play('beep', .5); }
   } else {
     const v = VENUES[name], grad = g.createLinearGradient(0, 0, 0, H); g.textAlign = 'center'; g.textBaseline = 'middle';
-    if (want === 'arrive') { grad.addColorStop(0, '#0b1030'); grad.addColorStop(1, '#04050e'); g.fillStyle = grad; g.fillRect(0, 0, W, H); const k = (arriving.get(st.ids[st.index]) || 0) / 100; g.fillStyle = '#fff'; g.font = '800 62px Urbanist'; g.fillText('The film is on its way' + '.'.repeat(Math.floor(time * 3) % 4), W / 2, 240); g.fillStyle = '#ffffff22'; g.fillRect(W / 2 - 260, 326, 520, 12); g.fillStyle = '#ffb52a'; g.fillRect(W / 2 - 260, 326, 520 * k, 12); g.fillStyle = '#aab4dc'; g.font = '600 34px Urbanist'; g.fillText('It goes on by itself in a moment.', W / 2, 408); }
+    if (want === 'arrive') { grad.addColorStop(0, '#0b1030'); grad.addColorStop(1, '#04050e'); g.fillStyle = grad; g.fillRect(0, 0, W, H); const c = coming.get(st.ids[st.index]), eta = c?.eta;
+      g.fillStyle = '#fff'; g.font = '800 62px Urbanist'; g.fillText(eta > 90 ? `Starts in about ${Math.round(eta / 60)} minutes` : eta > 2 ? `Starts in about ${eta} seconds` : (eta >= 0 && eta !== null ? 'Almost there' : 'The film is coming in') + '.'.repeat(Math.floor(time * 3) % 4), W / 2, 270);
+      g.fillStyle = '#aab4dc'; g.font = '600 34px Urbanist'; g.fillText(c?.slow ? 'It comes in slower than it plays, so expect pauses.' : 'The rest of the film comes in while you watch.', W / 2, 350); }
     else if (want === 'wait') { g.fillStyle = '#030303'; g.fillRect(0, 0, W, H); g.fillStyle = '#7d808a'; g.font = '600 30px Urbanist'; g.fillText('One moment' + '.'.repeat(Math.floor(time * 3) % 4), W / 2, H / 2); }
     else if (want === 'pause') {
       grad.addColorStop(0, '#1a34b4'); grad.addColorStop(1, '#0a1550'); g.fillStyle = grad; g.fillRect(0, 0, W, H); g.fillStyle = '#fff'; g.font = '900 190px Urbanist'; g.fillText('Pauze', W / 2, 262);
@@ -183,7 +185,7 @@ const receive = {
   hold(m) { people.get(m.id)?.hold(m.item, m.flavor); },
   eat(m) { const p = people.get(m.id); if (p) p.eat = 1; },
   share(m) { const q = asks.get(m.ref); asks.delete(m.ref); if (m.error) q?.no(new Error(m.error)); else q?.ok(m); },
-  sharing(m) { arriving.set(m.id, m.done); refreshRemote(); },
+  sharing(m) { arriving.set(m.id, m.done); coming.set(m.id, m); refreshRemote(); },
   prop(m) { runProp(m.name); },
 };
 let lastMove = '', lastMoveAt = 0;
@@ -491,7 +493,7 @@ function refreshMovies(s) {
 }
 
 /* A film from your own computer: button in the remote, or drop the file on the window. */
-const asks = new Map(), arriving = new Map(), waiting = []; let sharing = null, askNo = 0;
+const asks = new Map(), arriving = new Map(), coming = new Map(), waiting = []; let sharing = null, askNo = 0;
 $('r-file').accept = ACCEPT; $('r-share').onclick = () => $('r-file').click(); $('r-file').onchange = e => { const f = [...e.target.files]; e.target.value = ''; for (const k of f) shareFilm(k); };
 const span = s => s < 90 ? 'about a minute' : s < 5400 ? `about ${Math.round(s / 60)} minutes` : `about ${(s / 3600).toFixed(1)} hours`;
 /** One film at a time; more of them line up. */

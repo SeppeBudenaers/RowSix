@@ -68,7 +68,8 @@ the window. It joins the queue like any other video.
 
 - Browsers play `.mp4` with H.264 video and AAC sound best. `.webm` and many `.mkv` files work
   too. RowSix checks the file first; HandBrake can convert one that does not play.
-- Watching can start while the film is still being sent. If it catches up with the upload, the
+- Watching starts after a few seconds of film are in, or about 25 when it comes in slowly; the rest
+  follows while you watch, from wherever you skip to. If it catches up with the upload, the
   film waits and goes on by itself. Whoever shares it keeps the page open until it is all in.
 - The film goes to the computer that runs RowSix, and from there to every viewer. That computer's
   upload speed is the limit: a 5 Mbit/s film for four friends needs about 20 Mbit/s.
