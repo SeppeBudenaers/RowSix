@@ -1,7 +1,7 @@
 // Things you can hold, and what happens when you throw them: small rigid bodies
 // that tumble, bounce off seats, walls and people, and spill what is inside.
 import * as THREE from 'three';
-import { mat, canvasTex, instanced, Builder, rand, clamp } from './kit.js';
+import { mat, canvasTex, instanced, Builder, cushion, rand, clamp } from './kit.js';
 
 /** One popped kernel: petals of foam curling away from a golden hull. */
 export function popGeo(detail = 1) {
@@ -14,37 +14,112 @@ export function popGeo(detail = 1) {
   }
   g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g;
 }
-export const corn = mat(0xfff0cf, .9, 0, { vertexColors: true }), stripes = (a, c, n = 14) => { const m = new THREE.MeshStandardMaterial({ roughness: .55, side: THREE.DoubleSide, map: canvasTex(896, 256, (g, w, h) => { for (let i = 0; i < n; i++) { g.fillStyle = i % 2 ? a : c; g.fillRect(i * w / n, 0, w / n + 1, h); } g.fillStyle = '#fff'; for (const x of [w * .25, w * .75]) { g.beginPath(); g.ellipse(x, h * .52, 118, 74, 0, 0, 7); g.fill(); g.fillStyle = '#0d1b4c'; g.font = '900 68px Urbanist'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('RowSix', x, h * .54); g.fillStyle = '#fff'; } }) }); return m; };
+export const corn = mat(0xfff0cf, .9, 0, { vertexColors: true });
 const mesh = (g, m, x = 0, y = 0, z = 0) => { const k = new THREE.Mesh(g, m); k.position.set(x, y, z); k.castShadow = true; return k; };
-let popG, bucketM, cupM;
+const lathe = (pts, n = 36) => new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(...p)), n);
+const V = (x, y, z) => new THREE.Vector3(x, y, z), WHITE = mat(0xf4f3ee, .4), CREAM = mat(0xfff6e6, .55), CHIP = mat(0xe5a63f, .7), CHEESE = mat(0xf7a81b, .18), SWEETS = [0xd81e3a, 0xf6b400, 0x2fa84f, 0x2c6fd6, 0xe85f9c, 0xf07a1c].map(c => mat(c, .22));
+const paper = (w, h, draw) => new THREE.MeshStandardMaterial({ roughness: .6, side: THREE.DoubleSide, map: canvasTex(w, h, draw) });
+const logo = (g, x, y, s, c = '#0d1b4c') => { g.fillStyle = c; g.font = `900 ${s}px Urbanist`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('RowSix', x, y); };
+/** A straw with stripes and a bend near the top. */
+const straw = (color, r, x, y, z, lean) => {
+  const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V(0, 0, 0), V(0, .1, 0), V(0, .15, 0), V(.012, .172, 0), V(.045, .186, 0)]), 30, r, 10);
+  const k = mesh(g, new THREE.MeshStandardMaterial({ roughness: .35, map: canvasTex(64, 64, c => { c.fillStyle = '#fff'; c.fillRect(0, 0, 64, 64); c.fillStyle = color; c.beginPath(); c.moveTo(0, 0); c.lineTo(32, 0); c.lineTo(64, 64); c.lineTo(32, 64); c.fill(); }, [9, 1]) }), x, y, z); k.rotation.set(0, .6, lean); return k;
+};
+/** Triangular corn chip with a gentle curl. */
+const chipGeo = () => { const g = new THREE.CylinderGeometry(.037, .037, .0035, 3, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + p.getX(i) ** 2 * 7); g.computeVertexNormals(); return g; };
+let popG, popLow;
+const kernels = low => low ? popLow ??= popGeo(0) : popG ??= popGeo(1);
+
+/** Every maker returns a group, and where it can run low also [parts, how to show 0..1 of it]. */
 const make = {
-  popcorn() {
-    const g = new THREE.Group(); popG ??= popGeo(); bucketM ??= stripes('#f7f2e8', '#c81e2c');
-    g.add(mesh(new THREE.CylinderGeometry(.092, .066, .19, 40, 1, true), bucketM), mesh(new THREE.CircleGeometry(.066, 30).rotateX(Math.PI / 2), bucketM, 0, -.095), mesh(new THREE.TorusGeometry(.092, .003, 8, 40).rotateX(Math.PI / 2), mat(0xf7f2e8, .6), 0, .095));
-    const heap = []; for (let i = 0; i < 150; i++) { const a = i * 2.4, q = Math.sqrt(i / 150), r = q * .073; heap.push({ x: Math.cos(a) * r, y: .08 + (1 - q * q) * .04 + rand() * .012, z: Math.sin(a) * r, rx: rand() * 6, ry: a, rz: rand() * 6, s: .62 + rand() * .2 }); }
-    const top = instanced(popG, corn, heap, false); g.add(top); g.userData.load = top; return g;
+  popcorn(low) {
+    const g = new THREE.Group(), side = new THREE.CylinderGeometry(.098, .066, .2, 84, 4, true), p = side.attributes.position;
+    for (let i = 0; i < p.count; i++) if (p.getY(i) > .09) p.setY(i, .092 + Math.abs(Math.sin(Math.atan2(p.getZ(i), p.getX(i)) * 7)) * .012);
+    side.computeVertexNormals(); const card = paper(1792, 512, (c, w, h) => {
+      for (let i = 0; i < 28; i++) { const l = c.createLinearGradient(i * 64, 0, i * 64 + 64, 0), a = i % 2 ? ['#a50f20', '#dc2434', '#b01425'] : ['#e4dccb', '#fffaf0', '#e9e1d0']; a.forEach((q, k) => l.addColorStop(k / 2, q)); c.fillStyle = l; c.fillRect(i * 64, 0, 65, h); }
+      for (const x of [w * .25, w * .75]) { c.fillStyle = '#ffb52a'; c.beginPath(); c.ellipse(x, h * .56, 226, 142, 0, 0, 7); c.fill(); c.fillStyle = '#fffaf0'; c.beginPath(); c.ellipse(x, h * .56, 208, 125, 0, 0, 7); c.fill(); logo(c, x, h * .55, 118, '#b01425'); c.font = '800 38px Urbanist'; c.fillText('popcorn', x, h * .7); }
+    });
+    g.add(mesh(side, card), mesh(new THREE.CircleGeometry(.066, 40).rotateX(Math.PI / 2), card, 0, -.099));
+    const n = low ? 110 : 230, heap = []; for (let i = 0; i < n; i++) { const a = i * 2.39996, q = Math.sqrt(i / n), r = q * .088; heap.push({ x: Math.cos(a) * r, y: .082 + (1 - q * q) * .062 + rand() * .014, z: Math.sin(a) * r, rx: rand() * 6, ry: a, rz: rand() * 6, s: (low ? 1.05 : .72) + rand() * .22 }); }
+    const top = instanced(kernels(low), corn, heap, false), bed = mesh(new THREE.SphereGeometry(.088, 24, 10, 0, 6.3, 0, 1.57).scale(1, .55, 1), mat(0xd9a94e, .95), 0, .07); g.add(top, bed);
+    return [g, [top, bed], ([top, bed], k) => { const d = (1 - k) * .13, w = 1 - d * 1.25; top.position.y = -d; bed.position.y = .07 - d; top.scale.set(w, 1, w); bed.scale.copy(top.scale); top.visible = bed.visible = k > .01; }];
   },
-  soda() { const g = new THREE.Group(); cupM ??= stripes('#0d1b4c', '#17307c', 2); const white = mat(0xf2f3f5, .35);
-    g.add(mesh(new THREE.CylinderGeometry(.049, .036, .17, 36), cupM), mesh(new THREE.CylinderGeometry(.0525, .0525, .012, 36), white, 0, .09), mesh(new THREE.CylinderGeometry(.04, .047, .012, 36), white, 0, .101)); const s = mesh(new THREE.CylinderGeometry(.0042, .0042, .19, 12), mat(0xd3202e, .4), .012, .165); s.rotation.z = -.16; g.add(s); return g; },
-  shake() { const g = new THREE.Group(), glass = mat(0xf0c3cf, .12); g.add(mesh(new THREE.LatheGeometry([[0, -.09], [.04, -.09], [.042, -.08], [.014, -.066], [.03, -.045], [.045, .06], [.05, .085]].map(p => new THREE.Vector2(...p)), 32), glass), mesh(new THREE.SphereGeometry(.046, 24, 14).scale(1, .75, 1), mat(0xfff6ea, .6), 0, .092), mesh(new THREE.SphereGeometry(.03, 20, 12), mat(0xfff6ea, .6), 0, .122), mesh(new THREE.SphereGeometry(.014, 16, 12), mat(0xc4101f, .15), 0, .155));
-    const s = mesh(new THREE.CylinderGeometry(.004, .004, .2, 10), mat(0xd8475f, .4), .02, .15, .01); s.rotation.z = -.2; g.add(s); return g; },
-  nachos() { const g = new THREE.Group(), tray = mat(0x141414, .5), chip = mat(0xe2a13c, .75), tri = new THREE.CylinderGeometry(.036, .036, .004, 3);
-    g.add(mesh(new THREE.BoxGeometry(.2, .012, .14), tray, 0, -.03)); for (const [w, d, x, z] of [[.2, .008, 0, .07], [.2, .008, 0, -.07], [.008, .14, .1, 0], [.008, .14, -.1, 0]]) g.add(mesh(new THREE.BoxGeometry(w, .05, d), tray, x, -.01, z));
-    for (let i = 0; i < 26; i++) { const c = mesh(tri, chip, -.035 + (rand() - .5) * .1, -.01 + i * .0021, (rand() - .5) * .1); c.rotation.set((rand() - .5) * 1.3, rand() * 6, (rand() - .5) * 1.3); g.add(c); }
-    g.add(mesh(new THREE.CylinderGeometry(.03, .026, .035, 24), tray, .063, 0, 0), mesh(new THREE.CylinderGeometry(.028, .028, .004, 24), mat(0xf0a018, .15), .063, .016, 0)); return g; },
-  sweets() { const g = new THREE.Group(), bag = new THREE.MeshStandardMaterial({ roughness: .3, side: THREE.DoubleSide, map: canvasTex(512, 512, (c, w, h) => { c.fillStyle = '#f6a800'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; c.font = '900 116px Urbanist'; c.textAlign = 'center'; c.fillText('candy', w / 4, h * .6); c.fillText('candy', w * .75, h * .6); }) });
-    const q = new THREE.CylinderGeometry(.062, .058, .2, 32, 12, true), p = q.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i), k = clamp((y + .1) / .2); p.setZ(i, p.getZ(i) * (.6 - k * .45)); p.setX(i, p.getX(i) * (1 + k * .12)); if (y > .095) p.setY(i, y + Math.sin(p.getX(i) * 300) * .002); } q.computeVertexNormals(); g.add(mesh(q, bag), mesh(new THREE.CircleGeometry(.058, 24).rotateX(Math.PI / 2).scale(1, 1, .6), bag, 0, -.1)); return g; },
+  soda() {
+    const g = new THREE.Group(), cup = paper(1024, 512, (c, w, h) => {
+      const l = c.createLinearGradient(0, 0, 0, h); l.addColorStop(0, '#17307c'); l.addColorStop(1, '#091240'); c.fillStyle = l; c.fillRect(0, 0, w, h); c.fillStyle = '#ffffff24'; for (let i = 0; i < 90; i++) { c.beginPath(); c.arc(rand() * w, h - rand() ** 2 * h, 3 + rand() * 13, 0, 7); c.fill(); }
+      for (const [col, o] of [['#ffb52a', 0], ['#e4364a', 34]]) { c.fillStyle = col; c.beginPath(); c.moveTo(0, 390 + o); for (let x = 0; x <= w; x += 16) c.lineTo(x, 390 + o + Math.sin(x / w * 12.566) * 34); c.lineTo(w, 416 + o); for (let x = w; x >= 0; x -= 16) c.lineTo(x, 416 + o + Math.sin(x / w * 12.566) * 34); c.fill(); } for (const x of [w * .25, w * .75]) logo(c, x, 210, 124, '#fff');
+    });
+    const lid = mat(0xf7f8fa, .25); g.add(mesh(lathe([[.036, -.092], [.05, .088]], 48), cup), mesh(new THREE.CylinderGeometry(.036, .034, .006, 36), mat(0x091240, .6), 0, -.095), mesh(lathe([[.05, .078], [.055, .08], [.055, .09], [.05, .094], [.046, .106], [.04, .11], [.038, .104], [0, .104]]), lid), mesh(new THREE.TorusGeometry(.012, .002, 6, 20).rotateX(Math.PI / 2), lid, 0, .105), straw('#d3202e', .0043, 0, .04, 0, -.08)); return g;
+  },
+  shake() {
+    const g = new THREE.Group(), side = lathe([[.026, -.045], [.034, -.02], [.043, .03], [.05, .08], [.053, .084], [.05, .087], [0, .083]], 60), p = side.attributes.position; for (let i = 0; i < p.count; i++) { const a = Math.atan2(p.getZ(i), p.getX(i)), k = p.getY(i) < .075 ? 1 + Math.cos(a * 12) * .028 : 1; p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); } side.computeVertexNormals();
+    const milk = new THREE.MeshStandardMaterial({ roughness: .1, map: canvasTex(512, 256, (c, w, h) => { const l = c.createLinearGradient(0, 0, 0, h); l.addColorStop(0, '#ffdbe4'); l.addColorStop(1, '#ec8fae'); c.fillStyle = l; c.fillRect(0, 0, w, h); c.fillStyle = '#4a1c12'; for (let i = 0; i < 9; i++) { c.beginPath(); c.ellipse(i * 57 + 28, 60, 9 + rand() * 6, 40 + rand() * 70, 0, 0, 7); c.fill(); } }) });
+    g.add(mesh(side, milk), mesh(lathe([[0, -.1], [.04, -.1], [.042, -.093], [.014, -.082], [.012, -.062], [.026, -.045]]), mat(0xe9eef2, .06, .2)));
+    const turns = 3.6, pts = Array.from({ length: 70 }, (_, i) => { const t = i / 69, a = t * turns * 6.283, r = .037 * (1 - t) + .001; return V(Math.cos(a) * r, .088 + t * .056, Math.sin(a) * r); }); g.add(mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 150, .0135, 10), CREAM), mesh(new THREE.SphereGeometry(.032, 20, 12).scale(1, .8, 1), CREAM, 0, .096));
+    for (let i = 0; i < 26; i++) { const a = i * 2.4, t = rand() * .8, r = .05 - t * .034, k = mesh(new THREE.CapsuleGeometry(.0013, .005, 2, 5), SWEETS[i % 6], Math.cos(a) * r, .098 + t * .05, Math.sin(a) * r); k.rotation.set(rand() * 3, rand() * 3, rand() * 3); g.add(k); }
+    g.add(mesh(new THREE.SphereGeometry(.013, 20, 14), mat(0xc20d1d, .08), 0, .158), mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V(0, .167, 0), V(.003, .182, 0), V(.013, .196, 0)]), 8, .001, 5), mat(0x3d5a22, .7)), straw('#e8557d', .0047, .026, .05, .012, -.2)); return g;
+  },
+  nachos(low) {
+    const g = new THREE.Group(), boat = paper(512, 128, (c, w, h) => { for (let y = 0; y < 4; y++) for (let x = 0; x < 16; x++) { c.fillStyle = (x + y) % 2 ? '#c81e2c' : '#fbf4e4'; c.fillRect(x * 32, y * 32, 32, 32); } }), inner = mat(0xf0e6d0, .8);
+    const wall = (w, x, z, r) => { const m = mesh(new THREE.PlaneGeometry(w, .062), boat, x, -.004, z); m.rotation.set(0, r, 0, 'YXZ'); m.rotateX(.32); g.add(m); }; wall(.225, 0, .082, 0); wall(.225, 0, -.082, Math.PI); wall(.165, .112, 0, Math.PI / 2); wall(.165, -.112, 0, -Math.PI / 2); g.add(mesh(new THREE.BoxGeometry(.206, .004, .146), inner, 0, -.034));
+    const cg = chipGeo(), chips = [], n = low ? 22 : 40; for (let i = 0; i < n; i++) { const l = i / n, c = mesh(cg, CHIP, -.025 + (rand() - .5) * .14 * (1.15 - l * .6), -.024 + l * .062, (rand() - .5) * .12 * (1.1 - l * .5)); c.rotation.set((rand() - .5) * 1.1, rand() * 6, (rand() - .5) * 1.1); if (i > n - 9) c.rotation.x += .5; chips.push(c); g.add(c); }
+    const drip = new THREE.Group(); for (let i = 0; i < 11; i++) { const a = i * 2.4, r = Math.sqrt(i / 11) * .05, b = mesh(new THREE.SphereGeometry(.012 + rand() * .008, 14, 10).scale(1.3, .42, 1), CHEESE, -.028 + Math.cos(a) * r, .043 - r * .42, Math.sin(a) * r); b.rotation.y = a; drip.add(b); if (i % 2) { const j = mesh(new THREE.TorusGeometry(.0085, .0032, 7, 16).rotateX(1.3), mat(0x5f9e3a, .4), b.position.x, b.position.y + .008, b.position.z); drip.add(j); } } g.add(drip);
+    g.add(mesh(lathe([[0, -.03], [.022, -.03], [.03, .012], [.027, .012], [.025, .004], [0, .004]], 28), mat(0x18181b, .4), .072, .002, .03), mesh(new THREE.SphereGeometry(.026, 20, 10).scale(1, .3, 1), CHEESE, .072, .008, .03));
+    return [g, [drip, ...chips], ([drip, ...chips], k) => { chips.forEach((c, i) => { c.visible = i < n * k; }); drip.visible = k > .72; }];
+  },
+  sweets(low) {
+    const g = new THREE.Group(), bag = paper(1024, 512, (c, w, h) => { for (let i = 0; i < 32; i++) { c.fillStyle = i % 2 ? '#ffd3e2' : '#fffafc'; c.fillRect(i * 32, 0, 33, h); } for (const x of [w * .25, w * .75]) { c.fillStyle = '#e4316f'; c.beginPath(); c.arc(x, h * .55, 120, 0, 7); c.fill(); logo(c, x, h * .52, 66, '#fff'); c.font = '800 38px Urbanist'; c.fillText('sweets', x, h * .64); } });
+    const q = new THREE.CylinderGeometry(.068, .056, .19, 64, 10, true), p = q.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i), a = Math.atan2(p.getZ(i), p.getX(i)), k = clamp((y + .095) / .19); p.setZ(i, p.getZ(i) * (.66 + k * .12)); if (y > .09) p.setY(i, y + (Math.floor((a + 7) * 7) % 2) * .008); p.setX(i, p.getX(i) + Math.sin(y * 70 + a * 3) * .0012); } q.computeVertexNormals();
+    g.add(mesh(q, bag), mesh(new THREE.CircleGeometry(.056, 32).rotateX(Math.PI / 2).scale(1, 1, .66), bag, 0, -.095)); const load = new THREE.Group(), shapes = [new THREE.SphereGeometry(.0135, 14, 10), new THREE.CapsuleGeometry(.008, .016, 5, 10), cushion(.026, .014, .019, .005, .001, 7), new THREE.TorusGeometry(.0095, .0052, 9, 18)], n = low ? 18 : 34;
+    for (let i = 0; i < n; i++) { const a = i * 2.4, r = Math.sqrt(i / n), k = mesh(shapes[i % 4], SWEETS[(i * 5 + (i >> 2)) % 6], Math.cos(a) * r * .052, .075 + (1 - r * r) * .032 + rand() * .006, Math.sin(a) * r * .036); k.rotation.set(rand() * 6, rand() * 6, 0); load.add(k); } g.add(load, mesh(new THREE.CircleGeometry(.058, 28).rotateX(-Math.PI / 2).scale(1, 1, .72), mat(0xb0305c, .8), 0, .06)); const base = g.children.at(-1);
+    return [g, [load, base], ([load, base], k) => { const d = (1 - k) * .12; load.position.y = -d; base.position.y = .06 - d; load.visible = k > .01; }];
+  },
 };
 export const ITEMS = {
-  popcorn: { r: .085, h: .1, mass: .2, eat: 'crunch', get: 'popcorn', name: 'popcorn', spill: 'corn', count: 85 },
-  soda: { r: .05, h: .1, mass: .5, eat: 'sip', get: 'pour', name: 'a drink', spill: 'soda', count: 26 },
-  shake: { r: .05, h: .11, mass: .5, eat: 'sip', get: 'pour', name: 'a milkshake', spill: 'shake', count: 26 },
-  nachos: { r: .1, h: .04, mass: .25, eat: 'crunch', get: 'popcorn', name: 'nachos', spill: 'chip', count: 24 },
-  sweets: { r: .06, h: .1, mass: .3, eat: 'crunch', get: 'popcorn', name: 'a bag of sweets', spill: 'sweet', count: 34 },
+  popcorn: { r: .088, h: .1, mass: .2, eat: 'crunch', get: 'popcorn', name: 'popcorn', spill: 'corn', count: 320, bites: 14, sign: 'popcorn' },
+  soda: { r: .05, h: .1, mass: .5, eat: 'sip', get: 'pour', name: 'a drink', spill: 'soda', count: 90, bites: 10, sign: 'drinks' },
+  shake: { r: .05, h: .1, mass: .5, eat: 'sip', get: 'pour', name: 'a milkshake', spill: 'shake', count: 90, bites: 10, sign: 'milkshakes' },
+  nachos: { r: .11, h: .035, mass: .25, eat: 'crunch', get: 'popcorn', name: 'nachos', spill: 'chip', count: 40, bites: 12, sign: 'nachos' },
+  sweets: { r: .06, h: .1, mass: .3, eat: 'chew', get: 'rustle', name: 'a bag of sweets', spill: 'sweet', count: 90, bites: 14, sign: 'sweets' },
 };
-export const makeItem = k => make[k]();
+/** Copies share their shapes; `low` is for shelves, other visitors and things in the air. */
+const molds = new Map();
+export function makeItem(kind, low = false) {
+  const key = kind + low;
+  if (!molds.has(key)) {
+    const made = make[kind](low), [g, parts = [], pour] = Array.isArray(made) ? made : [made], all = []; g.traverse(o => all.push(o));
+    molds.set(key, { g, at: parts.map(p => all.indexOf(p)), pour });
+  }
+  const m = molds.get(key), copy = m.g.clone(true); if (m.pour) { const all = []; copy.traverse(o => all.push(o)); const parts = m.at.map(i => all[i]); copy.userData.fill = k => m.pour(parts, k); }
+  return copy;
+}
+/** What travels from the snack to your mouth. */
+export function morsel(kind) {
+  const g = new THREE.Group(); if (kind === 'popcorn') for (const [x, y, z] of [[0, 0, 0], [.018, .006, .006], [-.012, .011, -.01]]) { const k = mesh(kernels(false), corn, x, y, z); k.scale.setScalar(.85); k.rotation.set(x * 90, y * 200, 1); g.add(k); }
+  if (kind === 'nachos') { const c = mesh(chipGeo(), CHIP); c.rotation.x = .9; g.add(c, mesh(new THREE.SphereGeometry(.013, 14, 10).scale(1.2, .6, .7), CHEESE, 0, .02, .01)); } if (kind === 'sweets') g.add(mesh(new THREE.SphereGeometry(.0135, 16, 12), SWEETS[0])); return g;
+}
 
-const BITS = { corn: { n: 420, g: () => popG ??= popGeo(), m: () => [corn] }, chip: { n: 80, g: () => new THREE.CylinderGeometry(.034, .034, .004, 3), c: [0xe2a13c] }, sweet: { n: 120, g: () => new THREE.SphereGeometry(.012, 12, 8), c: [0xd81e3a, 0xf6b400, 0x2fa84f, 0x2c6fd6, 0xe85f9c, 0xf07a1c] }, soda: { n: 90, g: () => new THREE.SphereGeometry(.009, 8, 6), c: [0x3a1408], wet: true }, shake: { n: 90, g: () => new THREE.SphereGeometry(.011, 8, 6), c: [0xe9b7c6], wet: true } };
+/** A self-service spot: filled snacks on a lit tray that rise to meet you, and a sign.
+ *  `box` is the whole area that counts as looking at it. */
+export function station(room, group, kind, x, y, z, { row = 3, gap = .24, turn = 0, box = [1.2, 1.1, .8], reach = 3.2, sign = .62 } = {}) {
+  const d = ITEMS[kind], root = new THREE.Group(); root.position.set(x, y, z); root.rotation.y = turn; group.add(root); const items = [], base = kind === 'nachos' ? .037 : .1, big = 1.25;
+  const wide = row * gap + .14, tray = mesh(new THREE.BoxGeometry(wide, .012, .3), mat(0x15171c, .25, .4), 0, .006); tray.receiveShadow = true; const glow = new THREE.MeshBasicMaterial({ color: 0xffb52a }), rim = new THREE.Mesh(new THREE.BoxGeometry(wide, .006, .008), glow); rim.position.set(0, .012, .152); root.add(tray, rim);
+  for (let i = 0; i < row; i++) { const g = makeItem(kind, true); g.scale.setScalar(big); g.position.set((i - (row - 1) / 2) * gap, .012 + base * big, 0); g.rotation.y = i * .7 + .4; g.userData.y = g.position.y; g.traverse(o => { o.castShadow = false; }); root.add(g); items.push(g); }
+  const text = canvasTex(1024, 256, (c, w, h) => { c.fillStyle = '#0d1b4c'; c.beginPath(); c.roundRect(6, 6, w - 12, h - 12, 46); c.fill(); c.fillStyle = '#fff'; c.font = '900 150px Urbanist'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(d.sign, w / 2, h * .53, 900); }), board = new THREE.MeshBasicMaterial({ map: text, transparent: true, side: THREE.DoubleSide }), plate = new THREE.Mesh(new THREE.PlaneGeometry(.72, .18), board); plate.position.set(0, sign, -.06); root.add(plate);
+  for (const s of [-1, 1]) root.add(mesh(new THREE.CylinderGeometry(.006, .006, sign - .06, 8), mat(0xb9bcc2, .3, 1), s * .3, (sign - .06) / 2, -.065));
+  const st = { kind, root, items, hot: 0, taken: 0, item: 0,
+    update(dt, t, hot) {
+      st.hot += ((hot ? 1 : 0) - st.hot) * (1 - Math.exp(-9 * dt)); st.taken = Math.max(0, st.taken - dt); glow.color.setHex(0xffb52a).multiplyScalar(.5 + st.hot * 6); board.color.setScalar(1 + st.hot * .9); plate.scale.setScalar(1 + st.hot * .08);
+      items.forEach((g, i) => { const mine = i === st.item, k = mine ? st.hot : 0, back = mine ? clamp(1 - st.taken / .5) : 1; g.visible = back > 0; g.position.y = g.userData.y + k * (.05 + Math.sin(t * 3) * .008); g.scale.setScalar(big * (back * (2 - back)) * (1 + k * .08) || .001); if (k > .01) g.rotation.y += dt * k * 1.6; });
+    },
+    take() { const p = items[st.item].getWorldPosition(new THREE.Vector3()); st.taken = 1.1; st.next = (st.item + 1) % row; setTimeout(() => { st.item = st.next; }, 1200); return p; } };
+  (room.stations ??= []).push(st);
+  const verb = { popcorn: 'Take popcorn', soda: 'Take a drink', shake: 'Take a milkshake', nachos: 'Take nachos', sweets: 'Take sweets' }[kind];
+  room.interact.push({ x, y: y + .3, z, box, reach, station: st, label: me => me.held === kind ? me.load < .98 ? 'Fill it up again' : null : me.held ? `Swap for ${d.name}` : verb, act: c => c.give(kind, st) });
+  return st;
+}
+
+const BITS = { corn: { n: 1800, g: () => kernels(true), m: () => [corn] }, chip: { n: 200, g: chipGeo, c: [0xe2a13c] }, sweet: { n: 360, g: () => new THREE.SphereGeometry(.012, 12, 8), c: [0xd81e3a, 0xf6b400, 0x2fa84f, 0x2c6fd6, 0xe85f9c, 0xf07a1c] }, soda: { n: 400, g: () => new THREE.SphereGeometry(.009, 8, 6), c: [0x3a1408], wet: true }, shake: { n: 400, g: () => new THREE.SphereGeometry(.011, 8, 6), c: [0xe9b7c6], wet: true } };
 const STEP = 1 / 90, G = 9.81, X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), Q = new THREE.Quaternion(), O = new THREE.Object3D();
 
 export class Toss {
@@ -53,17 +128,19 @@ export class Toss {
     for (const [k, d] of Object.entries(BITS)) {
       const mm = d.m ? corn : mat(0xffffff, d.wet ? .12 : .35), mesh = instanced(d.g(), mm, Array.from({ length: d.n }, () => ({ x: 0, y: -99, z: 0, s: .001 })), true);
       if (d.c) for (let i = 0; i < d.n; i++) mesh.setColorAt(i, new THREE.Color(d.c[i % d.c.length]));
-      mesh.frustumCulled = false; mesh.visible = false; scene.add(mesh); this.pools[k] = { mesh, bits: [], next: 0, ...d };
+      mesh.frustumCulled = false; mesh.visible = false; mesh.count = 0; if (k === 'corn') mesh.castShadow = false; scene.add(mesh); this.pools[k] = { mesh, bits: [], next: 0, ...d };
     }
   }
-  bit(kind, p, v) { const P = this.pools[kind]; P.bits[P.next] = { p: p.clone(), v, life: 26 + Math.random() * 8, r: new THREE.Euler(Math.random() * 6, Math.random() * 6, 0), w: 6 + Math.random() * 10, rest: 0 }; P.next = (P.next + 1) % P.n; P.mesh.visible = true; }
-  handful(p, v) { for (let i = 0; i < 12; i++) this.bit('corn', p, v.clone().add(jitter(1.3))); }
-  throw(kind, p, v, spin, id, owner) {
-    const d = ITEMS[kind], g = makeItem(kind); g.position.copy(p); this.scene.add(g);
+  bit(kind, p, v) { const P = this.pools[kind]; P.bits[P.next] = { p: p.clone(), v, life: 26 + Math.random() * 8, r: new THREE.Euler(Math.random() * 6, Math.random() * 6, 0), w: 6 + Math.random() * 10, rest: 0 }; P.next = (P.next + 1) % P.n; P.mesh.count = Math.max(P.mesh.count, P.next || P.n); P.mesh.visible = true; }
+  handful(p, v) { for (let i = 0; i < 34; i++) this.bit('corn', p.clone().add(jitter(.04)), v.clone().multiplyScalar(.8 + Math.random() * .35).add(jitter(.9))); }
+  /** Everything jumps out at once. */
+  burst(kind, p, n, f, v) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, u = Math.random(); this.bit(kind, p.clone().add(jitter(.05)), new THREE.Vector3(Math.cos(a) * (1 - u * .6), .5 + u * 1.5, Math.sin(a) * (1 - u * .6)).multiplyScalar(f * (.4 + Math.random() * .8)).addScaledVector(v, .3)); } }
+  throw(kind, p, v, spin, id, owner, load = 1) {
+    const d = ITEMS[kind], g = makeItem(kind, true); g.userData.fill?.(load); g.position.copy(p); this.scene.add(g);
     if (this.bodies.length > 24) this.drop(this.bodies[0]);
-    this.bodies.push({ id, owner, kind, d, g, p: p.clone(), v: v.clone(), q: new THREE.Quaternion(), w: spin.clone(), life: 45, load: d.count, still: 0, hit: 0 });
+    this.bodies.push({ id, owner, kind, d, g, p: p.clone(), v: v.clone(), q: new THREE.Quaternion(), w: spin.clone(), life: 45, load: Math.round(d.count * load), still: 0, hit: 0 });
   }
-  drop(b) { this.scene.remove(b.g); b.g.traverse(o => { if (o.geometry && o.geometry !== popG) o.geometry.dispose(); }); this.bodies.splice(this.bodies.indexOf(b), 1); }
+  drop(b) { this.scene.remove(b.g); b.g.traverse(o => { if (o.isInstancedMesh) o.dispose(); }); this.bodies.splice(this.bodies.indexOf(b), 1); }
 
   /** An impulse at the contact point: this is what turns a slide into a tumble. */
   contact(b, r, n, bounce, grip) {
@@ -94,9 +171,17 @@ export class Toss {
       const n = b.p.clone().sub(c.p); n.y = b.p.y - clamp(b.p.y, c.p.y + .3, c.p.y + c.h); const d = n.length();
       if (d < .26 && d > 1e-4 && 45 - b.life > .25) { n.divideScalar(d); b.p.addScaledVector(n, .26 - d); const f = this.contact(b, n.clone().multiplyScalar(-r), n, .4, .3); if (f > 1) { hard = Math.max(hard, f); if (!b.bonk) { b.bonk = true; this.w.bonk(c, b); } } }
     }
-    // Contents leave when it tips over or takes a knock.
-    if (b.load > 0) { const tip = up.y < .35 ? .9 : up.y < .75 ? .25 : 0, out = Math.min(b.load, Math.floor(hard > 1.2 ? 6 + hard * 3 : Math.random() < tip * .55 ? 1 + Math.random() * 1.6 : 0));
-      if (out) { b.load -= out; const mouth = b.p.clone().addScaledVector(up, h); for (let i = 0; i < out; i++) this.bit(b.d.spill, mouth.clone().add(jitter(r * .8)), b.v.clone().multiplyScalar(.75).addScaledVector(up, .4 + Math.random() * .9).add(jitter(.7 + hard * .15))); if (b.g.userData.load) { const L = b.g.userData.load, k = b.load / b.d.count; L.count = Math.ceil(150 * k); L.position.y = -(1 - k) * .05; } } }
+    // Contents trail out while it tumbles, and burst out when it lands hard.
+    if (b.load > 0) {
+      const many = b.d.count / 85, mouth = b.p.clone().addScaledVector(up, h);
+      if (hard > 2.4 && !(b.boom > this.clock)) {
+        b.boom = this.clock + .3; const n = Math.min(b.load, Math.ceil(b.d.count * clamp(hard * .075, .15, .6))); b.load -= n; this.burst(b.d.spill, mouth, n, Math.min(3.4, .9 + hard * .28), b.v);
+        if (n > 12) this.w.sound(b.d.eat === 'sip' ? 'splash' : 'scatter', b.p, Math.min(1, n / 90)); b.dirty = true;
+      }
+      const tip = up.y < .35 ? .6 : up.y < .75 ? .2 : 0, out = Math.min(b.load, hard > 1.2 ? Math.floor(3 * many) : Math.random() < tip * .55 ? Math.ceil(Math.random() * many) : 0);
+      if (out) { b.load -= out; b.dirty = true; for (let i = 0; i < out; i++) this.bit(b.d.spill, mouth.clone().add(jitter(r * .7)), b.v.clone().multiplyScalar(.8).addScaledVector(up, .4 + Math.random() * .9).add(jitter(.6 + hard * .15))); }
+      if (b.dirty) { b.dirty = false; b.g.userData.fill?.(b.load / b.d.count); }
+    }
     if (hard > .7 && b.hit < this.clock) { b.hit = this.clock + .12; this.w.sound('thud', b.p, Math.min(1, hard / 5)); }
     b.still = b.v.lengthSq() < .015 && b.w.lengthSq() < 1.4 ? b.still + STEP : 0;
   }
@@ -105,9 +190,9 @@ export class Toss {
     while (this.left >= STEP) { this.left -= STEP; this.clock += STEP; for (const b of this.bodies) if (b.still < .5) this.step(b); }
     for (const b of [...this.bodies]) { b.life -= dt; b.g.position.copy(b.p); b.g.quaternion.copy(b.q); if (b.life < 1) b.g.scale.setScalar(Math.max(.01, b.life)); if (b.life <= 0) this.drop(b); }
     for (const P of Object.values(this.pools)) {
-      if (!P.mesh.visible) continue; let any = false;
+      if (!P.mesh.visible) continue; let any = false, moved = false;
       for (let i = 0; i < P.n; i++) {
-        const b = P.bits[i]; if (!b) continue; any = true; b.life -= dt;
+        const b = P.bits[i]; if (!b) continue; any = true; b.life -= dt; if (b.rest >= 3 && b.life > 1 && b.set) continue; moved = true; b.set = b.rest >= 3;
         if (b.rest < 3 && b.life > 0) {
           b.v.y -= G * dt; b.v.multiplyScalar(1 - (P.wet ? .2 : 1.1) * dt); b.p.addScaledVector(b.v, dt); b.r.x += b.w * dt; b.r.y += b.w * .6 * dt;
           const f = this.w.floor(b.p.x, b.p.z, b.p.y) + (P.wet ? .001 : .009);
@@ -117,7 +202,7 @@ export class Toss {
         O.position.copy(b.p); O.rotation.copy(b.r); O.scale.setScalar(clamp(b.life)); if (b.flat) { O.rotation.set(0, b.r.y, 0); O.scale.set(4.5, .12, 4.5).multiplyScalar(clamp(b.life)); }
         O.updateMatrix(); P.mesh.setMatrixAt(i, O.matrix); if (b.life <= 0) P.bits[i] = null;
       }
-      P.mesh.instanceMatrix.needsUpdate = true; if (!any) P.mesh.visible = false;
+      if (moved) P.mesh.instanceMatrix.needsUpdate = true; if (!any) { P.mesh.visible = false; P.mesh.count = 0; P.next = 0; }
     }
   }
 }

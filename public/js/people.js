@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mat, mats, canvasTex, damp } from './kit.js';
+import { makeItem } from './items.js';
 
 const lathe = (pts, sx = 1, sz = 1) => new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(...p)), 28).scale(sx, 1, sz);
 const G = {
@@ -37,8 +38,9 @@ export class Person {
     this.tag.scale.set(.9, .225, 1); this.tag.position.y = 2.02; g.add(this.tag);
     this.pos = new THREE.Vector3(...info.p); this.to = this.pos.clone(); this.yaw = this.toYaw = info.r; this.stride = 0;
     this.cheer = 0;
-    scene.add(g);
+    scene.add(g); this.eat = 0; this.fling = 0; this.hold(info.item);
   }
+  hold(kind) { if (this.item) this.upper.remove(this.item); this.item = null; if (kind) { this.item = makeItem(kind, true); this.item.traverse(o => { o.castShadow = false; }); this.upper.add(this.item); } }
   say(text, big) {
     if (this.bubble) { this.group.remove(this.bubble); this.bubble.material.map.dispose(); this.bubble.material.dispose(); }
     const b = this.bubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: bubbleTex(text, big), transparent: true, depthWrite: false }));
@@ -59,6 +61,12 @@ export class Person {
     if (seat) g.position.y -= .34;
     this.legs.forEach((l, i) => { const k = i ? s : -s; l.rotation.x = seat ? 1.5 : k; l.lower.rotation.x = seat ? -1.45 : -Math.max(0, -k) * 1.1 - .04; });
     this.arms.forEach((a, i) => { a.rotation.x = this.cheer ? 2.6 + Math.sin(t * 16 + i * 3) * .3 : seat ? .75 : (i ? -s : s) * .8; a.lower.rotation.x = this.cheer ? .3 : seat ? .75 : .25; });
+    // What you hold sits in the right hand; it goes to the mouth and gets thrown with the arm.
+    this.eat = Math.max(0, this.eat - dt * 1.4); this.fling = Math.max(0, this.fling - dt * 2.2); const bite = Math.sin(this.eat * Math.PI), right = this.arms[1];
+    this.carry = damp(this.carry || 0, this.item ? 1 : 0, 9, dt);
+    if (this.carry > .01 && !this.cheer) { right.rotation.x += (.62 + bite * .5 - right.rotation.x) * this.carry; right.lower.rotation.x += (1.0 + bite * .75 - right.lower.rotation.x) * this.carry; }
+    if (this.fling) { const k = Math.sin(this.fling * Math.PI); right.rotation.x = 2.7 * k + (1 - k) * right.rotation.x; right.lower.rotation.x = .4; }
+    if (this.item) { this.item.position.set(.225 - bite * .17, 1.2 + bite * .33, -.42 + bite * .16); this.item.rotation.set(bite * .5, 0, 0); }
     this.bump = Math.max(0, (this.bump || 0) - dt * 2.5); this.upper.rotation.x = -Math.sin(this.bump * 3.14) * .25;
     this.tag.material.opacity = dark ? .3 : 1;
     if (this.bubble && (this.bubbleT -= dt) < 0) { this.group.remove(this.bubble); this.bubble.material.map.dispose(); this.bubble.material.dispose(); this.bubble = null; }

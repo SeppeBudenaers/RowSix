@@ -3,18 +3,19 @@ import { useLamps, dimLamps, lampUniforms } from './lamps.js';
 import { clamp, damp } from './kit.js';
 import { DOOR, imax, palace, starship, drivein } from './rooms.js';
 import { LOBBY, SHOP, VENUES, lobby } from './lobby.js';
-import { ITEMS, Toss, makeItem } from './items.js';
+import { ITEMS, Toss, makeItem, morsel } from './items.js';
+import { shareFile, still, ACCEPT } from './films.js';
 import { Post, Mirror, polish } from './post.js';
 import { Beam } from './beam.js';
 import { Person } from './people.js';
-import { Show, resolveLink, title } from './show.js';
+import { Show, resolveLink, videoIn, title } from './show.js';
 import * as sfx from './audio.js';
 
 const $ = id => document.getElementById(id);
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('rowsix.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('rowsix.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const EMOTES = ['👏', '😂', '😱', '😭', '❤️', '🤫'];
 const COLORS = ['#c8374a', '#e8a33c', '#3f9d6b', '#2f86b8', '#7b55b5', '#d9d0bd'];
-const KEYS = [['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['R', 'remote'], ['Click', 'throw what you hold'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['T', 'chat'], ['1 to 6', 'react'], ['Wheel', 'zoom'], ['C', 'mouse on the film, to skip an ad']];
+const KEYS = [['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['R', 'remote and queue'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T', 'chat'], ['1 to 6', 'react'], ['Wheel', 'zoom'], ['C', 'mouse on the film, to skip an ad']];
 
 /* ---------------------------------------------------------------- Scene */
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, alpha: true, powerPreference: 'high-performance' });
@@ -28,7 +29,8 @@ const hemi = new THREE.HemisphereLight(0xffffff, 0x222222, 1), key = new THREE.S
 key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0006; key.shadow.normalBias = 0.04; key.shadow.camera.near = 0.4;
 scene.add(hemi, key, key.target);
 
-const me = { pos: new THREE.Vector3(0, 0, 6.2), vy: 0, yaw: 0, pitch: 0.04, zone: 'lobby', seat: null, held: null, bob: 0, fov: 68, moving: 0, name: 'Guest', ticket: null };
+const me = { pos: new THREE.Vector3(0, 0, 6.2), vy: 0, yaw: 0, pitch: 0.04, zone: 'lobby', seat: null, held: null, load: 1, bob: 0, fov: 68, moving: 0, name: 'Guest', ticket: null };
+const cells = new Map(), NONE = [];
 const rooms = {}, people = new Map(), shows = {}, interactables = [], colliders = [], beams = {}, slides = {};
 let mode = 'start', socket, myId = null, offset = 0, bestRtt = Infinity, lanUrl = null, online = false, show, foyer, house = 1, fade = 1, volume = store.get('volume', 80), speed = store.get('speed', 100), low = store.get('low', false), locked = false, gameLock = false;
 const now = () => Date.now() / 1000 + offset;
@@ -47,7 +49,7 @@ function build() {
   }
   for (const r of Object.values(rooms)) {
     const w = r.group; w.updateMatrixWorld(true);
-    for (const i of r.interact) interactables.push({ reach: 2.5, ...i, zone: r.name, at: w.localToWorld(new THREE.Vector3(i.x, i.y, i.z)) });
+    for (const i of r.interact) { const at = w.localToWorld(new THREE.Vector3(i.x, i.y, i.z)), h = i.box && new THREE.Vector3(...i.box).applyEuler(w.rotation).multiplyScalar(.5); interactables.push({ reach: 2.5, ...i, zone: r.name, at, half: h && new THREE.Vector3(Math.abs(h.x), Math.abs(h.y), Math.abs(h.z)) }); }
     for (const c of r.colliders || []) {
       const a = w.localToWorld(new THREE.Vector3(c.x0, 0, c.z0)), b = w.localToWorld(new THREE.Vector3(c.x1, 0, c.z1));
       colliders.push({ x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), z0: Math.min(a.z, b.z), z1: Math.max(a.z, b.z), y0: c.y0, y1: c.y1, zone: r.name });
@@ -57,6 +59,8 @@ function build() {
     const along = VENUES[id].rot === 0, h = DOOR.w / 2;
     colliders.push({ x0: d.x - (along ? h : .12), x1: d.x + (along ? h : .12), z0: d.z - (along ? .12 : h), z1: d.z + (along ? .12 : h), y0: 0, y1: 3, door: d });
   }
+  // A grid of one metre squares, so that a thousand kernels only look at what is near them.
+  for (const c of colliders) for (let x = Math.floor(Math.max(-80, c.x0 - .3)); x <= Math.min(80, c.x1 + .3); x++) for (let z = Math.floor(Math.max(-80, c.z0 - .3)); z <= Math.min(80, c.z1 + .3); z++) { const k = x * 1000 + z; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(c); }
 }
 
 /** Photographs each room from its middle, twice, so that light bounces off its own walls. */
@@ -96,6 +100,7 @@ function drawSlide(name, time) {
   let want = 'idle';
   if (st?.started) {
     if (active && show.stuck === st.rev) want = 'stuck';
+    else if (st.waiting) want = 'arrive';
     else if (pos < 0) want = 'count';
     else if (st.playing && (!active || !show.ready || (show.player.getPlayerState() !== 1 && pos < 7))) want = 'wait';
     else want = st.playing || false ? 'film' : 'pause';
@@ -103,7 +108,7 @@ function drawSlide(name, time) {
   s.mesh.material.opacity = damp(s.mesh.material.opacity, want === 'film' ? 0 : 1, 7, 1 / 60);
   s.mesh.visible = s.mesh.material.opacity > .01;
   s.want = want;
-  const tick = want === 'count' ? want + Math.floor(time * 24) : want === 'wait' ? want + Math.floor(time * 3) : want;
+  const tick = want === 'count' ? want + Math.floor(time * 24) : want === 'wait' || want === 'arrive' ? want + Math.floor(time * 3) + (arriving.get(st.ids[st.index]) || 0) : want;
   if (want === 'film' || tick === s.last) return;
   s.last = tick;
   if (want === 'count') {
@@ -116,7 +121,8 @@ function drawSlide(name, time) {
     if (active && s.beep !== v) { s.beep = v; if (me.zone === name) sfx.play('beep', .5); }
   } else {
     const v = VENUES[name], grad = g.createLinearGradient(0, 0, 0, H); g.textAlign = 'center'; g.textBaseline = 'middle';
-    if (want === 'wait') { g.fillStyle = '#030303'; g.fillRect(0, 0, W, H); g.fillStyle = '#7d808a'; g.font = '600 30px Urbanist'; g.fillText('One moment' + '.'.repeat(Math.floor(time * 3) % 4), W / 2, H / 2); }
+    if (want === 'arrive') { grad.addColorStop(0, '#0b1030'); grad.addColorStop(1, '#04050e'); g.fillStyle = grad; g.fillRect(0, 0, W, H); const k = (arriving.get(st.ids[st.index]) || 0) / 100; g.fillStyle = '#fff'; g.font = '800 62px Urbanist'; g.fillText('The film is on its way' + '.'.repeat(Math.floor(time * 3) % 4), W / 2, 240); g.fillStyle = '#ffffff22'; g.fillRect(W / 2 - 260, 326, 520, 12); g.fillStyle = '#ffb52a'; g.fillRect(W / 2 - 260, 326, 520 * k, 12); g.fillStyle = '#aab4dc'; g.font = '600 34px Urbanist'; g.fillText('It goes on by itself in a moment.', W / 2, 408); }
+    else if (want === 'wait') { g.fillStyle = '#030303'; g.fillRect(0, 0, W, H); g.fillStyle = '#7d808a'; g.font = '600 30px Urbanist'; g.fillText('One moment' + '.'.repeat(Math.floor(time * 3) % 4), W / 2, H / 2); }
     else if (want === 'pause') {
       grad.addColorStop(0, '#1a34b4'); grad.addColorStop(1, '#0a1550'); g.fillStyle = grad; g.fillRect(0, 0, W, H); g.fillStyle = '#fff'; g.font = '900 190px Urbanist'; g.fillText('Pauze', W / 2, 262);
       g.fillStyle = '#ffb52a'; g.font = '700 40px Urbanist'; g.fillText('Time for popcorn. Press R to go on.', W / 2, 408);
@@ -153,7 +159,7 @@ const receive = {
     for (const p of m.players) people.set(p.id, new Person(p, scene));
     Object.assign(shows, m.shows); if (show?.room) show.setState(shows[show.room]);
     if (connect.told) note('Connected again.'); connect.told = false;
-    sendMove(true); if (me.seat) send({ type: 'sit', seat: me.seat.id });
+    sendMove(true); if (me.held) send({ type: 'hold', item: me.held }); if (me.seat) send({ type: 'sit', seat: me.seat.id });
     refreshRemote();
   },
   pong(m) { const rtt = (performance.now() - m.c) / 1000; if (rtt < bestRtt * 1.1) { bestRtt = Math.min(bestRtt, rtt); offset = m.now + rtt / 2 - Date.now() / 1000; } },
@@ -167,10 +173,15 @@ const receive = {
     if (m.seat && me.seat?.id !== m.seat) settle(findSeat(m.seat));
   },
   show(m) { shows[m.room] = m.state; if (show?.room === m.room) show.setState(m.state); refreshRemote(); },
+  queued(m) { if (m.room === me.zone) (m.title ? Promise.resolve(m.title) : title(m.id)).then(t => note(`added ${t}${m.count > 1 ? ` and ${m.count - 1} more` : ''}`, m.name)); },
   note(m) { if (m.room === me.zone) note(m.text); },
   chat(m) { note(m.text, m.name); people.get(m.id)?.say(m.text); sfx.play('pop', .5); },
   emote(m) { const p = people.get(m.id); if (p) react(p, m.n); },
-  throw(m) { launch(m.item, new THREE.Vector3(...m.p), new THREE.Vector3(...m.v), new THREE.Vector3(...m.w), `${m.id}-${m.n}`, m.id); },
+  throw(m) { launch(m.item, new THREE.Vector3(...m.p), new THREE.Vector3(...m.v), new THREE.Vector3(...m.w), `${m.id}-${m.n}`, m.id, m.load); const p = people.get(m.id); if (p) p.fling = 1; },
+  hold(m) { people.get(m.id)?.hold(m.item); },
+  eat(m) { const p = people.get(m.id); if (p) p.eat = 1; },
+  share(m) { const q = asks.get(m.ref); asks.delete(m.ref); if (m.error) q?.no(new Error(m.error)); else q?.ok(m); },
+  sharing(m) { arriving.set(m.id, m.done); refreshRemote(); },
   prop(m) { runProp(m.name); },
 };
 let lastMove = '', lastMoveAt = 0;
@@ -255,26 +266,32 @@ function stand(quiet) {
 }
 
 let target = null;
-const dir = new THREE.Vector3(), to = new THREE.Vector3();
+const dir = new THREE.Vector3(), to = new THREE.Vector3(), aim = new THREE.Vector3();
 function look() {
-  target = null; if (mode !== 'walk' || me.seat) return;
+  const last = target?.key; target = null; if (mode !== 'walk' || me.seat) return;
   camera.getWorldDirection(dir); let best = .8;
-  const test = (at, reach, label, act, bonus = 0) => {
+  const test = (key, at, reach, label, act, bonus = 0, half, station) => {
+    // For anything with a size, take the point of it closest to where you look.
+    if (half) { const d = clamp(to.copy(at).sub(camera.position).dot(dir), 0, reach); aim.copy(camera.position).addScaledVector(dir, d); aim.set(clamp(aim.x, at.x - half.x, at.x + half.x), clamp(aim.y, at.y - half.y, at.y + half.y), clamp(aim.z, at.z - half.z, at.z + half.z)); at = aim; }
     to.copy(at).sub(camera.position); const d = to.length(); if (d > reach) return;
-    const score = to.divideScalar(d || 1).dot(dir) - d * .035 + bonus;
-    if (score > best && label) { best = score; target = { label, act }; }
+    // What you were already looking at keeps a small lead, so the choice does not flicker.
+    const score = to.divideScalar(d || 1).dot(dir) - d * .035 + bonus + (key === last ? .035 : 0);
+    if (score > best && label) { best = score; target = { key, label, act, station }; }
   };
-  for (const i of interactables) if (i.zone === me.zone || (i.door && i.door === me.zone)) { const l = i.label(); if (l) test(i.at, i.reach, l, () => i.act(actions), .06); }
-  if (!me.held) for (const b of toss.bodies) if (b.still > .4 && b.load > 0) test(b.p, 2.6, `Pick up ${ITEMS[b.kind].name}`, () => { const id = b.id; hold(b.kind); actions.prop('take:' + id); }, .08);
+  for (const i of interactables) if (i.zone === me.zone || (i.door && i.door === me.zone)) { const l = i.label(me); if (l) test(i, i.at, i.reach, l, () => i.act(actions), .06, i.half, i.station); }
+  if (!me.held) for (const b of toss.bodies) if (b.still > .4) test(b, b.p, 2.6, `Pick up ${b.load ? ITEMS[b.kind].name : 'the empty'}`, () => { hold(b.kind, b.load / b.d.count, b.p); actions.prop('take:' + b.id); }, .08);
   if (me.zone !== 'lobby') {
     const busy = takenSeats(), p = new THREE.Vector3();
-    for (const s of rooms[me.zone].seats) if (!s.taken && !busy.has(s.id)) { p.copy(s.world); p.y += .75; test(p, 2.4, `Sit in ${s.label}`, () => send({ type: 'sit', seat: s.id })); }
+    for (const s of rooms[me.zone].seats) if (!s.taken && !busy.has(s.id)) { p.copy(s.world); p.y += .75; test(s, p, 2.4, `Sit in ${s.label}`, () => send({ type: 'sit', seat: s.id })); }
   }
 }
 const actions = {
   remote: () => openPanel('remote'), invite: () => openPanel('invite'), sound: s => sfx.play(s), say: t => note(t),
   prop: n => { runProp(n); send({ type: 'prop', name: n }); },
-  give: k => { hold(k); sfx.play(ITEMS[k].get); note(`You have ${ITEMS[k].name}. Click to throw it, ${ITEMS[k].eat === 'sip' ? 'E for a sip' : 'E to eat'}.`); },
+  give: (k, st) => {
+    const again = me.held === k; sfx.play(ITEMS[k].get);
+    if (again) { me.fillFrom = me.load; me.load = 1; act.fill = 1; } else { const from = st?.take(); hold(k, 1, from); if (!actions.told) { actions.told = 1; helpKeys([['E', ITEMS[k].eat === 'sip' ? 'sip' : 'eat'], ['Click', 'throw, hold for harder'], ['X', 'put away']], 9000); } }
+  },
   ticket: () => {
     const names = Object.keys(VENUES), n = names[Math.floor(Math.random() * 4)], list = rooms[n].seats.filter(s => !s.taken), s = list[Math.floor(Math.random() * list.length)];
     me.ticket = s.id; $('ticket-room').textContent = VENUES[n].title; $('ticket-seat').textContent = n === 'drivein' ? s.label.replace(/^c/, 'C') : 'Seat ' + s.label; $('ticket').hidden = false; sfx.play('ticket');
@@ -283,28 +300,71 @@ const actions = {
 };
 
 /* ---------------------------------------------------------------- What you hold, and throw */
-const hand = new THREE.Group(), gesture = { sip: 0, kick: 0, take: 0 }; camera.add(hand);
+const hand = new THREE.Group(), slot = new THREE.Group(), limb = new THREE.Group(), gesture = { kick: 0 }; camera.add(hand); hand.add(slot, limb);
+// act counts each movement down from 1 to 0; wind is how far your arm is drawn back.
+const act = { take: 0, eat: 0, fling: 0, fill: 0 }, from = new THREE.Vector3(), bits = {}; let wind = 0, winding = false, eating = false, down = 1, lagX = 0, lagY = 0, lastYaw = 0, lastPitch = 0, sleeve;
 let toss, throws = 0;
 function makeHand() {
-  for (const k in ITEMS) { const g = makeItem(k); g.traverse(o => { o.castShadow = false; }); if (k === 'nachos') g.rotation.x = .35; hand.add(g); hand.userData[k] = g; } hold(null);
+  for (const k in ITEMS) { const g = makeItem(k); g.traverse(o => { o.castShadow = false; }); if (k === 'nachos') g.rotation.x = .3; slot.add(g); hand.userData[k] = g; if (ITEMS[k].eat !== 'sip') { const m = bits[k] = morsel(k); m.visible = false; hand.add(m); } }
+  // Your own arm: a sleeve in the colour of your jumper and a hand around the snack.
+  const skin = new THREE.MeshStandardMaterial({ color: 0xd9a884, roughness: .75 }); sleeve = new THREE.MeshStandardMaterial({ color: COLORS[1], roughness: .95 }); const part = (g, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const k = new THREE.Mesh(g, m); k.position.set(x, y, z); k.rotation.set(rx, ry, rz); limb.add(k); return k; };
+  const arm = new THREE.Vector3(.17, -.27, .36), wrist = new THREE.Vector3(.085, -.075, .055), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), wrist.clone().sub(arm).normalize());
+  const fore = part(new THREE.CylinderGeometry(.04, .06, arm.distanceTo(wrist), 28), sleeve, ...arm.clone().lerp(wrist, .5).toArray()), cuff = part(new THREE.TorusGeometry(.037, .009, 10, 28), sleeve, ...wrist.toArray()); fore.quaternion.copy(q); cuff.quaternion.copy(q).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
+  const palm = part(new THREE.SphereGeometry(.04, 24, 18).scale(.62, 1.1, 1), skin, .075, -.045, .03, .2, .5, 0); hand.userData.grip = [palm];
+  for (let i = 0; i < 4; i++) { const f = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[.08, 0, .035], [.092, .002, -.008], [.074, .003, -.048], [.035, .002, -.071]].map(p => new THREE.Vector3(...p))), 14, .0112 - (i === 3 ? .0015 : 0), 10), tip = new THREE.SphereGeometry(.0112, 12, 10).translate(.035, .002, -.071); hand.userData.grip.push(part(f, skin, 0, -.012 - i * .0215, 0), part(tip, skin, 0, -.012 - i * .0215, 0)); }
+  hand.userData.grip.push(part(new THREE.CapsuleGeometry(.0125, .042, 6, 12), skin, .045, -.012, .068, .3, 0, 1.15));
+  hold(null);
   const zoneOf = (x, z) => inside('lobby', x, z) ? 'lobby' : me.zone !== 'lobby' && inside(me.zone, x, z, .2) ? me.zone : Object.keys(VENUES).find(n => inside(n, x, z)) || me.zone;
   toss = new Toss(scene, {
     floor: (x, z) => floorAt(x, z, zoneOf(x, z)),
     top: (x, z) => zoneOf(x, z) === 'lobby' ? z < -9 ? 3.5 : z < -4.6 ? 4.3 : 7 : { imax: 8.6, palace: 7.6, starship: 6.8, drivein: 99 }[zoneOf(x, z)],
-    boxes: (p, pad) => { const z = zoneOf(p.x, p.z); return colliders.filter(c => (c.door ? c.door.open < .55 : c.zone === z) && p.x > c.x0 - pad && p.x < c.x1 + pad && p.z > c.z0 - pad && p.z < c.z1 + pad && p.y > c.y0 - pad && p.y < c.y1 + pad); },
+    boxes: (p, pad) => { const z = zoneOf(p.x, p.z); const near = cells.get(Math.floor(p.x) * 1000 + Math.floor(p.z)); return !near ? NONE : near.filter(c => (c.door ? c.door.open < .55 : c.zone === z) && p.x > c.x0 - pad && p.x < c.x1 + pad && p.z > c.z0 - pad && p.z < c.z1 + pad && p.y > c.y0 - pad && p.y < c.y1 + pad); },
     people: b => { const l = [...people.values()].filter(p => p.id !== b.owner).map(p => ({ p: p.pos, h: p.seat ? 1.35 : 1.8, who: p })); if (b.owner !== 'me') l.push({ p: me.pos, h: me.seat ? 1.35 : 1.8 }); return l; },
-    bonk: (c, b) => { if (c.who) { c.who.bump = 1; sfx.play('pop', near(c.p)); } else { gesture.kick = 1; note(`${people.get(b.owner)?.name || 'Somebody'} hit you with ${ITEMS[b.kind].name}.`); } },
+    bonk: (c, b) => { if (c.who) { c.who.bump = 1; sfx.play('pop', near(c.p)); } else { gesture.kick = 1; sfx.play('thud'); note(`${people.get(b.owner)?.name || 'Somebody'} hit you with ${ITEMS[b.kind].name}.`); } },
     sound: (n, p, k) => sfx.play(n, near(p) * k),
   });
 }
-function hold(k) { if (k) gesture.take = 1; me.held = k; for (const n in hand.userData) hand.userData[n].visible = n === k; }
-function launch(kind, p, v, spin, id, owner) { sfx.play('throw', near(p)); if (kind === 'handful') toss.handful(p, v); else toss.throw(kind, p, v, spin, id, owner); }
-/** The whole thing leaves your hand; a handful only works with popcorn. */
-function throwHeld(handful) {
-  if (!me.held || (handful && me.held !== 'popcorn')) return; camera.getWorldDirection(dir); const kind = handful ? 'handful' : me.held, R = Math.random;
-  const right = new THREE.Vector3(-dir.z, 0, dir.x).normalize(), p = camera.position.clone().addScaledVector(dir, .55).addScaledVector(right, .16); p.y -= .12;
-  const v = dir.clone().multiplyScalar(handful ? 6.5 : 8.8).add(new THREE.Vector3(me.vx || 0, 1.9, me.vz || 0)), w = right.clone().multiplyScalar(-(5 + R() * 5)).add(new THREE.Vector3((R() - .5) * 3, (R() - .5) * 4, (R() - .5) * 3)), n = ++throws;
-  launch(kind, p, v, w, `${myId}-${n}`, 'me'); send({ type: 'throw', item: kind, n, p: p.toArray(), v: v.toArray(), w: w.toArray() }); gesture.kick = 1; if (!handful) hold(null);
+function hold(k, load = 1, at) {
+  me.held = k; me.load = load; wind = 0; winding = false; act.eat = 0; act.fill = 0;
+  for (const n in ITEMS) hand.userData[n].visible = n === k; if (k) { hand.userData[k].userData.fill?.(load); act.fling = 0; }
+  // It travels from where it stood into your hand.
+  if (k && at) { act.take = 1; from.copy(camera.worldToLocal(at.clone())); } else act.take = 0;
+  send({ type: 'hold', item: k });
+}
+function launch(kind, p, v, spin, id, owner, load) { sfx.play('throw', near(p)); if (kind === 'handful') toss.handful(p, v); else toss.throw(kind, p, v, spin, id, owner, load); }
+/** The whole thing leaves your hand; a handful only works with popcorn. `power` 0..1. */
+function throwHeld(handful, power = 0) {
+  if (!me.held || act.take > .4 || (handful && (me.held !== 'popcorn' || me.load < .02))) return; camera.getWorldDirection(dir); const kind = handful ? 'handful' : me.held, load = me.load, R = Math.random;
+  const right = new THREE.Vector3(-dir.z, 0, dir.x).normalize(), p = camera.position.clone().addScaledVector(dir, .55).addScaledVector(right, .16); p.y -= .08;
+  const v = dir.clone().multiplyScalar(handful ? 7 : 7.5 + power * 7.5).add(new THREE.Vector3(me.vx || 0, handful ? 2.2 : 2, me.vz || 0)), w = right.clone().multiplyScalar(-(4 + power * 7 + R() * 3)).add(new THREE.Vector3((R() - .5) * 3, (R() - .5) * 4, (R() - .5) * 3)), n = ++throws;
+  if (handful) { me.load = Math.max(0, me.load - .11); hand.userData.popcorn.userData.fill(me.load); gesture.kick = 1; } else hold(null);
+  act.fling = 1; if (power > .5) sfx.play('whoosh');
+  launch(kind, p, v, w, `${myId}-${n}`, 'me', load); send({ type: 'throw', item: kind, n, load, p: p.toArray(), v: v.toArray(), w: w.toArray() });
+}
+function bite() {
+  if (!me.held || act.eat || act.take > .2 || act.fill) return;
+  if (me.load < .01) { note(`Empty. ${me.zone === 'lobby' || me.zone === 'drivein' ? 'Fill it up at the bar, or throw it.' : 'There is more in the lobby, or throw it.'}`); eating = false; return; }
+  act.eat = 1; bite.done = false; send({ type: 'eat' });
+}
+const GRIP = { popcorn: [.03, 0, .02], soda: [0, 0, 0], shake: [0, .01, 0], nachos: [.045, -.062, .03], sweets: [.012, 0, 0] };
+const ease = t => t * t * (3 - 2 * t), arc = new THREE.Vector3(), MOUTH = new THREE.Vector3(-.01, -.115, -.2);
+function moveHand(dt) {
+  const rate = { take: 1.9, eat: ITEMS[me.held]?.eat === 'sip' ? .85 : 1.35, fling: 3, fill: 1.1 }; for (const k in act) act[k] = Math.max(0, act[k] - dt * rate[k]);
+  if (winding) wind = Math.min(1, wind + dt * 1.5); else wind = damp(wind, 0, 12, dt); gesture.kick = damp(gesture.kick, 0, 7, dt); document.body.style.setProperty('--wind', winding && wind > .12 ? wind.toFixed(2) : 0);
+  if (eating) bite();
+  down = damp(down, me.held || act.fling ? 0 : 1, me.held ? 9 : 6, dt); hand.visible = down < .98;
+  // The hand trails a little behind quick turns.
+  const turn = Math.atan2(Math.sin(me.yaw - lastYaw), Math.cos(me.yaw - lastYaw)), tilt = me.pitch - lastPitch; lastYaw = me.yaw; lastPitch = me.pitch; lagX = damp(clamp(lagX + turn * .22, -.07, .07), 0, 9, dt); lagY = damp(clamp(lagY - tilt * .2, -.05, .05), 0, 9, dt);
+  const swing = clamp(me.moving / 3), sip = ITEMS[me.held]?.eat === 'sip', e = 1 - act.eat, up = act.eat ? sip ? ease(clamp(Math.min(e / .3, (1 - e) / .3))) : Math.sin(e * Math.PI) : 0, w = ease(wind), f = act.fling ? 1 - act.fling : 0, f2 = act.fling ? Math.sin(Math.min(1, f * 1.5) * Math.PI) : 0;
+  hand.position.set(.255 + lagX + Math.cos(me.bob) * .008 * swing + w * .1 - (sip ? up * .235 : up * .05) - f2 * .16, -.245 + lagY + Math.sin(elapsed * 1.5) * .002 + Math.abs(Math.sin(me.bob)) * .013 * swing - down * .42 + w * .1 + (sip ? up * .02 : up * .035) + f2 * .12 - gesture.kick * .03, -.54 + w * .17 + (sip ? up * .2 : up * .03) - f2 * .3 - gesture.kick * .05);
+  hand.rotation.set(clamp(me.pitch, -.6, .2) * -.3 + w * .75 + (sip ? up * .5 : 0) - f2 * 1.1, -.12 + lagX * 2, -lagX * 2.4 + w * -.25);
+  const [gx, gy, gz] = GRIP[me.held] || GRIP.soda; limb.position.set(damp(limb.position.x, gx, 14, dt), damp(limb.position.y, gy, 14, dt), damp(limb.position.z, gz, 14, dt));
+  const it = me.held && hand.userData[me.held]; slot.position.set(0, 0, 0); slot.rotation.set(0, 0, 0); slot.scale.setScalar(1);
+  if (act.take) { const t = ease(1 - act.take); hand.updateMatrix(); arc.copy(from).applyMatrix4(hand.matrix.clone().invert()); slot.position.copy(arc).multiplyScalar(1 - t); slot.position.y += Math.sin(t * Math.PI) * .1; slot.rotation.y = (1 - t) * 4; slot.scale.setScalar(1.25 - .25 * t); }
+  if (act.fill) { const k = me.fillFrom + (1 - me.fillFrom) * (1 - act.fill); it?.userData.fill?.(k); slot.position.y = Math.abs(Math.sin(act.fill * 22)) * .006 * act.fill; } else if (me.filled !== act.fill) it?.userData.fill?.(me.load); me.filled = act.fill;
+  for (const k in bits) { const m = bits[k], on = me.held === k && act.eat > 0 && e < .62; m.visible = on; if (on) { const t = ease(e / .62); hand.updateMatrix(); arc.copy(MOUTH).applyMatrix4(hand.matrix.clone().invert()); m.position.set(0, k === 'nachos' ? .05 : .12 - (1 - me.load) * .1, 0).lerp(arc, t); m.position.y += Math.sin(t * Math.PI) * .07; m.rotation.set(t * 3, t * 2, 0); m.scale.setScalar(t < .12 ? t / .12 : t > .85 ? Math.max(.01, 1 - (t - .85) * 3) : 1); } }
+  if (act.eat && !bite.done && e > (sip ? .32 : .58)) { bite.done = true; sfx.play(ITEMS[me.held].eat); me.load = Math.max(0, me.load - 1 / ITEMS[me.held].bites); if (me.load < .02) me.load = 0; it?.userData.fill?.(me.load); }
+  if (act.eat && !sip && e > .58) hand.position.y += Math.sin((e - .58) * 40) * .0025;
 }
 
 /* ---------------------------------------------------------------- Interface */
@@ -322,48 +382,96 @@ function helpKeys(list, ms) {
   const el = $('keys'); el.classList.remove('quiet'); el.replaceChildren(...list.flatMap(([k, t]) => { const b = document.createElement('kbd'); b.textContent = k; return [b, t]; }));
   clearTimeout(quietTimer); quietTimer = setTimeout(() => el.classList.add('quiet'), ms);
 }
-async function grab() {
-  try { await $('view').requestPointerLock(); } catch { if (!grab.told && mode === 'walk') { grab.told = true; note('Drag with the mouse to look around.'); } }
+/* The browser refuses the mouse for about a second after Esc, and until you click after
+ * switching windows. So: keep trying for a moment, and otherwise say what to do. */
+let wanted = 0, refusals = 0, lockedAt = 0;
+async function grab(clicked) {
+  if (locked) return; const mine = ++wanted; clearTimeout(grab.hint);
+  for (let i = 0; i < 9 && mine === wanted && mode === 'walk' && !locked; i++) {
+    try { await $('view').requestPointerLock(); refusals = 0; return; } catch { if (i === 1) grab.hint = setTimeout(() => showFree(), 100); await new Promise(r => setTimeout(r, 200)); }
+  }
+  if (mine === wanted && !locked) { if (clicked) refusals++; showFree(); }
 }
+/** The mouse is loose while you walk: the pointer shows, and a click takes it back. */
+function showFree() { const free = mode === 'walk' && !locked; document.body.classList.toggle('free', free); $('free').textContent = refusals > 1 ? 'Drag to look around' : 'Click to look around'; $('free').hidden = !free; }
 function openPanel(id) {
   if (id === 'remote' && me.zone === 'lobby') { if (mode === 'walk') return note('Walk into a room first. The remote works the screen you are in front of.'); }
   document.body.classList.remove('touch'); $('touch-done').hidden = true;
   for (const p of document.querySelectorAll('.panel')) p.hidden = p.id !== id;
-  mode = 'panel'; keys.clear(); held.clear(); document.exitPointerLock?.(); $('p-remote').disabled = me.zone === 'lobby';
+  mode = 'panel'; wanted++; winding = eating = false; showFree(); keys.clear(); held.clear(); document.exitPointerLock?.(); $('p-remote').disabled = me.zone === 'lobby';
   if (id === 'remote') { refreshRemote(); $('r-status').textContent = ''; }
   if (id === 'invite') fillInvite();
 }
 function resume() { for (const p of document.querySelectorAll('.panel')) p.hidden = true; $('chat').hidden = true; mode = 'walk'; document.body.classList.remove('touch'); $('touch-done').hidden = true; document.activeElement?.blur?.(); grab(); }
-document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === $('view'); if (!locked && mode === 'walk') openPanel('pause'); });
+document.addEventListener('pointerlockchange', () => {
+  locked = document.pointerLockElement === $('view'); if (locked) { lockedAt = performance.now(); wanted++; }
+  // Esc opens the menu. Switching to another window only lets go of the mouse.
+  if (!locked && mode === 'walk') { winding = eating = false; keys.clear(); held.clear(); if (document.hasFocus()) openPanel('pause'); }
+  showFree();
+});
+addEventListener('focus', () => { if (mode === 'walk' && !locked) showFree(); });
+// A click next to a panel closes it and gives the mouse straight back.
+$('view').addEventListener('click', () => { if (mode === 'panel' || mode === 'chat') resume(); });
 
 const ctl = (op, more = {}) => send({ type: 'ctl', room: me.zone, op, ...more });
 let queueKey = '';
 function refreshRemote() {
   const s = shows[me.zone]; if ($('remote').hidden || !s) return;
-  $('r-room').textContent = VENUES[me.zone].title; $('r-toggle').textContent = s.playing ? 'Pause' : 'Play';
-  title(s.ids[s.index]).then(t => { $('r-now').textContent = (s.started ? s.playing ? 'Now showing: ' : 'Paused: ' : 'Up first: ') + t; });
-  const k = s.ids.join(); if (k !== queueKey) {
-    queueKey = k; $('r-queue').replaceChildren(...s.ids.map((id, i) => {
-      const li = document.createElement('li'), b = document.createElement('button'), im = document.createElement('img'), sp = document.createElement('span');
-      b.type = 'button'; im.src = `https://i.ytimg.com/vi/${id}/mqdefault.jpg`; im.alt = ''; im.loading = 'lazy'; sp.textContent = `Film ${i + 1}`; b.append(im, sp); b.onclick = () => ctl('jump', { index: i }); li.append(b); return li;
+  $('r-room').textContent = VENUES[me.zone].title; $('r-toggle').textContent = s.playing || s.waiting ? 'Pause' : 'Play';
+  title(s.ids[s.index]).then(t => { $('r-now').textContent = (s.started ? s.waiting ? 'Coming in: ' : s.playing ? 'Now showing: ' : 'Paused: ' : 'Up first: ') + t; });
+  for (const li of $('r-queue').children) { const d = arriving.get(li.dataset.id), el = li.querySelector('.coming'); if (el) el.textContent = d === undefined || d >= 100 ? '' : `${d}% in`; }
+  const list = $('r-queue'), k = [me.zone, s.index, ...s.ids, ...s.by].join();
+  const left = s.ids.length - s.index - 1; $('r-count').textContent = left ? `Up next: ${left} ${left === 1 ? 'video' : 'videos'}` : 'Nothing queued after this one';
+  if (k !== queueKey) {
+    // Keep the place in the list while others add videos; follow along when the film changes.
+    const top = list.scrollTop, follow = refreshRemote.at !== me.zone + s.index; refreshRemote.at = me.zone + s.index;
+    queueKey = k; list.replaceChildren(...s.ids.map((id, i) => {
+      const li = document.createElement('li'), im = document.createElement('img'), text = document.createElement('span'), name = document.createElement('span');
+      const button = (label, cls, act) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.append(label); b.onclick = act; li.append(b); return b; };
+      im.src = still(id); im.alt = ''; im.loading = 'lazy'; name.className = 'name'; name.textContent = `Film ${i + 1}`; text.append(name);
+      if (id[0] === '~') { const c = document.createElement('small'), d = arriving.get(id); c.className = 'coming'; c.textContent = d === undefined || d >= 100 ? '' : `${d}% in`; text.append(c); }
+      if (s.by[i]) { const by = document.createElement('small'); by.textContent = `Added by ${s.by[i]}`; text.append(by); }
+      const b = button(im, 'film', () => ctl('jump', { index: i })); b.append(text); b.title = 'Play now'; if (i === s.index) b.setAttribute('aria-current', 'true');
+      if (i !== s.index) { if (i !== s.index + 1) button('Play next', 'small', () => ctl('next', { index: i, id })); button('Remove', 'small', () => ctl('remove', { index: i, id })); }
+      return li;
     }));
+    list.scrollTop = follow ? Math.max(0, (list.children[s.index]?.offsetTop ?? 0) - list.offsetTop) : top;
     // Look titles up only for rows that come into view.
-    const seen = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { seen.unobserve(e.target); const i = [...$('r-queue').children].indexOf(e.target); if (s.ids[i]) title(s.ids[i]).then(t => { e.target.querySelector('span').textContent = t; }); } }, { root: $('r-queue') });
-    for (const li of $('r-queue').children) seen.observe(li);
+    refreshRemote.seen?.disconnect(); const seen = refreshRemote.seen = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { seen.unobserve(e.target); title(e.target.dataset.id).then(t => { e.target.querySelector('.name').textContent = t; }); } }, { root: list });
+    [...list.children].forEach((li, i) => { li.dataset.id = s.ids[i]; seen.observe(li); });
   }
-  [...$('r-queue').children].forEach((li, i) => li.firstChild.toggleAttribute('aria-current', i === s.index));
   $('r-recent').replaceChildren(...store.get('recent', []).map(r => { const b = document.createElement('button'); b.type = 'button'; b.textContent = r.name; b.onclick = () => load(r.link); return b; }));
 }
-async function load(link) {
-  if (!link.trim()) return; const zone = me.zone; $('r-status').textContent = 'Fetching the reels…'; $('r-go').disabled = true;
+async function load(link, replace) {
+  if (!link.trim()) return; const zone = me.zone, busy = v => { $('r-go').disabled = $('r-add').disabled = v; }; $('r-status').textContent = 'Looking up the link…'; busy(true);
   try {
-    const r = await resolveLink(link); if (me.zone !== zone) return;
-    ctl('load', { ids: r.ids, index: r.index });
-    $('r-status').textContent = r.partial === 'mix' ? 'YouTube has no mix for this video, so only the video itself is on.' : r.partial ? 'Only this one video is on. The playlist in the link is private: set it to unlisted on YouTube and paste it again.' : r.ids.length > 1 ? `${r.ids.length} films in the programme.` : 'One film in the programme.';
-    const name = await title(r.ids[0]) + (r.ids.length > 1 ? ` and ${r.ids.length - 1} more` : '');
+    // A video opened from a list or mix queues as just that video.
+    const one = replace ? null : videoIn(link), r = one ? { ids: [one], index: 0 } : await resolveLink(link); if (me.zone !== zone) return;
+    const name = await title(r.ids[0]) + (r.ids.length > 1 ? ` and ${r.ids.length - 1} more` : ''); if (me.zone !== zone) return;
+    if (replace) ctl('load', { ids: r.ids, index: r.index }); else ctl('add', { ids: r.ids });
+    $('r-status').textContent = !replace ? `Added ${name}.` : r.partial === 'mix' ? 'YouTube has no mix for this video, so only the video itself is on.' : r.partial ? 'Only this one video is on. The playlist in the link is private: set it to unlisted on YouTube and paste it again.' : r.ids.length > 1 ? `${r.ids.length} films in the programme.` : 'One film in the programme.';
     store.set('recent', [{ link: link.trim(), name }, ...store.get('recent', []).filter(x => x.link !== link.trim())].slice(0, 5)); $('r-link').value = ''; refreshRemote();
-  } catch (e) { $('r-status').textContent = e.message === 'offline' ? 'YouTube is out of reach. Check the internet connection.' : e.message; } finally { $('r-go').disabled = false; }
+  } catch (e) { $('r-status').textContent = e.message === 'offline' ? 'YouTube is out of reach. Check the internet connection.' : e.message; } finally { busy(false); }
 }
+/* A film from your own computer: button in the remote, or drop the file on the window. */
+const asks = new Map(), arriving = new Map(); let sharing = null, askNo = 0;
+$('r-file').accept = ACCEPT; $('r-share').onclick = () => $('r-file').click(); $('r-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) shareFilm(f); };
+const span = s => s < 90 ? 'about a minute' : s < 5400 ? `about ${Math.round(s / 60)} minutes` : `about ${(s / 3600).toFixed(1)} hours`;
+async function shareFilm(file) {
+  const zone = me.zone, say = t => { $('r-share-status').textContent = t; };
+  if (zone === 'lobby') return note('Walk into a room first, then share the film there.'); if (sharing) return say('One film at a time. Wait for the first one to finish.');
+  sharing = file; $('r-share').disabled = true;
+  try {
+    await shareFile(file, info => new Promise((ok, no) => { const ref = ++askNo; asks.set(ref, { ok, no }); send({ type: 'share', ref, ...info }); setTimeout(() => { if (asks.delete(ref)) no(new Error('RowSix did not answer. Try again.')); }, 10000); }),
+      id => send({ type: 'ctl', room: zone, op: 'add', ids: [id] }),
+      s => say(s.stage === 'check' ? 'Checking whether browsers can play it…' : s.stage === 'removed' ? 'The film was taken out of the queue, so sharing stopped.' : s.stage === 'done' ? `Everything is in.${s.silent ? ' No sound was found in it, so it may play silently.' : ' You can close this window now.'}`
+        : `${Math.floor(s.done * 100)}% shared. ${s.soon < 20 ? 'You can start watching now.' : `Start in ${span(s.soon)} to watch without a break.`} Keep this window open.${s.silent ? ' No sound was found in it, so it may play silently.' : ''}`));
+  } catch (e) { say(e.message); if ($('remote').hidden) note(e.message); } finally { sharing = null; $('r-share').disabled = false; }
+}
+addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); document.body.classList.add('drop'); } });
+addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
+addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('drop'); const f = e.dataTransfer.files[0]; if (!f || mode === 'start') return; if (me.zone !== 'lobby') openPanel('remote'); shareFilm(f); });
+
 function fillInvite() {
   const localhost = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname), base = localhost ? lanUrl : location.origin;
   const isPublic = base?.startsWith('https:');
@@ -375,9 +483,10 @@ $('i-copy').onclick = async () => { try { await navigator.clipboard.writeText($(
 $('remote').onclick = e => {
   const op = e.target.dataset?.op, s = shows[me.zone]; if (!op || !s) return;
   const pos = Math.max(0, s.t + (s.playing ? now() - s.stamp : 0));
-  ({ prev: () => ctl('jump', { index: (s.index + s.ids.length - 1) % s.ids.length }), next: () => ctl('jump', { index: (s.index + 1) % s.ids.length }), toggle: () => ctl(s.playing ? 'pause' : 'play'), back: () => ctl('seek', { t: Math.max(0, pos - 30) }), forward: () => ctl('seek', { t: pos + 30 }) })[op]();
+  ({ prev: () => ctl('jump', { index: (s.index + s.ids.length - 1) % s.ids.length }), next: () => ctl('jump', { index: (s.index + 1) % s.ids.length }), toggle: () => ctl(s.playing || s.waiting ? 'pause' : 'play'), back: () => ctl('seek', { t: Math.max(0, pos - 30) }), forward: () => ctl('seek', { t: pos + 30 }) })[op]();
 };
 $('r-load').onsubmit = e => { e.preventDefault(); load($('r-link').value); };
+$('r-go').onclick = () => { if ($('r-link').value.trim()) load($('r-link').value, true); else { $('r-status').textContent = 'Paste a link first.'; $('r-link').focus(); } };
 $('r-volume').value = volume; $('r-volume').oninput = e => { volume = +e.target.value; store.set('volume', volume); };
 $('p-speed').value = speed; $('p-speed').oninput = e => { speed = +e.target.value; store.set('speed', speed); };
 $('p-fx').value = store.get('fx', 60); $('p-fx').oninput = e => { store.set('fx', +e.target.value); sfx.setLevel(e.target.value / 100); };
@@ -388,7 +497,9 @@ $('p-keys').replaceChildren(...KEYS.map(([k, t]) => { const d = document.createE
 $('chat').onsubmit = e => { e.preventDefault(); const t = $('chat-text').value.trim(); if (t) send({ type: 'chat', text: t }); $('chat-text').value = ''; resume(); };
 
 addEventListener('keydown', e => {
-  if (mode === 'panel' || mode === 'chat') { if (e.key === 'Escape') { e.preventDefault(); resume(); } return; }
+  const typing = e.target.matches?.('input:not([type=range]):not([type=checkbox])');
+  if (mode === 'panel' || mode === 'chat') { if (e.key === 'Escape' || (mode === 'panel' && !typing && !e.repeat && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'r' && !$('remote').hidden)) { e.preventDefault(); resume(); } return; }
+  if (mode === 'touch') { if (e.key === 'Escape' || e.key.toLowerCase() === 'c') { e.preventDefault(); resume(); } return; }
   if (mode !== 'walk' || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase(), a = MOVE[e.code] || LETTER[k];
   if (a) { e.preventDefault(); held.set(e.code, a); keys.add(a); return; }
@@ -396,19 +507,28 @@ addEventListener('keydown', e => {
   if (k === 'f') { if (gameLock) { foyer.game.on = 0; gameLock = false; } else if (me.seat) stand(); else target?.act(); }
   else if (k === 'r') openPanel('remote');
   else if (k === 't') { e.preventDefault(); mode = 'chat'; keys.clear(); held.clear(); document.exitPointerLock?.(); $('chat').hidden = false; $('chat-text').focus(); }
-  else if (k === 'e' && me.held) { sfx.play(ITEMS[me.held].eat); gesture.sip = 1; }
+  else if (k === 'e' && me.held) { eating = true; bite(); }
+  else if (k === 'x' && me.held) { hold(null); }
   else if (k === 'c') { if (me.zone === 'lobby') return; mode = 'touch'; keys.clear(); held.clear(); document.exitPointerLock?.(); document.body.classList.add('touch'); $('touch-done').hidden = false; }
   else if (/^Digit[1-6]$/.test(e.code)) { const n = +e.code[5] - 1; send({ type: 'emote', n }); if (n === 0) sfx.play('clap'); note(EMOTES[n], me.name); }
   else if (k === 'escape') openPanel('pause');
 });
-addEventListener('keyup', e => { const a = held.get(e.code); held.delete(e.code); if (a && ![...held.values()].includes(a)) keys.delete(a); });
-addEventListener('blur', () => { keys.clear(); held.clear(); });
+addEventListener('keyup', e => { if (e.key.toLowerCase() === 'e') eating = false; const a = held.get(e.code); held.delete(e.code); if (a && ![...held.values()].includes(a)) keys.delete(a); });
+addEventListener('blur', () => { keys.clear(); held.clear(); eating = winding = false; });
 let drag = null;
-$('view').addEventListener('mousedown', e => { if (mode !== 'walk') return; if (e.button === 2) throwHeld(true); else if (e.button === 0) { if (locked) throwHeld(); else drag = 0; } });
-// The first click only takes hold of the mouse; without that ability a click throws right away.
-addEventListener('mouseup', () => { if (drag !== null && drag < 4 && mode === 'walk' && !locked) { if (grab.told) throwHeld(); else grab(); } drag = null; });
+$('view').addEventListener('mousedown', e => {
+  if (mode !== 'walk') return;
+  if (!locked) { if (e.button === 0) drag = 0; return; }
+  if (performance.now() - lockedAt < 200) return;
+  if (e.button === 2) throwHeld(true); else if (e.button === 0 && me.held && act.take < .4) { winding = true; wind = 0; }
+});
+// The click that takes hold of the mouse never throws anything. Where the browser will not give the mouse at all, clicks throw.
+addEventListener('mouseup', e => {
+  if (winding && e.button === 0) { const p = wind; winding = false; throwHeld(false, p < .15 ? 0 : p); }
+  if (drag !== null && drag < 4 && mode === 'walk' && !locked) { if (refusals > 1) throwHeld(); else grab(true); } drag = null;
+});
 addEventListener('mousemove', e => {
-  if (mode !== 'walk' || (!locked && drag === null)) return; if (drag !== null) drag += Math.abs(e.movementX) + Math.abs(e.movementY);
+  if (mode !== 'walk' || (!locked && drag === null) || (locked && performance.now() - lockedAt < 60)) return; if (drag !== null) drag += Math.abs(e.movementX) + Math.abs(e.movementY);
   const k = .0021 * speed / 100 * me.fov / 68; me.yaw -= clamp(e.movementX, -250, 250) * k; me.pitch = clamp(me.pitch - clamp(e.movementY, -250, 250) * k, -1.45, 1.45);
 });
 $('view').addEventListener('contextmenu', e => e.preventDefault());
@@ -433,14 +553,14 @@ function light(dt) {
     zoneShown = me.zone; ramp = .35;
     if (out) { const s = r.screen; key.position.copy(r.group.localToWorld(lp.set(0, s.y, s.z + .5))); key.target.position.copy(r.group.localToWorld(lp.set(0, r.outdoors ? 0 : -1.5, s.z + 17))); key.angle = 1.2; } else { key.position.set(0, 7, 2.2); key.target.position.set(0, 0, 2.19); key.angle = 1.2; key.color.set(0xf0e6ff); }
     key.target.updateMatrixWorld(); scene.environment = r.env;
-    if (mode !== 'start') { $('venue').textContent = out ? r.title : 'RowSix'; $('venue').classList.add('on'); clearTimeout(light.h); light.h = setTimeout(() => $('venue').classList.remove('on'), 2400); if (out && !light.told) { light.told = 1; helpKeys([['F', 'sit down'], ['R', 'remote']], 14000); } }
+    if (mode !== 'start') { $('venue').textContent = out ? r.title : 'RowSix'; $('venue').classList.add('on'); clearTimeout(light.h); light.h = setTimeout(() => $('venue').classList.remove('on'), 2400); if (out && !light.told) { light.told = 1; helpKeys([['F', 'sit down'], ['R', 'remote and queue']], 14000); } }
     refreshRemote();
   }
   ramp = Math.min(1, ramp + dt * 1.5);
   const st = shows[me.zone], pos = st ? st.t + (st.playing ? now() - st.stamp : 0) : 0, dark = out && st?.started && st.playing && pos > -5;
   house = damp(house, dark ? 0 : 1, dark ? .9 : 1.6, dt);
   if (out) {
-    const lit = slides[me.zone].want, k = lit === 'film' ? show.brightness * 1.5 : lit === 'count' ? .55 : lit === 'wait' ? .03 : .12;
+    const lit = slides[me.zone].want, k = lit === 'film' ? show.brightness * 1.5 : lit === 'count' ? .55 : lit === 'wait' || lit === 'arrive' ? .06 : .12;
     filmColor.copy(lit === 'film' ? show.color : filmColor.set(0xdfe4ff)); const m = Math.max(filmColor.r, filmColor.g, filmColor.b, .02); filmColor.multiplyScalar(1 / m);
     key.color.lerp(filmColor, 1 - Math.exp(-9 * dt)); filmLight = damp(filmLight, k, 9, dt); key.intensity = filmLight * 120 * r.key;
     hemi.color.copy(key.color); hemi.groundColor.copy(key.color).multiplyScalar(.35); hemi.intensity = filmLight * .16 + (r.ambient || 0) * .3;
@@ -473,8 +593,8 @@ function frame() {
   if (camera.fov !== me.fov) { camera.fov = Math.abs(camera.fov - me.fov) < .05 ? me.fov : damp(camera.fov, me.fov, 10, dt); camera.updateProjectionMatrix(); }
   camera.updateMatrixWorld();
   look(); prompt('F', mode !== 'walk' ? null : gameLock ? null : me.seat ? (elapsed - (me.satAt ??= elapsed) < 6 ? 'Stand up' : null) : target?.label); if (!me.seat) me.satAt = undefined;
-  const swing = clamp(me.moving / 3), g = gesture; hand.position.set(.3 + Math.cos(me.bob) * .006 * swing - g.sip * .2, -.3 + Math.abs(Math.sin(me.bob)) * .01 * swing + g.sip * .17 - g.take * .25, -.62 + g.sip * .2 - g.kick * .12); hand.rotation.set(-.08 + g.sip * .75 + clamp(me.pitch, -.6, .2) * -.35, -.25, .04 - g.sip * .2);
-  for (const k in g) g[k] = damp(g[k], 0, 5, dt);
+  moveHand(dt); for (const r of [foyer, rooms.drivein]) if (r.group.visible) for (const st of r.stations) st.update(dt, t, target?.station === st);
+  $('dot').classList.toggle('on', !!target);
 
   // Doors stay open while somebody stands in them.
   const all = [me.pos, ...[...people.values()].map(p => p.pos)];
@@ -531,7 +651,7 @@ $('enter').onsubmit = e => {
   e.preventDefault(); if ($('go').disabled) return;
   me.name = $('name').value.trim() || 'Guest'; me.color = document.querySelector('[name=color]:checked')?.value || COLORS[1]; store.set('name', me.name); store.set('color', me.color);
   sfx.startAudio(); sfx.setLevel(store.get('fx', 60) / 100);
-  $('start').classList.add('gone'); $('start').inert = true; $('hud').hidden = false; mode = 'walk'; document.activeElement?.blur(); grab(); connect();
+  $('start').classList.add('gone'); $('start').inert = true; $('hud').hidden = false; mode = 'walk'; sleeve.color.set(me.color); document.activeElement?.blur(); grab(true); connect();
   show.open().catch(() => note('YouTube is out of reach, so the screens stay dark. Check the internet connection and reload.'));
   helpKeys([['WASD', 'walk'], ['F', 'use'], ['Shift', 'run'], ['Esc', 'all keys']], 16000);
 };
@@ -539,6 +659,7 @@ async function start() {
   // Signs are painted onto textures, so their lettering has to be here first.
   await Promise.race([Promise.all(['400 40px Limelight', '400 40px Michroma', '400 40px Yellowtail', '600 40px Urbanist', '700 40px Urbanist', '800 40px Urbanist', '900 40px Urbanist'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 5000))]).catch(() => {});
   build(); makeHand();
+  for (const g of hand.userData.grip) g.castShadow = false;
   show = new Show($('film'), camera, { now, notice: note, ended: (room, rev) => { if (room === me.zone) send({ type: 'ctl', room, op: 'ended', rev }); } });
   quality();
   // Compile everything up front: no hitch at the first door.
@@ -550,5 +671,5 @@ async function start() {
   renderer.setAnimationLoop(frame);
   $('go').disabled = false; $('go').textContent = 'Go in';
 }
-window.rowsix = { get ratio() { return ratio; }, set ratio(v) { ratio = v; resize(); }, set low(v) { low = v; quality(); }, draw: () => { frame(); const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }, look3: (x, y, z, yaw, pitch = 0) => { me.seat = null; me.pos.set(x, y, z); me.y = y; me.yaw = yaw; me.pitch = pitch; me.vx = me.vz = 0; me.zone = zoneAt(x, z); }, foyer: () => foyer, hold, throwHeld, post, mirror, scene, get toss() { return toss; }, send, me, rooms, people, shows, get show() { return show; }, frame, camera, renderer, now };
+window.rowsix = { get ratio() { return ratio; }, set ratio(v) { ratio = v; resize(); }, set low(v) { low = v; quality(); }, draw: () => { frame(); const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }, look3: (x, y, z, yaw, pitch = 0) => { me.seat = null; me.pos.set(x, y, z); me.y = y; me.yaw = yaw; me.pitch = pitch; me.vx = me.vz = 0; me.zone = zoneAt(x, z); }, foyer: () => foyer, hold, throwHeld, bite, act, hand, shareFilm, get target() { return target; }, set wind(v) { wind = v; winding = v > 0; }, post, mirror, scene, get toss() { return toss; }, send, me, rooms, people, shows, get show() { return show; }, frame, camera, renderer, now };
 start().catch(e => { console.error(e); $('go').textContent = 'Closed'; $('start-error').textContent = 'The cinema could not be built: ' + e.message; });

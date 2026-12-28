@@ -12,9 +12,11 @@ import json
 import math
 import mimetypes
 import re
+import secrets
 import shutil
 import socket
 import struct
+import tempfile
 import time
 import urllib.parse
 import urllib.request
@@ -26,9 +28,15 @@ WS_GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_FRAME = 64 * 1024
 MAX_PER_PARTY = 24
 MAX_PARTIES = 200
+MAX_FILMS = 200
 VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 ITEMS = {"popcorn", "soda", "shake", "nachos", "sweets"}
 SEAT_ID = re.compile(r"^(palace|imax|starship|drivein):\d{1,3}$")
+PART = 4 * 1024 * 1024            # shared films travel in pieces of this size
+MAX_FILE = 20 * 1024 ** 3
+MAX_FILES = 8                     # per party
+KEEP_FREE = 5 * 1024 ** 3         # disk space that sharing never touches
+FILM_TYPES = {"video/mp4", "video/webm", "video/x-matroska", "video/ogg"}
 LEAD_IN = 6.0      # seconds of film-leader countdown before a programme
 GAP = 3.0          # seconds between two films
 
@@ -54,8 +62,10 @@ class Show:
 
     def __init__(self, ids):
         self.ids, self.index = list(ids), 0
+        self.by = [None] * len(self.ids)    # who queued each film; None is the programme itself
         self.t, self.stamp = 0.0, time.time()
         self.playing, self.started, self.held = False, False, False
+        self.waiting = False    # for a shared film that is still coming in
         self.rev = 0
 
     def position(self):
@@ -71,12 +81,32 @@ class Show:
     def goto(self, index, lead):
         self.index = index % len(self.ids)
         self.started = True
-        self.held = False
+        self.held = self.waiting = False
         self.set(-lead, True)
 
+    def add(self, ids, name):
+        """Queued films play after the current one and earlier requests, before the programme."""
+        ids = ids[:MAX_FILMS - len(self.ids)]
+        at = self.index + 1
+        while at < len(self.ids) and self.by[at]:
+            at += 1
+        self.ids[at:at] = ids
+        self.by[at:at] = [name] * len(ids)
+        return ids
+
+    def take(self, index, video):
+        """Removes one film. The id guards against a list that changed in the meantime."""
+        if index == self.index or not 0 <= index < len(self.ids) or self.ids[index] != video:
+            return None
+        self.ids.pop(index)
+        if index < self.index:
+            self.index -= 1
+        return self.by.pop(index) or ""
+
     def state(self):
-        return {"ids": self.ids, "index": self.index, "t": self.t, "stamp": self.stamp,
-                "playing": self.playing, "started": self.started, "rev": self.rev}
+        return {"ids": self.ids, "by": self.by, "index": self.index, "t": self.t, "stamp": self.stamp,
+                "playing": self.playing, "started": self.started, "waiting": self.waiting, "rev": self.rev,
+                "names": {i: files[i].name for i in self.ids if i in files}}
 
 
 class Party:
@@ -98,9 +128,9 @@ class Party:
         """Hold the film while a room is empty, resume when somebody walks in."""
         for name, show in self.shows.items():
             occupied = any(m.zone == name for m in self.members.values())
-            if not occupied and show.playing:
+            if not occupied and (show.playing or show.waiting):
                 show.set(playing=False)
-                show.held = True
+                show.held, show.waiting = True, False
                 self.send_show(name)
             elif occupied and show.held:
                 show.held = False
@@ -110,6 +140,167 @@ class Party:
 
 parties = {}
 next_id = 0
+
+
+class Film:
+    """A film from somebody's own computer. It arrives in parts, so that watching can
+    start long before the last one is here."""
+    folder = None
+
+    def __init__(self, party, member, name, size, kind, duration):
+        self.id, self.key = "~" + secrets.token_hex(12), secrets.token_urlsafe(24)
+        self.party, self.owner = party, member.name
+        self.code = next((c for c, p in parties.items() if p is party), None)
+        self.name, self.size, self.kind, self.duration = name, size, kind, duration
+        self.count = (size + PART - 1) // PART
+        self.parts, self.wanted = set(), {}
+        self.arrived, self.gone = asyncio.Event(), False
+        self.touched = self.used = time.time()
+        self.told = 0
+        self.path = Film.folder / self.id[1:]
+        self.path.mkdir(parents=True)
+
+    @property
+    def complete(self):
+        return len(self.parts) == self.count
+
+    def length(self, part):
+        return min(PART, self.size - part * PART)
+
+    def add(self, part, data):
+        temp = self.path / f"{part}-{secrets.token_hex(4)}.tmp"
+        temp.write_bytes(data)
+        temp.replace(self.path / str(part))
+        self.parts.add(part)
+        self.touched = time.time()
+        self.wake()
+
+    def wake(self):
+        self.arrived.set()
+        self.arrived = asyncio.Event()
+
+    def ready(self, position, ahead):
+        """Is there enough to play on from here? Both ends hold the table of contents."""
+        if self.complete:
+            return True
+        rate = self.count / self.duration
+        first = max(0, int(max(0, position) * rate) - 1)
+        last = min(self.count - 1, int((max(0, position) + ahead) * rate) + 2)
+        return {0, self.count - 1}.issubset(self.parts) and self.parts.issuperset(range(first, last + 1))
+
+    async def read(self, start, end):
+        """Bytes start..end, waiting for parts that are still on their way."""
+        while start <= end:
+            part = start // PART
+            while part not in self.parts:
+                if self.gone:
+                    return
+                self.wanted[part] = self.wanted.get(part, 0) + 1
+                try:
+                    await self.arrived.wait()
+                finally:
+                    self.wanted[part] -= 1
+                    if not self.wanted[part]:
+                        del self.wanted[part]
+            if self.gone:
+                return
+            offset = start % PART
+            with open(self.path / str(part), "rb") as f:
+                f.seek(offset)
+                data = f.read(min(256 * 1024, end - start + 1, PART - offset))
+            if not data:
+                return
+            start += len(data)
+            yield data
+
+    def remove(self):
+        self.gone = True
+        files.pop(self.id, None)
+        self.wake()
+        shutil.rmtree(self.path, ignore_errors=True)
+
+
+files = {}
+
+
+def share(party, member, msg):
+    """Somebody wants to show a film from their own computer."""
+    name = re.sub(r"[\x00-\x1f]", "", str(msg.get("name", ""))).strip()[:120] or "A film"
+    size, kind = msg.get("size"), msg.get("kind")
+    duration = number(msg.get("duration"), 0, 86400)
+    error = None
+    if isinstance(size, bool) or not isinstance(size, int) or size < 1 or kind not in FILM_TYPES or duration <= 0:
+        error = "This file cannot be shared."
+    elif size > MAX_FILE:
+        error = "This file is too big. The limit is 20 GB."
+    elif sum(f.party is party for f in files.values()) >= MAX_FILES:
+        error = f"There are already {MAX_FILES} shared films. Remove one from the queue first."
+    else:
+        coming = sum(f.size - len(f.parts) * PART for f in files.values() if not f.complete)
+        if shutil.disk_usage(Film.folder).free - coming - size < KEEP_FREE:
+            error = "The computer that runs RowSix has too little free disk space for this film."
+    if error:
+        member.send({"type": "share", "ref": msg.get("ref"), "error": error})
+        return
+    film = Film(party, member, name, size, kind, duration)
+    files[film.id] = film
+    member.send({"type": "share", "ref": msg.get("ref"), "id": film.id, "key": film.key, "part": PART})
+
+
+def withdraw(film, why):
+    """Takes a film out of every queue and off the disk."""
+    party = film.party
+    for name, show in party.shows.items():
+        if film.id not in show.ids:
+            continue
+        current = show.ids[show.index] == film.id
+        while film.id in show.ids:
+            i = show.ids.index(film.id)
+            show.ids.pop(i)
+            show.by.pop(i)
+            if i < show.index:
+                show.index -= 1
+        if not show.ids:
+            show.ids, show.by = list(PROGRAMMES[name]), [None] * len(PROGRAMMES[name])
+        if current:
+            playing = show.playing or show.waiting
+            show.goto(show.index, GAP)
+            show.set(playing=playing)
+        show.index %= len(show.ids)
+        party.send({"type": "note", "text": why, "room": name})
+        party.send_show(name)
+    film.remove()
+
+
+async def projectionist():
+    """Pauses for films that have not arrived far enough, and clears away old ones."""
+    while True:
+        await asyncio.sleep(1)
+        now = time.time()
+        for party in list(parties.values()):
+            for name, show in party.shows.items():
+                film = files.get(show.ids[show.index])
+                position = show.position()
+                if film and show.playing and position > -1.5 and not film.ready(position, 6):
+                    show.set(playing=False)
+                    show.waiting = True
+                    party.send_show(name)
+                elif show.waiting and (not film or film.ready(position, 40)):
+                    show.waiting = False
+                    show.set(playing=True)
+                    party.send_show(name)
+        for film in list(files.values()):
+            if any(film.id in show.ids for show in film.party.shows.values()) and parties.get(film.code) is film.party:
+                film.used = now
+            if not film.complete and now - film.touched > 90:
+                withdraw(film, f"{film.name} stopped coming in from {film.owner}, so it was taken off.")
+            elif now - film.used > (600 if film.complete else 20):
+                film.remove()
+            else:
+                share_now = int(len(film.parts) / film.count * 100)
+                if share_now >= film.told + 5 or (film.complete and film.told < 100):
+                    film.told = share_now
+                    film.party.send({"type": "sharing", "id": film.id, "done": share_now})
 
 
 def frame(payload, opcode=1):
@@ -130,6 +321,7 @@ class Member:
         self.id, self.writer = next_id, writer
         self.name, self.color = "Guest", "#e8b04a"
         self.p, self.r, self.zone, self.seat = [0, 0, 6], 0.0, "lobby", None
+        self.item = None
         self.budget, self.budget_at = 60.0, time.time()
 
     def write(self, data):
@@ -155,7 +347,7 @@ class Member:
 
     def info(self):
         return {"id": self.id, "name": self.name, "color": self.color, "p": self.p,
-                "r": self.r, "zone": self.zone, "seat": self.seat}
+                "r": self.r, "zone": self.zone, "seat": self.seat, "item": self.item}
 
 
 async def read_frame(reader):
@@ -189,23 +381,40 @@ def control(party, member, msg):
     if not isinstance(room, str) or room not in PROGRAMMES or member.zone != room:
         return
     show = party.shows[room]
-    if op == "load":
+    if op in ("load", "add"):
         ids = msg.get("ids")
         if not isinstance(ids, list):
             return
-        ids = [v for v in ids[:200] if isinstance(v, str) and VIDEO_ID.match(v)]
+        ids = [v for v in ids[:MAX_FILMS] if isinstance(v, str) and (VIDEO_ID.match(v) or (v in files and files[v].party is party))]
         if not ids:
             return
-        show.ids = ids
+    if op == "add":
+        ids = show.add(ids, member.name)
+        if not ids:
+            member.send({"type": "note", "text": f"The queue is full at {MAX_FILMS} videos. Remove some first.", "room": room})
+            return
+        party.send({"type": "queued", "room": room, "name": member.name, "id": ids[0], "count": len(ids),
+                    "title": files[ids[0]].name if ids[0] in files else None})
+    elif op in ("remove", "next"):
+        index = int(number(msg.get("index"), 0, MAX_FILMS, -1))
+        by = show.take(index, msg.get("id"))
+        if by is None:
+            return
+        if op == "next":
+            show.ids.insert(show.index + 1, msg["id"])
+            show.by.insert(show.index + 1, by or member.name)
+    elif op == "load":
+        show.ids, show.by = ids, [None] * len(ids)
         show.goto(int(number(msg.get("index"), 0, len(ids) - 1)), LEAD_IN)
         party.send({"type": "note", "text": f"{member.name} put on a new programme", "room": room})
     elif op == "play" and not show.playing:
         if show.started:
-            show.held = False
+            show.held = show.waiting = False
             show.set(playing=True)
         else:
             show.goto(show.index, LEAD_IN)
-    elif op == "pause" and show.playing:
+    elif op == "pause" and (show.playing or show.waiting):
+        show.waiting = False
         show.set(playing=False)
     elif op == "seek":
         show.set(number(msg.get("t"), 0, 86400))
@@ -269,9 +478,18 @@ def handle(party, member, msg):
             spin = msg.get("w") if isinstance(msg.get("w"), list) and len(msg["w"]) == 3 else [0, 0, 0]
             party.send({"type": "throw", "id": member.id, "n": int(number(msg.get("n"), 0, 10 ** 6)),
                         "item": item if isinstance(item, str) and item in ITEMS else "handful",
+                        "load": round(number(msg.get("load"), 0, 1, 1.0), 2),
                         "w": [number(x, -40, 40) for x in spin],
                         "p": [number(x, -300, 300) for x in p],
                         "v": [number(x, -20, 20) for x in v]}, skip=member)
+    elif kind == "hold":
+        item = msg.get("item")
+        member.item = item if isinstance(item, str) and item in ITEMS else None
+        party.send({"type": "hold", "id": member.id, "item": member.item}, skip=member)
+    elif kind == "eat":
+        party.send({"type": "eat", "id": member.id}, skip=member)
+    elif kind == "share":
+        share(party, member, msg)
     elif kind == "prop":
         # Doors, horns, the red button, picking things up: everyone sees it happen.
         name = str(msg.get("name", ""))[:32]
@@ -384,11 +602,56 @@ async def playlist(query):
 
 
 def respond(writer, status, body, kind="text/plain; charset=utf-8"):
-    reason = {200: "OK", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed"}[status]
+    reason = {200: "OK", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed"}[status]
     writer.write((f"HTTP/1.1 {status} {reason}\r\nContent-Type: {kind}\r\nContent-Length: {len(body)}\r\n"
                   "Cache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\n"
                   # YouTube refuses to play in pages that hide where they are.
                   "Referrer-Policy: strict-origin-when-cross-origin\r\nConnection: close\r\n\r\n").encode() + body)
+
+
+async def receive_part(reader, writer, headers, path, query):
+    """One piece of a shared film. The key is only known to whoever shares it."""
+    film = files.get(path.rsplit("/", 1)[-1])
+    if not film or not secrets.compare_digest(headers.get("x-key", ""), film.key):
+        return respond(writer, 404, b"Not found")
+    try:
+        part, size = int(query.get("part", [""])[0]), int(headers.get("content-length", ""))
+    except ValueError:
+        return respond(writer, 400, b"Bad request")
+    if not 0 <= part < film.count or size != film.length(part):
+        return respond(writer, 400, b"Bad request")
+    data = await asyncio.wait_for(reader.readexactly(size), 180)
+    if film.gone:
+        return respond(writer, 404, b"Not found")
+    if part not in film.parts:
+        film.add(part, data)
+    # Tells the sender which parts somebody is waiting for right now.
+    respond(writer, 200, json.dumps({"want": sorted(film.wanted)[:8]}).encode(), "application/json")
+
+
+async def send_film(writer, headers, path):
+    film = files.get(path.rsplit("/", 1)[-1])
+    if not film:
+        return respond(writer, 404, b"Not found")
+    start, end, status = 0, film.size - 1, "200 OK"
+    if m := re.match(r"^bytes=(\d*)-(\d*)$", headers.get("range", "")):
+        if m[1]:
+            start, end = int(m[1]), min(end, int(m[2] or end))
+        elif m[2]:
+            start = max(0, film.size - int(m[2]))
+        if start > end:
+            writer.write(f"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{film.size}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".encode())
+            return
+        status = "206 Partial Content"
+    writer.write((f"HTTP/1.1 {status}\r\nContent-Type: {film.kind}\r\nContent-Length: {end - start + 1}\r\nAccept-Ranges: bytes\r\n"
+                  + (f"Content-Range: bytes {start}-{end}/{film.size}\r\n" if status[2] == "6" else "")
+                  # Somebody else's file: never let it act as a page of this site.
+                  + "Cache-Control: private, no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: sandbox\r\n"
+                  "Connection: close\r\n\r\n").encode())
+    await writer.drain()
+    async for data in film.read(start, end):
+        writer.write(data)
+        await writer.drain()
 
 
 async def client(reader, writer):
@@ -403,6 +666,10 @@ async def client(reader, writer):
         elif url.path == "/api/playlist" and method == "GET":
             ids = await playlist(urllib.parse.parse_qs(url.query))
             respond(writer, 200, json.dumps(ids).encode(), "application/json")
+        elif url.path.startswith("/media/") and method == "PUT":
+            await receive_part(reader, writer, headers, url.path, urllib.parse.parse_qs(url.query))
+        elif url.path.startswith("/media/") and method == "GET":
+            await send_film(writer, headers, url.path)
         elif method != "GET":
             respond(writer, 405, b"Method not allowed")
         else:
@@ -527,19 +794,25 @@ async def main():
         if args.open:
             webbrowser.open(f"http://localhost:{args.port}")
         return
+    # Whatever an earlier run left behind is of no use: its queues are gone.
+    Film.folder = Path(tempfile.gettempdir()) / f"rowsix-films-{args.port}"
+    shutil.rmtree(Film.folder, ignore_errors=True)
+    Film.folder.mkdir(parents=True, exist_ok=True)
     print(f"RowSix is open:  http://localhost:{args.port}", flush=True)
     if LAN_URL:
         print(f"For friends on your network:  {LAN_URL}", flush=True)
     print("Close this window or press Ctrl+C to stop.", flush=True)
     if args.open:
         webbrowser.open(f"http://localhost:{args.port}")
-    mover = asyncio.create_task(broadcast_moves())
+    mover, films = asyncio.create_task(broadcast_moves()), asyncio.create_task(projectionist())
     link = asyncio.create_task(tunnel(args.port)) if args.online else None
     async with server:
         try:
             await server.serve_forever()
         finally:
             mover.cancel()
+            films.cancel()
+            shutil.rmtree(Film.folder, ignore_errors=True)
             if link:
                 link.cancel()
 

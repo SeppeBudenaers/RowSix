@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { Builder, mat, mats, neon, textTex, canvasTex, plane, halo, instanced, cushion, rand, clamp } from './kit.js';
 import { DOOR, doorWall, nightSky, trees } from './rooms.js';
 import { lamp } from './lamps.js';
-import { popGeo, corn } from './items.js';
+import { popGeo, corn, station } from './items.js';
+import { still } from './films.js';
 
 export const LOBBY = { x: 18, z: 9, h: 7.4 };
 export const SHOP = { x: 3.5, z0: -9.3, z1: -14 };
@@ -54,25 +55,29 @@ export function lobby() {
   for (let i = 0; i < 1900; i++) { const x = rand() * 2 - 1, z = rand() * 2 - 1, top = .42 + .2 * Math.sin(x * 5 + 1) + .1 * Math.sin(z * 4); heap.push({ x: px + x * 1.62, y: 1.0 + (rand() > .35 ? top : rand() * top), z: pz + z * .38, s: .95 + rand() * .4, rx: rand() * 6, ry: rand() * 6 }); }
   group.add(instanced(puff, corn, heap, false)); const hop = instanced(puff, corn, Array.from({ length: 40 }, () => ({ x: px, y: 1.5, z: pz })), false); hop.frustumCulled = false; group.add(hop);
   for (const x of [-.85, .85]) { b.cyl(steel, .24, .18, .24, px + x, 1.74, pz, { seg: 32 }); b.cyl(steel, .015, .015, .2, px + x, 1.95, pz); } room.lamps.push(lamp(px, 2.05, pz, 0xffbe6a, 5, { reach: 4 }));
-  for (let i = 0; i < 12; i++) b.geo(mat(i % 2 ? 0xc81e2c : 0xf7f2e8, .6), new THREE.CylinderGeometry(.092, .066, .19, 24, 1, true), -1.2 + (i % 6) * .21, 1.09 + Math.floor(i / 6) * .06, pz + .7 - .32);
-  room.interact.push({ x: px, y: 1.3, z: pz + .4, reach: 2.8, label: () => 'Take popcorn', act: c => c.give('popcorn') });
+  // Everything to take away stands filled on lit trays, in front of where it is made.
+  b.box(gloss, 2.5, .9, .42, px, 0, -12.72, { solid: true, round: .03 }).box(oak, 2.56, .03, .46, px, .9, -12.72);
+  station(room, group, 'popcorn', px, .93, -12.7, { row: 5, gap: .36, box: [3.3, 1.5, 1.3], reach: 3.6, sign: .66 });
   // Pick and mix down the left side.
   const colors = [0xd81e3a, 0xf6b400, 0x2fa84f, 0x2c6fd6, 0xe85f9c, 0xf07a1c, 0x7a3fc0, 0xf4efe6], bits = colors.map(() => []);
   b.box(gloss, .7, .9, 3.6, -3.1, 0, -11.2, { solid: true, round: .02 });
   for (let tier = 0; tier < 3; tier++) { const y = .92 + tier * .42, x = -2.98 - tier * .16; b.box(steel, .42, .02, 3.6, x, y + .0, -11.2).box(coolLed, .012, .012, 3.5, x + .19, y + .36, -11.2);
     for (let i = 0; i < 9; i++) { const z = -12.8 + i * .4, c = (i * 3 + tier * 2) % 8; b.box(glass, .008, .2, .37, x + .2, y + .02, z).box(gloss, .4, .22, .012, x, y + .02, z + .2); for (let k = 0; k < 46; k++) bits[c].push({ x: x + (rand() - .5) * .34, y: y + .04 + rand() * .12, z: z + (rand() - .5) * .33, s: .8 + rand() * .6, ry: rand() * 6 }); } }
   bits.forEach((l, i) => group.add(instanced(i % 2 ? new THREE.SphereGeometry(.02, 10, 8) : cushion(.05, .022, .032, .01, 0, 7), mat(colors[i], .28), l, false)));
-  room.interact.push({ x: -2.8, y: 1.3, z: -11.2, reach: 2.6, label: () => 'Fill a bag of sweets', act: c => c.give('sweets') });
+  b.box(oak, .46, .03, 1.5, -2.66, .9, -10.6).box(gloss, .42, .9, 1.44, -2.66, 0, -10.6, { solid: true, round: .02 });
+  station(room, group, 'sweets', -2.64, .93, -10.6, { row: 4, gap: .32, turn: Math.PI / 2, box: [1.1, 1.6, 3.4], sign: .56 });
   // Fridge and drinks tap on the right.
   b.solid(2.65, 3.5, -13.3, -11.1); b.box(dark, .4, 2.3, 2.2, 3.3, 0, -12.2).box(dark, .8, .18, 2.2, 3.1, 0, -12.2).box(dark, .8, .1, 2.2, 3.1, 2.2, -12.2).box(dark, .8, 2.3, .06, 3.1, 0, -13.27).box(dark, .8, 2.3, .06, 3.1, 0, -11.13).box(neon(0xe8f1ff, 1.3), .02, 1.98, 1.98, 3.09, .2, -12.2); const cans = colors.map(() => []);
   for (let s = 0; s < 5; s++) { b.box(steel, .34, .015, 2.04, 2.9, .2 + s * .4, -12.2); for (let i = 0; i < 24; i++) cans[(s + Math.floor(i / 4)) % 8].push({ x: 2.78, y: .29 + s * .4, z: -13.13 + i * .081 }); }
   cans.forEach((l, i) => group.add(instanced(new THREE.CylinderGeometry(.031, .031, .15, 16), mat(colors[i], .25, .5), l, false))); b.box(glass, .01, 2, 2, 2.66, .2, -12.2); for (const z of [-13.2, -12.2, -11.2]) b.box(blackSteel, .04, 2.05, .05, 2.67, .18, z); room.lamps.push(lamp(2.3, 1.6, -12.2, 0xdfeaff, 2.6, { reach: 4 }));
   b.box(gloss, .8, .92, 1.5, 3.1, 0, -10.15, { solid: true, round: .02 }).box(blackSteel, .5, .75, 1.3, 3.2, .95, -10.15, { round: .04 }).box(dark, .3, .03, 1.2, 2.85, .95, -10.15); [0xd3202e, 0xf07a1c, 0x2fa84f, 0x2c6fd6].forEach((c, i) => b.box(neon(c, 1.6), .012, .2, .22, 2.944, 1.38, -10.6 + i * .3).cyl(steel, .014, .01, .12, 2.88, 1.24, -10.6 + i * .3, { seg: 12 }));
-  room.interact.push({ x: 2.9, y: 1.3, z: -10.15, reach: 2.6, label: () => 'Pour a drink', act: c => c.give('soda') });
-  // Island with nachos.
-  b.geo(gloss, new THREE.CylinderGeometry(.62, .56, .92, 48), 0, .46, -11.3).geo(oak, new THREE.CylinderGeometry(.68, .68, .05, 48), 0, .945, -11.3).geo(blueLed, new THREE.TorusGeometry(.6, .008, 6, 60), 0, .04, -11.3, Math.PI / 2); b.solid(-.62, .62, -11.92, -10.68, 0, 1);
-  for (let i = 0; i < 5; i++) { const a = i / 5 * 6.28; b.box(dark, .2, .05, .14, Math.cos(a) * .38, .972, -11.3 + Math.sin(a) * .38, { ry: -a }); for (let k = 0; k < 9; k++) b.geo(mat(0xe2a13c, .75), new THREE.CylinderGeometry(.034, .034, .004, 3), Math.cos(a) * .38 + (rand() - .5) * .12, 1.02 + rand() * .03, -11.3 + Math.sin(a) * .38 + (rand() - .5) * .08, rand(), rand() * 6, rand()); }
-  room.interact.push({ x: 0, y: 1.05, z: -11.3, reach: 2.4, label: () => 'Take nachos', act: c => c.give('nachos') });
+  station(room, group, 'soda', 2.86, .985, -10.15, { row: 4, gap: .3, turn: -Math.PI / 2, box: [1, 1.5, 1.7], sign: .82 });
+  // Two islands: nachos under a heat lamp, milkshakes beside them.
+  const island = x => { b.geo(gloss, new THREE.CylinderGeometry(.5, .45, .92, 56), x, .46, -11).geo(oak, new THREE.CylinderGeometry(.55, .55, .04, 56), x, .94, -11).geo(blueLed, new THREE.TorusGeometry(.48, .008, 6, 60), x, .04, -11, Math.PI / 2); b.solid(x - .48, x + .48, -11.48, -10.52, 0, 1); };
+  island(-1.12); island(1.12);
+  station(room, group, 'nachos', -1.12, .96, -10.9, { row: 2, gap: .34, box: [1.1, 1.3, 1.1], sign: .6 });
+  station(room, group, 'shake', 1.12, .96, -10.9, { row: 3, gap: .24, box: [1.1, 1.3, 1.1], sign: .64 });
+  for (const x of [-1.12, 1.12]) { b.geo(red, new THREE.LatheGeometry([[.02, .12], [.05, .11], [.14, 0], [.135, 0]].map(p => new THREE.Vector2(...p)), 36), x, 2.5, -10.95).cyl(blackSteel, .006, .006, .88, x, 2.62, -10.95, { seg: 8 }).geo(warmLens, new THREE.SphereGeometry(.05, 18, 12), x, 2.52, -10.95); room.lamps.push(lamp(x, 2.46, -10.95, 0xffc27a, 9, { cone: [30, 58], reach: 4 })); }
 
   /* Ticket wall, right of the shop. */
   b.box(navy, 4.3, SOFFIT, .1, 7.75, 0, -8.95); const big = new THREE.MeshStandardMaterial({ map: textTex('tickets', '900 300px Urbanist', '#ffffff', { w: 1200, h: 400 }), transparent: true, roughness: .4, emissive: 0xffffff, emissiveIntensity: .8, depthWrite: false }); big.emissiveMap = big.map; group.add(plane(big, 4.1, 1.37, 7.75, 2.6, -8.888));
@@ -160,7 +165,7 @@ export function lobby() {
   room.board = info => {
     const key = JSON.stringify(info); if (key === boardKey && !room.stale) return; boardKey = key; room.stale = false; const n = 4, w = bc.width / n; bg.fillStyle = '#05070f'; bg.fillRect(0, 0, bc.width, bc.height);
     Object.entries(VENUES).sort((a, c) => a[1].no - c[1].no).forEach(([id, v], i) => {
-      const s = info[id]; if (!s) return; let im = thumbs.get(s.id); if (!im) { im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { room.stale = true; }; im.src = `https://i.ytimg.com/vi/${s.id}/mqdefault.jpg`; thumbs.set(s.id, im); }
+      const s = info[id]; if (!s) return; let im = thumbs.get(s.id); if (!im) { im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { room.stale = true; }; im.src = still(s.id); thumbs.set(s.id, im); }
       const x = i * w; bg.save(); bg.beginPath(); bg.rect(x + 6, 6, w - 12, 158); bg.clip(); bg.fillStyle = '#0e1c5a'; bg.fillRect(x, 0, w, 170); if (im.complete && im.naturalWidth) { bg.drawImage(im, x + w - 300, 0, 302, 170); const f = bg.createLinearGradient(x + w - 310, 0, x + w - 150, 0); f.addColorStop(0, '#0e1c5a'); f.addColorStop(1, '#0e1c5a00'); bg.fillStyle = f; bg.fillRect(x + w - 312, 0, 170, 170); }
       bg.fillStyle = '#f6a800'; bg.font = '900 118px Urbanist'; bg.fillText(v.no, x + 34, 126); bg.fillStyle = '#fff'; bg.font = '800 54px Urbanist'; bg.fillText(v.title, x + 126, 76); bg.fillStyle = '#b9c6ff'; bg.font = '600 34px Urbanist'; bg.fillText(clip(bg, s.title, 560), x + 126, 126); bg.restore();
       const c = screens[id], g = c.g; g.fillStyle = '#04060d'; g.fillRect(0, 0, 1024, 300); g.fillStyle = v.color; g.textBaseline = 'middle'; g.font = '900 210px Urbanist'; g.fillText(v.no, 34, 160); g.font = v.font; g.fillText(v.title, 210, 104, 780); g.fillStyle = '#fff'; g.font = '600 46px Urbanist'; g.fillText(clip(g, s.title, 780), 212, 208); g.fillStyle = s.playing ? '#ffb52a' : '#8f9ac0'; g.font = '700 36px Urbanist'; g.fillText(s.playing ? 'now playing' : 'seats free', 212, 262); g.textBaseline = 'alphabetic'; c.t.needsUpdate = true;

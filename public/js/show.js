@@ -1,6 +1,7 @@
 // The film: one YouTube player, hung behind a hole in the 3D picture, kept in step
 // with the server's clock. Also works out what colour the light in the room should be.
 import * as THREE from 'three';
+import { FilePlayer, isFile, fileName, learn, still } from './films.js';
 import { CSS3DRenderer, CSS3DObject } from 'three/addons/renderers/CSS3DRenderer.js';
 
 const PX = 1280;
@@ -16,10 +17,9 @@ function loadApi() {
 
 const VARS = { controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, playsinline: 1, rel: 0, origin: location.origin };
 
-/** Turn any YouTube link into video ids. Playlists are read by a second, silent player. */
-export async function resolveLink(text) {
-  text = text.trim();
-  let list = null, video = null;
+/** The video and list ids in a YouTube link. */
+function parts(text) {
+  text = text.trim(); let list = null, video = null;
   if (/^[\w-]{11}$/.test(text)) video = text;
   else if (/^(PL|UU|FL|OL)[\w-]{10,}$/.test(text)) list = text;
   else {
@@ -30,6 +30,13 @@ export async function resolveLink(text) {
     if (list && !/^[\w-]+$/.test(list)) list = null;
     if (video && !/^[\w-]{11}$/.test(video)) video = null;
   }
+  return { list, video };
+}
+export const videoIn = text => parts(text).video;
+
+/** Turn any YouTube link into video ids. Playlists are read by a second, silent player. */
+export async function resolveLink(text) {
+  let { list, video } = parts(text);
   if (!list) { if (!video) throw new Error('No video or playlist in that link.'); return { ids: [video], index: 0 }; }
   // Mixes (RD...) only exist on YouTube's own page; ordinary lists open faster through the player.
   const mix = /^RD(?!CLAK)/.test(list);
@@ -72,6 +79,7 @@ async function readPlaylist(list) {
 
 const titles = new Map();
 export function title(id) {
+  if (isFile(id)) return Promise.resolve(fileName(id));
   if (!titles.has(id)) titles.set(id, fetch(`https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v=${id}`)
     .then(r => r.ok ? r.json() : null).then(j => j?.title || 'Untitled film').catch(() => 'Untitled film'));
   return titles.get(id);
@@ -85,6 +93,7 @@ export class Show {
     this.wrap = document.createElement('div'); this.wrap.className = 'film';
     this.wrap.style.width = PX + 'px'; this.wrap.style.height = PX * 9 / 16 + 'px';
     this.slot = document.createElement('div'); this.wrap.append(this.slot);
+    this.file = new FilePlayer(this.wrap, { ended: () => this.finish(), error: why => this.fail(why) });
     this.object = new CSS3DObject(this.wrap); this.scene.add(this.object);
     this.layer = layer; this.state = null; this.room = null; this.loaded = null; this.errors = 0; this.failed = null;
     this.lastSeek = this.lastPoke = 0; this.volume = 0;
@@ -95,28 +104,30 @@ export class Show {
     this.film = new THREE.CanvasTexture(this.canvas); this.film.colorSpace = THREE.NoColorSpace;
     this.color = new THREE.Color(1, 1, 1); this.brightness = 0; this.stills = new Map(); this.nextPaint = 0;
   }
+  /** Whichever player the current film needs. */
+  get player() { return isFile(this.id) ? this.file : this.yt; }
+  get ready() { return isFile(this.id) || this.tubeReady; }
   async open() {
     const YT = await loadApi();
     await new Promise(ok => {
-      this.player = new YT.Player(this.slot, {
+      this.yt = new YT.Player(this.slot, {
         width: PX, height: PX * 9 / 16, playerVars: { ...VARS, autoplay: 0 },
         events: {
-          onReady: () => { this.ready = true; ok(); },
-          onStateChange: e => {
-            if (e.data === 1) { this.errors = 0; }
-            if (e.data === 0) this.finish();
-          },
-          onError: e => {
-            if (!this.state?.playing || this.failed === this.state.rev) return;
-            this.failed = this.state.rev; this.errors++;
-            const why = [101, 150].includes(e.data) ? 'its owner does not allow it to play outside YouTube' : e.data === 100 ? 'it was removed or is private' : `YouTube reported error ${e.data}`;
-            const last = this.errors >= this.state.ids.length;
-            this.notice(`Could not show this film: ${why}.${last ? ' Nothing else in this programme plays either.' : ' Skipping to the next.'}`);
-            if (last) this.stuck = this.state.rev; else setTimeout(() => this.finish(), 2500);
-          },
+          onReady: () => { this.tubeReady = true; this.volume = -1; ok(); },
+          onStateChange: e => { if (isFile(this.id)) return; if (e.data === 1) this.errors = 0; if (e.data === 0) this.finish(); },
+          onError: e => { if (!isFile(this.id)) this.fail([101, 150].includes(e.data) ? 'its owner does not allow it to play outside YouTube' : e.data === 100 ? 'it was removed or is private' : `YouTube reported error ${e.data}`); },
         },
       });
     });
+  }
+  fail(why) {
+    if (!this.state?.playing || this.failed === this.state.rev) return;
+    // One browser that cannot show a shared file must not end it for everybody else.
+    if (isFile(this.id)) { this.failed = this.state.rev; this.stuck = this.state.rev; this.notice(`Could not show this film here: ${why}.`); return; }
+    this.failed = this.state.rev; this.errors++;
+    const last = this.errors >= this.state.ids.length;
+    this.notice(`Could not show this film: ${why}.${last ? ' Nothing else in this programme plays either.' : ' Skipping to the next.'}`);
+    if (last) this.stuck = this.state.rev; else setTimeout(() => this.finish(), 2500);
   }
   finish() { if (this.state?.playing && this.position() > 0) this.onEnded(this.room, this.state.rev); }
   position() { const s = this.state; return s ? s.t + (s.playing ? this.now() - s.stamp : 0) : 0; }
@@ -133,14 +144,21 @@ export class Show {
     }
     this.setState(state);
   }
-  setState(state) { this.state = state; this.sync(true); }
-  leave() { this.room = null; this.state = null; if (this.ready) this.player.pauseVideo(); }
+  setState(state) {
+    // Queue changes leave the film alone; only a new revision may move it.
+    learn(state.names); const old = this.state, moved = !old || old.rev !== state.rev; this.state = state;
+    if (this.stuck === state.rev && old && state.ids.length > old.ids.length) { this.stuck = null; this.errors = 0; this.finish(); }
+    this.sync(moved);
+  }
+  leave() { this.room = null; this.state = null; if (isFile(this.loaded)) this.loaded = null; this.file.stop(); if (this.tubeReady) this.yt.pauseVideo(); }
 
   sync(force) {
     if (!this.ready || !this.state) return;
     const s = this.state, pos = this.position(), t = performance.now(), p = this.player;
     if (this.loaded !== this.id) {
-      this.loaded = this.id; this.lastPoke = t; this.lastSeek = t;
+      this.loaded = this.id; this.lastPoke = t; this.lastSeek = t; this.volume = -1;
+      const own = isFile(this.id); this.file.v.hidden = !own; (this.wrap.querySelector('iframe') || this.slot).hidden = own;
+      if (own) { if (this.tubeReady) this.yt.pauseVideo(); } else this.file.stop();
       if (s.playing && pos >= 0) p.loadVideoById(this.id, Math.max(0, pos)); else p.cueVideoById(this.id, Math.max(0, pos));
       return;
     }
@@ -155,7 +173,7 @@ export class Show {
     if (st === 1 && dur && Math.abs(p.getCurrentTime() - pos) > (force ? .7 : 1.6) && t - this.lastSeek > 5000) { this.lastSeek = t; p.seekTo(pos, true); }
   }
   setVolume(v) {
-    v = Math.round(v); if (!this.ready || v === this.volume) return;
+    v = Math.round(v); if (!this.state || !this.ready || v === this.volume) return;
     this.volume = v; this.player.setVolume(v); if (v) this.player.unMute(); else this.player.mute();
   }
 
@@ -163,13 +181,17 @@ export class Show {
     if (time < this.nextPaint) return; this.nextPaint = time + .08;
     const id = this.id, g = this.g, pos = Math.max(0, this.position());
     if (id && !this.stills.has(id)) {
-      this.stills.set(id, ['mqdefault', '1', '2', '3'].map(n => { const i = new Image(); i.crossOrigin = 'anonymous'; i.src = `https://i.ytimg.com/vi/${id}/${n}.jpg`; return i; }));
+      this.stills.set(id, ['mqdefault', '1', '2', '3'].map(n => { const i = new Image(); i.crossOrigin = 'anonymous'; i.src = still(id, n); return i; }));
     }
     // A new "shot" every few seconds, the same for everybody because it depends on film time only.
     const shot = Math.floor(pos / 3.7), r = n => { const v = Math.sin(shot * 127.1 + n * 311.7) * 43758.5; return v - Math.floor(v); };
     g.globalAlpha = .3; g.fillStyle = '#8a8f98'; g.fillRect(0, 0, 32, 18);
     if (!this.state?.started || this.position() < 0) { g.globalAlpha = .5; g.fillStyle = '#d9c39a'; g.fillRect(0, 0, 32, 18); }
-    const im = this.state?.started && this.position() >= 0 && this.stills.get(id)?.[Math.floor(r(1) * 4)];
+    if (isFile(id) && this.file.v.readyState > 1 && this.position() >= 0) {
+      // A shared film may be looked at directly, so the room gets its real light.
+      const v = this.file.v; g.globalAlpha = .55; g.fillStyle = '#000'; g.fillRect(0, 0, 32, 18); g.globalAlpha = .8; const h = Math.min(18, 32 * v.videoHeight / v.videoWidth); g.drawImage(v, 0, (18 - h) / 2, 32, h);
+    }
+    const im = !isFile(id) && this.state?.started && this.position() >= 0 && this.stills.get(id)?.[Math.floor(r(1) * 4)];
     if (im?.complete && im.naturalWidth) {
       const crop = im.naturalWidth / im.naturalHeight < 1.5 ? im.naturalHeight * .125 : 0, pan = Math.sin(pos * .5) * 1.5;
       g.globalAlpha = .35; g.drawImage(im, 0, crop, im.naturalWidth, im.naturalHeight - crop * 2, -2 + pan, -1, 36, 20);

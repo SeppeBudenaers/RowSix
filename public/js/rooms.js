@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { Builder, mat, mats, neon, glowMat, textTex, canvasTex, plane, halo, seatParts, cushion, instanced, rand, clamp, GLOW } from './kit.js';
 import { lamp } from './lamps.js';
+import { station } from './items.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 export const DOOR = { w: 2.2, h: 2.7 };
@@ -334,8 +335,9 @@ export function drivein() {
   for (let i = 0; i < 3; i++) b.box(steel, 5.02, .03, 1.24, 10.5, .25 + i * .22, -1.5);
   const aw = plane(stripe, 5.4, 1.6, 10.5, 3.05, -1.2, Math.PI, 0); aw.rotation.x = -1.0; aw.castShadow = true; group.add(aw);
   for (let i = 0; i < 6; i++) { const x = 8.4 + i * .84; b.cyl(steel, .02, .02, .25, x, 2.55, -1.3).geo(warm, new THREE.SphereGeometry(.06, 14, 10), x, 2.5, -1.3); } r.lamps.push(lamp(9.3, 2.4, -1.5, 0xffb45e, 9, { reach: 9 }), lamp(11.7, 2.4, -1.5, 0xffb45e, 9, { reach: 9 }));
-  for (let i = 0; i < 9; i++) { const x = 8.6 + i * .47; b.cyl(i % 3 ? mat([0xd98aa5, 0xf1e3c4, 0x7a4a30][i % 3], .5) : mat(0xe9b7c6, .5), .05, .035, .17, x, 1.06, -1.15, { seg: 18 }); }
-  r.interact.push({ x: 10.5, y: 1.2, z: -1.8, label: () => 'Grab a milkshake', act: c => c.give('shake') });
+  station(r, group, 'popcorn', 8.95, 1.06, -1.75, { row: 3, gap: .32, turn: Math.PI, box: [1.3, 1.5, 1.2], sign: .62 });
+  station(r, group, 'shake', 10.5, 1.06, -1.75, { row: 4, gap: .26, turn: Math.PI, box: [1.5, 1.5, 1.2], sign: .66 });
+  station(r, group, 'nachos', 12.05, 1.06, -1.75, { row: 3, gap: .34, turn: Math.PI, box: [1.3, 1.5, 1.2], sign: .56 });
   // Cars.
   const parts = carParts(), palette = [0x15706b, 0x8f1c1c, 0xd1a23a, 0xc9647f, 0x1f4583, 0xd9d2bf], cars = []; for (const z of [-13, -21, -29]) for (const x of [-9.75, -3.25, 3.25, 9.75]) cars.push({ x, y: 0, z });
   const paint = new THREE.MeshPhysicalMaterial({ roughness: .32, metalness: .35, clearcoat: 1, clearcoatRoughness: .05 });
