@@ -1,4 +1,4 @@
-// Every sound besides the film itself, synthesised on the spot.
+// Every sound besides the film itself, synthesised on the spot. Only the car horns are recordings.
 let ac, master, noise;
 const loops = {};
 
@@ -10,6 +10,7 @@ export function startAudio() {
   const d = noise.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 
+  for (const model in VOICES) tape(model);
   // Projector: a filtered whir chopped 24 times a second.
   loops.projector = loop([['bandpass', 1500, 1.2]], 24, 0.75);
   loops.lobby = loop([['lowpass', 420, 0.4], ['highpass', 110, 0.3]], 0.23, 0.35);
@@ -54,33 +55,28 @@ function tone(f0, f1, dur, vol, type = 'sine', delay = 0) {
   o.connect(g).connect(master); o.start(t); o.stop(t + dur + .05);
 }
 
-const HORN = .135;
-/** Every model has its own horn: the notes of its discs, how much edge they have, where the trumpet rings, and how it comes in.
- *  `purr` shakes it, `slide` starts it off the note, `swell` lets it creep up instead of hitting at once. */
+/** Real car horns, recorded in the street (public/sounds/README.md says by whom). In every file: the horn, then its echo.
+ *  Here: where the part that can go round starts and ends, and where the echo starts, in seconds. */
 const VOICES = {
-  comet: { notes: [277, 349], gain: 1.20, edge: .6, ring: [900, 2100] }, // two big steel discs a third apart
-  hauler: { notes: [196, 247], gain: 1.79, edge: .85, ring: [700, 1700], purr: [27, .3], low: .34 }, // an old truck with a rattle in it
-  ranger: { notes: [294, 370, 440], gain: 1.23, edge: .5, ring: [1000, 2300] }, // a full chord
-  roadie: { notes: [175, 220, 262], gain: 1.92, edge: .7, ring: [760, 1800], slide: .94, low: .34 }, // deep, and in no hurry
-  minnow: { notes: [349, 440], gain: 1.15, edge: .75, ring: [1200, 2700], purr: [19, .12] }, // the lightest, and impatient
-  overtime: { notes: [233, 277, 415], gain: 1.75, edge: .55, ring: [980, 2200], slide: 1.09, swell: .16, purr: [7.3, .35] }, // listen closely: it begins before it starts
-};
+  comet: [0.37, 1.59888, 1.59888], // two big discs, low
+  hauler: [0.42, 1.58697, 1.58697], // a truck: far below the rest, and rough
+  ranger: [0.10509, 0.2225, 0.2225], // an ordinary family car
+  roadie: [0.32, 0.96284, 0.96284], // one deep horn behind a flat face
+  minnow: [0.42, 0.90597, 0.90597], // sharp and bright
+  overtime: [0.37, 0.92966, 0.92966], // a car horn with something much bigger under it
+}, taped = {}, HORN = .9;
+const tape = async model => { try { const r = await fetch(`/sounds/horn-${model}.wav`); if (r.ok) taped[model] = await ac.decodeAudioData(await r.arrayBuffer()); } catch { /* then this car has no horn today */ } };
 /** Which horn sounds like which model; filled in where the cars are parked. */
 export const voiceOf = {};
 /** Starts a car horn that sounds for this many seconds. Call what comes back to make it end earlier or later. */
 function blast(seconds, model) {
-  const { notes, edge, ring, purr, slide = .985, swell = .006, low = .42, gain = 1 } = VOICES[model] || VOICES.comet, HORN_ = HORN * gain;
-  const t = ac.currentTime, out = ac.createGain(), chain = [['highpass', notes[0] * .42, .7, 0], ['lowshelf', notes[0] * 1.2, .7, 2.5], ['peaking', ring[0], .9, 9], ['peaking', ring[1], 1.2, 10], ['lowpass', 4600, .7, 0]].map(([type, f, q, db]) => { const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.gain.value = db; return b; }), discs = [];
-  out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(HORN_, t + swell);
-  // Every note twice, a hair apart, and the lowest one once more an octave down: that is the weight.
-  const play = (type, f, k) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f * slide, t); o.frequency.linearRampToValueAtTime(f, t + Math.max(.02, swell)); g.gain.value = k; o.connect(g).connect(chain[0]); o.start(t); discs.push(o); };
-  for (const f of notes) for (const d of [.9975, 1.0025]) { play('sawtooth', f * d, edge / notes.length); play('square', f * d, (1 - edge) / notes.length); } play('triangle', notes[0] / 2, low * 1.5); play('square', notes[0] / 2, low * .3);
-  let end = chain.reduce((a, b) => (a.connect(b), b)); if (purr) { const g = ac.createGain(), o = ac.createOscillator(), d = ac.createGain(); g.gain.value = 1 - purr[1] / 2; d.gain.value = purr[1] / 2; o.frequency.value = purr[0]; o.connect(d).connect(g.gain); o.start(t); discs.push(o); end = end.connect(g); }
-  end.connect(out).connect(master);
+  if (!VOICES[model]) model = 'comet'; if (!taped[model]) return null;
+  const [from, to, echo] = VOICES[model], t = ac.currentTime, buffer = taped[model], body = ac.createBufferSource(), out = ac.createGain(); let tail;
+  body.buffer = buffer; body.loop = true; body.loopStart = from; body.loopEnd = to; out.gain.value = HORN; body.connect(out).connect(master); body.start(t);
   const last = s => {
-    const from = Math.max(ac.currentTime, t + swell + .001), end = Math.max(from, ac.currentTime + s, t + swell + .154);
-    out.gain.cancelScheduledValues(from); out.gain.setValueAtTime(HORN_, end); out.gain.exponentialRampToValueAtTime(.0005, end + .045);
-    for (const o of discs) o.stop(end + .08);
+    const end = Math.max(ac.currentTime + .005, t + .16, ac.currentTime + s); tail?.disconnect();
+    out.gain.cancelScheduledValues(0); out.gain.setValueAtTime(HORN, end); out.gain.linearRampToValueAtTime(0, end + .02); body.stop(end + .03);
+    const g = ac.createGain(); tail = ac.createBufferSource(); tail.buffer = buffer; g.gain.setValueAtTime(0, end); g.gain.linearRampToValueAtTime(HORN, end + .02); tail.connect(g).connect(master); tail.start(end, echo);
     return end;
   };
   last(seconds); return last;
@@ -91,7 +87,7 @@ export function horn(id, seconds) {
   if (!ac) return;
   const h = horns[id];
   if (h && ac.currentTime < h.end) { h.end = h.last(seconds); if (!seconds) delete horns[id]; }
-  else if (seconds) horns[id] = { last: blast(seconds, voiceOf[id]), end: ac.currentTime + seconds };
+  else if (seconds) { const last = blast(seconds, voiceOf[id]); if (last) horns[id] = { last, end: ac.currentTime + seconds }; }
 }
 export const hush = () => { for (const id in horns) horn(id, 0); };
 const sounds = {
@@ -112,7 +108,7 @@ const sounds = {
   splash: () => hiss(.4, .2, 'bandpass', 1500, 500, .8),
   beep: () => tone(1000, 1000, .09, .13),
   horn: () => { tone(392, 390, .55, .1, 'sawtooth'); tone(494, 491, .55, .1, 'sawtooth'); },
-  // A car horn: steel discs, on and off at once, with the nasal edge of a small trumpet behind a grille. Which one depends on the car.
+  // A car horn, a short one. Which one depends on the car.
   honk: model => blast(.42, model),
   // A whole room going wild: a roar that swells and fades, whistles, clapping, and popcorn coming down everywhere.
   riot: () => {

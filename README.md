@@ -53,7 +53,7 @@ your name (not for Guest), so they also survive a new link.
 - **The Palace**: golden age velvet, gilding and curtains that open for the film
 - **Deck Nine**: a starship with a button you should not press. The star chart picks one of six
   places to jump to, and everybody aboard travels along
-- **Starlite**: a fifties drive-in; pick a car. There are five models, each with its own horn
+- **Starlite**: a fifties drive-in; pick a car. There are five models, each with its own horn (real recordings, credits in `public/sounds/README.md`)
 
 The show starts when the first person sits down. A film pauses when its room empties
 and resumes when somebody walks back in.
