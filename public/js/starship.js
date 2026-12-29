@@ -68,7 +68,8 @@ function inset(pts, k) {
 const vec = l => l.map(p => new THREE.Vector2(...p));
 /** A flat ring between two outlines, `deep` thick around z = 0. */
 function ring(outer, inner, deep, bevel = 0) {
-  const s = new THREE.Shape(vec(outer)); s.holes.push(new THREE.Path(vec(inner)));
+  // Outline one way round, hole the other: otherwise the inner faces look the wrong way and vanish.
+  const turn = (l, sign) => THREE.ShapeUtils.area(l) * sign < 0 ? l.reverse() : l, s = new THREE.Shape(turn(vec(outer), 1)); s.holes.push(new THREE.Path(turn(vec(inner), -1)));
   return new THREE.ExtrudeGeometry(s, { depth: deep - bevel * 2, bevelEnabled: !!bevel, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2 }).translate(0, 0, -deep / 2 + bevel);
 }
 
@@ -85,7 +86,7 @@ export function starship() {
 
   // Ribs, each with one unbroken line of light around the inside of the opening.
   const wallLine = [[-8, -2.6], [-8, 7.6], [8, 7.6], [8, -2.6]], open = [[-7.4, -2.6], [-7.1, 1.4], [-7.4, 4.6], [-5.9, 6.9], [5.9, 6.9], [7.4, 4.6], [7.1, 1.4], [7.4, -2.6]];
-  const rib = ring(wallLine, open, .5, .035), groove = ring(inset(open, -.02), inset(open, .012), .2), light = ring(inset(open, .004), inset(open, .024), .05);
+  const rib = ring(wallLine, open, .5), groove = ring(inset(open, -.02), inset(open, .012), .2), light = ring(inset(open, .004), inset(open, .024), .05);
   const ribs = Array.from({ length: 6 }, (_, i) => -1.9 - i * 4.3);
   for (const z of ribs) {
     b.geo(white, rib, 0, 0, z).geo(rubber, groove, 0, 0, z).geo(cyan, light, 0, 0, z);
@@ -125,12 +126,12 @@ export function starship() {
   }
   // Bow: the screen sits in a frame with cut corners.
   b.box(mat(0x030305, 1), W, top - low, .3, 0, low, -D - .15, { solid: true }); b.solid(-W / 2, W / 2, -D, -25.95);
-  const bay = [[-6.95, -1.45], [-6.95, 5.6], [-6.35, 6.25], [6.35, 6.25], [6.95, 5.6], [6.95, -1.45]]; b.geo(dark, ring([[-8, -1.5], [-8, 7.6], [8, 7.6], [8, -1.5]], bay, .3), 0, 0, -25.95).geo(white, ring(inset(bay, -.18), inset(bay, .02), .1, .02), 0, 0, -25.78).geo(cyan, ring(inset(bay, .018), inset(bay, .045), .04), 0, 0, -25.77);
+  const bay = [[-6.95, -1.45], [-6.95, 5.6], [-6.35, 6.25], [6.35, 6.25], [6.95, 5.6], [6.95, -1.45]]; b.geo(dark, ring([[-8, -1.5], [-8, 7.6], [8, 7.6], [8, -1.5]], bay, .3), 0, 0, -25.95).geo(white, ring(inset(bay, -.18), inset(bay, .02), .1), 0, 0, -25.78).geo(cyan, ring(inset(bay, .018), inset(bay, .045), .04), 0, 0, -25.77);
 
   // Airlock: the way in, seen from the inside.
-  doorWall(b, hull, W, -.6, top, -.16); const w2 = DOOR.w / 2, gate = [[-w2 - .75, -.02], [-w2 - .75, 2.75], [-w2 - .1, 3.75], [w2 + .1, 3.75], [w2 + .75, 2.75], [w2 + .75, -.02]], way = [[-w2, -.02], [-w2, DOOR.h], [w2, DOOR.h], [w2, -.02]];
-  b.geo(white, ring(gate, way, .16, .03), 0, 0, -.37).geo(rubber, ring(inset(gate, .13), inset(gate, .2), .03), 0, 0, -.45).geo(cyan, ring(inset(gate, .15), inset(gate, .18), .03), 0, 0, -.455);
-  const hazard = canvasTex(1024, 64, (g, w, h) => { g.fillStyle = '#e9a11c'; g.fillRect(0, 0, w, h); g.fillStyle = '#14151a'; for (let i = -1; i < 17; i++) { g.beginPath(); g.moveTo(i * 64, h); g.lineTo(i * 64 + 32, h); g.lineTo(i * 64 + 64, 0); g.lineTo(i * 64 + 32, 0); g.fill(); } }); group.add(plane(new THREE.MeshStandardMaterial({ map: hazard, roughness: .7 }), 2.2, .13, 0, .012, -.62, Math.PI, 0)); group.children.at(-1).rotation.set(-Math.PI / 2, 0, Math.PI);
+  doorWall(b, hull, W, -.6, top, -.16); const w2 = DOOR.w / 2, gate = [[-w2 - .75, -.5], [-w2 - .75, 2.75], [-w2 - .1, 3.75], [w2 + .1, 3.75], [w2 + .75, 2.75], [w2 + .75, -.5]], way = [[-w2, -.45], [-w2, DOOR.h], [w2, DOOR.h], [w2, -.45]];
+  b.geo(white, ring(gate, way, .16), 0, 0, -.37).geo(rubber, ring(inset(gate, .13), inset(gate, .2), .03), 0, 0, -.45).geo(cyan, ring(inset(gate, .15), inset(gate, .18), .03), 0, 0, -.455);
+  const hazard = canvasTex(1024, 64, (g, w, h) => { g.fillStyle = '#e9a11c'; g.fillRect(0, 0, w, h); g.fillStyle = '#14151a'; for (let i = -1; i < 17; i++) { g.beginPath(); g.moveTo(i * 64, h); g.lineTo(i * 64 + 32, h); g.lineTo(i * 64 + 64, 0); g.lineTo(i * 64 + 32, 0); g.fill(); } }); group.add(plane(new THREE.MeshStandardMaterial({ map: hazard, roughness: .7 }), 1.8, .13, 0, .021, -.62, Math.PI, 0)); group.children.at(-1).rotation.set(-Math.PI / 2, 0, Math.PI);
   const plate = new THREE.MeshBasicMaterial({ map: textTex('DECK 9', '400 150px Michroma', '#bff3ff', { w: 1024, h: 220, bg: '#0a1119' }) }); group.add(plane(plate, 1.7, .365, 0, 3.24, -.47, Math.PI));
 
   // Seats.
