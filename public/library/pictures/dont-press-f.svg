@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 1090">
+<defs><linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="1090"><stop offset="0" stop-color="#1b2350"/><stop offset="0.5" stop-color="#3d4f96"/><stop offset="1" stop-color="#c9a27a"/></linearGradient>
+<filter id="s2" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="12" flood-color="#000000" flood-opacity="0.667"/></filter></defs>
+<rect x="0" y="0" width="740" height="1090" fill="url(#g1)"/>
+<path d="M220 640A150 150 0 0 1 520 640" fill="none" stroke="#ffffff" stroke-opacity="0.149" stroke-width="26"/>
+<path d="M130 640A240 240 0 0 1 610 640" fill="none" stroke="#ffffff" stroke-opacity="0.149" stroke-width="26"/>
+<path d="M40 640A330 330 0 0 1 700 640" fill="none" stroke="#ffffff" stroke-opacity="0.149" stroke-width="26"/>
+<path d="M-50 640A420 420 0 0 1 790 640" fill="none" stroke="#ffffff" stroke-opacity="0.149" stroke-width="26"/>
+<path d="M1 -65.7L-8.4 -34L-14 0" fill="none" stroke="#17181d" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" transform="matrix(3.1 0 0 3.1 370 700)"/>
+<path d="M15 -65.7L18.6 -34L26 0" fill="none" stroke="#17181d" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" transform="matrix(3.1 0 0 3.1 370 700)"/>
+<path d="M-9.2 -111.7L30.8 -111.7L37.4 -31.7L-10.6 -31.7" fill="#c8a877" transform="matrix(3.1 0 0 3.1 370 700)"/>
+<path d="M3.8 -113.7L17.8 -113.7L10 -61.7L6 -61.7" fill="#17181d" transform="matrix(3.1 0 0 3.1 370 700)"/>
+<path d="M-13 -64.7L29 -64.7" fill="none" stroke="#8d6f42" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" transform="matrix(3.1 0 0 3.1 370 700)"/>
+<path d="M-7.2 -107.7L-23.2 -94.9L-21.6 -97.1" fill="none" stroke="#b99763" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" transform="matrix(3.1 0 0 3.1 370 700)"/>
+<path d="M28.8 -107.7L44.8 -80.6L18.4 -54.3" fill="none" stroke="#b99763" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" transform="matrix(3.1 0 0 3.1 370 700)"/>
+<path d="M22.8 -128.4A12 15 6.1 1 1 -1.1 -131A12 15 6.1 1 1 22.8 -128.4Z" fill="#eec6a4" transform="matrix(3.1 0 0 3.1 370 700)"/>
+<path d="M25.7 -144.3A14 8 -6.4 1 1 -2.1 -141.2A14 8 -6.4 1 1 25.7 -144.3Z" fill="#a4512a" transform="matrix(3.1 0 0 3.1 370 700)"/>
+<rect x="5.8" y="-130.7" width="2.4" height="2.4" fill="#20242c" transform="matrix(3.1 0 0 3.1 370 700)"/>
+<rect x="13.8" y="-130.7" width="2.4" height="2.4" fill="#20242c" transform="matrix(3.1 0 0 3.1 370 700)"/>
+<path d="M7.8 -121.7L14.8 -122.7" fill="none" stroke="#8d4b3c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" transform="matrix(3.1 0 0 3.1 370 700)"/>
+<text x="370" y="850" font-family="Urbanist, sans-serif" font-weight="900" font-size="140" text-anchor="middle" fill="#fff" filter="url(#s2)">DON'T</text>
+<text x="370" y="974" font-family="Urbanist, sans-serif" font-weight="900" font-size="140" text-anchor="middle" fill="#fff" filter="url(#s2)">PRESS F</text>
+<rect x="0" y="1002" width="740" height="88" fill="#000000" fill-opacity="0.627"/>
+<text x="370" y="1056" font-family="Urbanist, sans-serif" font-weight="700" font-size="32" text-anchor="middle" fill="#fff">We are not strangers to posters.</text>
+</svg>

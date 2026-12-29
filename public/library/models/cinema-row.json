@@ -1,0 +1,12 @@
+{
+  "name": "Row of cinema seats", "group": "Seats", "on": "floor",
+  "options": {
+    "n": {"name":"Seats","is":5,"min":1,"max":16,"step":1},
+    "style": {"name":"Kind","is":"modern","pick":["modern","velvet","pod"],"names":["Modern","Classic","Spaceship"]},
+    "cloth": {"name":"Cloth","is":"5a5f6c"}
+  },
+  "parts": [
+    ["repeat","n","i",[["chair","$style","velvet:$cloth","((n-1)/2-i)*.7",0,0,{"arms":"=1+(i==n-1)"}]]],
+    ["solid","n*.7",1.2,0.7,0,0,-0.06]
+  ]
+}

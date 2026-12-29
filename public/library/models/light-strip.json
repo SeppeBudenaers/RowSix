@@ -1,0 +1,12 @@
+{
+  "name": "Light strip", "group": "Light", "on": "floor",
+  "options": {
+    "w": {"name":"Length (m)","is":2,"min":0.2,"max":12,"step":0.1},
+    "light": {"name":"Light","is":"37e08a"},
+    "power": {"name":"Light","is":4,"min":0.5,"max":9,"step":0.5}
+  },
+  "parts": [
+    ["box","paint:15161a","w",0.012,0.024,0,0,0],
+    ["box","glow:$light:$power","w-.01",0.008,0.014,0,0.012,0]
+  ]
+}

@@ -1,0 +1,17 @@
+{
+"name": "Small den",
+"room": {"w": 7, "d": 9, "h": 3.2, "screen": 4.6, "up": 0.55, "walls": "slats:5a3a22", "floor": "wood:7a5230", "ceiling": "plaster:2b2623", "light": "ffc68a", "power": 0.8, "strip": "ff5fa8"},
+"items": [
+{"id": "rug", "model": "rug", "zone": "studio", "at": [0, 0, -5], "turn": [0, 0, 0], "set": {"w": 4.6, "d": 3}},
+{"id": "sofa", "model": "sofa", "zone": "studio", "at": [0, 0.016, -4], "turn": [0, 180, 0], "set": {"n": 4, "cloth": "7a3f2a"}},
+{"id": "table", "model": "round-table", "zone": "studio", "at": [0, 0.016, -5.2], "turn": [0, 0, 0], "set": {"r": 0.4, "h": 0.4}},
+{"id": "bag-1", "model": "beanbag", "zone": "studio", "at": [-2.1, 0.016, -5.4], "turn": [0, 160, 0]},
+{"id": "bag-2", "model": "beanbag", "zone": "studio", "at": [2.1, 0.016, -5.4], "turn": [0, 200, 0], "set": {"cloth": "1f5a4c"}},
+{"id": "lamp", "model": "floor-lamp", "zone": "studio", "at": [-2.9, 0, -3.8], "turn": [0, 0, 0]},
+{"id": "plant", "model": "plant", "zone": "studio", "at": [2.9, 0, -3.6], "turn": [0, 0, 0]},
+{"id": "speaker-l", "model": "speaker", "zone": "studio", "at": [-2.9, 0, -8.6], "turn": [0, 0, 0]},
+{"id": "speaker-r", "model": "speaker", "zone": "studio", "at": [2.9, 0, -8.6], "turn": [0, 0, 0]},
+{"id": "neon", "model": "neon", "zone": "studio", "at": [-3.49, 2.1, -5.2], "turn": [0, 90, 0], "set": {"text": "movie night", "w": 2, "h": 0.5}},
+{"id": "print", "model": "poster", "zone": "studio", "at": [3.49, 1.75, -2], "turn": [0, -90, 0], "set": {"picture": "sock-2.svg", "w": 1.1}}
+]
+}

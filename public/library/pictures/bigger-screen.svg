@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 1090">
+<defs><linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="1090"><stop offset="0" stop-color="#bfe6f5"/><stop offset="0.333" stop-color="#5fb4d6"/><stop offset="0.667" stop-color="#0d5f8c"/><stop offset="1" stop-color="#04203a"/></linearGradient>
+<filter id="s2" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="12" flood-color="#000000" flood-opacity="0.667"/></filter></defs>
+<rect x="0" y="0" width="740" height="1090" fill="url(#g1)"/>
+<rect x="0" y="288" width="740" height="6" fill="#e9f7fc"/>
+<path d="M310 262L430 262L412 294L328 294" fill="#c8452f"/>
+<rect x="352" y="236" width="30" height="26" fill="#fff"/>
+<path d="M405 250A9 9 0 1 1 387 250A9 9 0 1 1 405 250Z" fill="#e8b792"/>
+<path d="M370 380C520 480 640 700 660 1090L80 1090C100 700 220 480 370 380" fill="#5d6f7c"/>
+<path d="M370 560C480 600 540 760 550 1090L190 1090C200 760 260 600 370 560" fill="#eef3f5"/>
+<path d="M230 690Q370 520 510 690Q370 770 230 690" fill="#5a0f14"/>
+<path d="M246 672L270 672L258 712" fill="#fff"/>
+<path d="M269.5 649L293.5 649L281.5 689" fill="#fff"/>
+<path d="M293 631L317 631L305 671" fill="#fff"/>
+<path d="M316.5 618.2L340.5 618.2L328.5 658.2" fill="#fff"/>
+<path d="M340 610.6L364 610.6L352 650.6" fill="#fff"/>
+<path d="M363.5 608L387.5 608L375.5 648" fill="#fff"/>
+<path d="M387 610.6L411 610.6L399 650.6" fill="#fff"/>
+<path d="M410.5 618.2L434.5 618.2L422.5 658.2" fill="#fff"/>
+<path d="M434 631L458 631L446 671" fill="#fff"/>
+<path d="M457.5 649L481.5 649L469.5 689" fill="#fff"/>
+<path d="M481 672L505 672L493 712" fill="#fff"/>
+<path d="M283 575A15 15 0 1 1 253 575A15 15 0 1 1 283 575Z" fill="#0b1116"/>
+<path d="M487 575A15 15 0 1 1 457 575A15 15 0 1 1 487 575Z" fill="#0b1116"/>
+<text x="370" y="850" font-family="Urbanist, sans-serif" font-weight="900" font-size="150" text-anchor="middle" fill="#fff" filter="url(#s2)">BIGGER</text>
+<text x="370" y="982" font-family="Urbanist, sans-serif" font-weight="900" font-size="150" text-anchor="middle" fill="#fff" filter="url(#s2)">SCREEN</text>
+<rect x="0" y="1002" width="740" height="88" fill="#000000" fill-opacity="0.627"/>
+<text x="370" y="1056" font-family="Urbanist, sans-serif" font-weight="700" font-size="32" text-anchor="middle" fill="#fff">You're going to need one. Room 1 has it.</text>
+</svg>

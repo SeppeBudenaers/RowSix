@@ -1,0 +1,15 @@
+{
+  "name": "Sofa", "group": "Seats", "on": "floor",
+  "options": {
+    "n": {"name":"Seats","is":3,"min":1,"max":5,"step":1},
+    "cloth": {"name":"Cloth","is":"7a3f2a"},
+    "stuff": {"name":"Material","is":"velvet","pick":["velvet","upholstery","leather"],"names":["Velvet","Woven","Leather"]}
+  },
+  "parts": [
+    ["repeat","n","i",[["cushion","$stuff:$cloth",0.72,0.2,0.74,"(i-(n-1)/2)*.73",0.36,0.06,{"round":0.07,"puff":0.035}],["cushion","$stuff:$cloth",0.72,0.5,0.2,"(i-(n-1)/2)*.73",0.67,-0.27,{"round":0.08,"puff":0.04,"turn":[-10,0,0]}],["seat","(i-(n-1)/2)*.73",-0.06,0.06]]],
+    ["cushion","$stuff:$cloth","n*.73+.02",0.17,0.84,0,0.19,0.01,{"round":0.05,"puff":0}],
+    ["cushion","$stuff:$cloth","n*.73+.36",0.66,0.16,0,0.44,-0.45,{"round":0.07,"puff":0.01}],
+    ["repeat",2,"s",[["cushion","$stuff:$cloth",0.18,0.48,0.96,"(s*2-1)*(n*.365+.1)",0.36,-0.03,{"round":0.08,"puff":0.015}],["cyl","wood:3a2415",0.025,0.018,0.11,"(s*2-1)*(n*.365-.02)",0,0.34],["cyl","wood:3a2415",0.025,0.018,0.11,"(s*2-1)*(n*.365-.02)",0,-0.34]]],
+    ["solid","n*.73+.38",0.6,0.95,0,0,-0.05]
+  ]
+}

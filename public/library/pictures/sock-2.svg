@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 1090">
+<defs><linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="1090"><stop offset="0" stop-color="#0c0a1c"/><stop offset="0.5" stop-color="#2a1c4a"/><stop offset="1" stop-color="#5b2f57"/></linearGradient>
+<clipPath id="c2"><path d="M226 160L366 160L384 500Q396 556 470 572Q560 592 552 650Q544 690 470 688L290 680Q206 668 214 560Z"/></clipPath>
+<filter id="s3" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="12" flood-color="#000000" flood-opacity="0.667"/></filter></defs>
+<rect x="0" y="0" width="740" height="1090" fill="url(#g1)"/>
+<path d="M330 0L410 0L650 720L90 720" fill="#ffeec0" fill-opacity="0.133"/>
+<rect x="0" y="690" width="740" height="1090" fill="#160f2a"/>
+<path d="M660 712A290 46 0 1 1 80 712A290 46 0 1 1 660 712Z" fill="#ffe9b4" fill-opacity="0.2"/>
+<path d="M0 118Q370 176 740 118" fill="none" stroke="#d9d2ea" stroke-width="5"/>
+<path d="M242 126h5a6 6 0 0 1 6 6v50a6 6 0 0 1 -6 6h-5a6 6 0 0 1 -6 -6v-50a6 6 0 0 1 6 -6Z" fill="#c99a5b"/>
+<path d="M336 126h5a6 6 0 0 1 6 6v50a6 6 0 0 1 -6 6h-5a6 6 0 0 1 -6 -6v-50a6 6 0 0 1 6 -6Z" fill="#c99a5b"/>
+<path d="M226 160L366 160L384 500Q396 556 470 572Q560 592 552 650Q544 690 470 688L290 680Q206 668 214 560Z" fill="#ff6f4e"/>
+<g clip-path="url(#c2)"><rect x="0" y="160" width="740" height="40" fill="#ff6f4e"/></g>
+<g clip-path="url(#c2)"><rect x="0" y="200" width="740" height="40" fill="#fff4dc"/></g>
+<g clip-path="url(#c2)"><rect x="0" y="240" width="740" height="40" fill="#ff6f4e"/></g>
+<g clip-path="url(#c2)"><rect x="0" y="280" width="740" height="40" fill="#fff4dc"/></g>
+<g clip-path="url(#c2)"><rect x="0" y="320" width="740" height="40" fill="#ff6f4e"/></g>
+<g clip-path="url(#c2)"><rect x="0" y="360" width="740" height="40" fill="#fff4dc"/></g>
+<g clip-path="url(#c2)"><rect x="0" y="400" width="740" height="40" fill="#ff6f4e"/></g>
+<g clip-path="url(#c2)"><rect x="0" y="440" width="740" height="40" fill="#fff4dc"/></g>
+<g clip-path="url(#c2)"><rect x="0" y="480" width="740" height="40" fill="#ff6f4e"/></g>
+<g clip-path="url(#c2)"><rect x="0" y="520" width="740" height="40" fill="#fff4dc"/></g>
+<g clip-path="url(#c2)"><rect x="0" y="560" width="740" height="40" fill="#ff6f4e"/></g>
+<g clip-path="url(#c2)"><rect x="200" y="150" width="190" height="52" fill="#2f9e96"/></g>
+<g clip-path="url(#c2)"><path d="M332 606A74 74 0 1 1 184 606A74 74 0 1 1 332 606ZM578 640A78 78 0 1 1 422 640A78 78 0 1 1 578 640Z" fill="#2f9e96"/></g>
+<path d="M315 420A15 15 0 1 1 285 420A15 15 0 1 1 315 420Z" fill="#fff"/>
+<path d="M365 420A15 15 0 1 1 335 420A15 15 0 1 1 365 420Z" fill="#fff"/>
+<path d="M310 425A7 7 0 1 1 296 425A7 7 0 1 1 310 425Z" fill="#1a1026"/>
+<path d="M360 425A7 7 0 1 1 346 425A7 7 0 1 1 360 425Z" fill="#1a1026"/>
+<path d="M309.1 467.1A20 20 0 0 1 344.7 466.7" fill="none" stroke="#1a1026" stroke-width="6"/>
+<path d="M299 448A7 7 0 1 1 285 448A7 7 0 1 1 299 448Z" fill="#8fd8ff"/>
+<text x="370" y="868" font-family="Urbanist, sans-serif" font-weight="900" font-size="160" text-anchor="middle" fill="#fff" filter="url(#s3)">SOCK 2</text>
+<text x="370" y="944" font-family="Urbanist, sans-serif" font-weight="700" font-size="60" text-anchor="middle" fill="#ffb59f">The other one</text>
+<rect x="0" y="1002" width="740" height="88" fill="#000000" fill-opacity="0.627"/>
+<text x="370" y="1056" font-family="Urbanist, sans-serif" font-weight="700" font-size="32" text-anchor="middle" fill="#fff">He went into the dryer as a pair.</text>
+</svg>

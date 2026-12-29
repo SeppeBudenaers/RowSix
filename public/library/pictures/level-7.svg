@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 1090">
+<defs><linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="1090"><stop offset="0" stop-color="#0a1f24"/><stop offset="0.5" stop-color="#12464a"/><stop offset="1" stop-color="#0d2a30"/></linearGradient>
+<filter id="s2" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="1.2" flood-color="#9dffd0"/></filter>
+<filter id="s3" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="1.8" flood-color="#9dffd0"/></filter>
+<filter id="s4" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="2.6" flood-color="#9dffd0"/></filter>
+<filter id="s5" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="4" flood-color="#9dffd0"/></filter>
+<filter id="s6" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="5.9" flood-color="#9dffd0"/></filter>
+<filter id="s7" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="8.9" flood-color="#9dffd0"/></filter>
+<filter id="s8" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="13.3" flood-color="#9dffd0"/></filter>
+<filter id="s9" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="20" flood-color="#9dffd0"/></filter>
+<filter id="s10" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="12" flood-color="#000000" flood-opacity="0.667"/></filter></defs>
+<rect x="0" y="0" width="740" height="1090" fill="url(#g1)"/>
+<path d="M0 730L356 400L384 400L740 730L740 1090L0 1090" fill="#17595a"/>
+<path d="M0 0L356 392L384 392L740 0" fill="#071519"/>
+<path d="M195 730L-35 730" fill="none" stroke="#f4e27a" stroke-width="11"/>
+<path d="M262 603.7L120 603.7" fill="none" stroke="#f4e27a" stroke-width="6.8"/>
+<path d="M303.3 525.7L215.7 525.7" fill="none" stroke="#f4e27a" stroke-width="4.2"/>
+<path d="M328.8 477.6L274.7 477.6" fill="none" stroke="#f4e27a" stroke-width="2.6"/>
+<path d="M344.6 447.9L311.2 447.9" fill="none" stroke="#f4e27a" stroke-width="1.6"/>
+<path d="M354.3 429.6L333.7 429.6" fill="none" stroke="#f4e27a" stroke-width="1"/>
+<path d="M360.3 418.3L347.6 418.3" fill="none" stroke="#f4e27a" stroke-width="0.6"/>
+<path d="M364 411.3L356.2 411.3" fill="none" stroke="#f4e27a" stroke-width="0.4"/>
+<path d="M366.3 407L361.5 407" fill="none" stroke="#f4e27a" stroke-width="0.2"/>
+<path d="M545 730L775 730" fill="none" stroke="#f4e27a" stroke-width="11"/>
+<path d="M478 603.7L620 603.7" fill="none" stroke="#f4e27a" stroke-width="6.8"/>
+<path d="M436.7 525.7L524.3 525.7" fill="none" stroke="#f4e27a" stroke-width="4.2"/>
+<path d="M411.2 477.6L465.3 477.6" fill="none" stroke="#f4e27a" stroke-width="2.6"/>
+<path d="M395.4 447.9L428.8 447.9" fill="none" stroke="#f4e27a" stroke-width="1.6"/>
+<path d="M385.7 429.6L406.3 429.6" fill="none" stroke="#f4e27a" stroke-width="1"/>
+<path d="M379.7 418.3L392.4 418.3" fill="none" stroke="#f4e27a" stroke-width="0.6"/>
+<path d="M376 411.3L383.8 411.3" fill="none" stroke="#f4e27a" stroke-width="0.4"/>
+<path d="M373.7 407L378.5 407" fill="none" stroke="#f4e27a" stroke-width="0.2"/>
+<rect x="350.3" y="379.8" width="4.3" height="39.2" fill="#347173"/>
+<rect x="350.3" y="399.6" width="4.3" height="6.3" fill="#ff7a3d"/>
+<text x="352.4" y="404.2" font-family="Urbanist, sans-serif" font-weight="900" font-size="3.6" text-anchor="middle" fill="#fff">7</text>
+<rect x="385.4" y="379.8" width="4.3" height="39.2" fill="#347173"/>
+<rect x="385.4" y="399.6" width="4.3" height="6.3" fill="#ff7a3d"/>
+<text x="387.6" y="404.2" font-family="Urbanist, sans-serif" font-weight="900" font-size="3.6" text-anchor="middle" fill="#fff">7</text>
+<rect x="367" y="378.2" width="6.1" height="0.7" fill="#e9fff2" filter="url(#s2)"/>
+<rect x="340.4" y="369.7" width="6.5" height="58.8" fill="#2e6667"/>
+<rect x="340.4" y="399.4" width="6.5" height="9.5" fill="#ff7a3d"/>
+<text x="343.7" y="406.3" font-family="Urbanist, sans-serif" font-weight="900" font-size="5.4" text-anchor="middle" fill="#fff">7</text>
+<rect x="393.1" y="369.7" width="6.5" height="58.8" fill="#2e6667"/>
+<rect x="393.1" y="399.4" width="6.5" height="9.5" fill="#ff7a3d"/>
+<text x="396.3" y="406.3" font-family="Urbanist, sans-serif" font-weight="900" font-size="5.4" text-anchor="middle" fill="#fff">7</text>
+<rect x="365.4" y="367.3" width="9.1" height="1.1" fill="#e9fff2" filter="url(#s3)"/>
+<rect x="325.6" y="354.5" width="9.7" height="88.2" fill="#295a5b"/>
+<rect x="325.6" y="399.1" width="9.7" height="14.2" fill="#ff7a3d"/>
+<text x="330.5" y="409.5" font-family="Urbanist, sans-serif" font-weight="900" font-size="8.2" text-anchor="middle" fill="#fff">7</text>
+<rect x="404.6" y="354.5" width="9.7" height="88.2" fill="#295a5b"/>
+<rect x="404.6" y="399.1" width="9.7" height="14.2" fill="#ff7a3d"/>
+<text x="409.5" y="409.5" font-family="Urbanist, sans-serif" font-weight="900" font-size="8.2" text-anchor="middle" fill="#fff">7</text>
+<rect x="363.2" y="351" width="13.7" height="1.6" fill="#e9fff2" filter="url(#s4)"/>
+<rect x="303.4" y="331.7" width="14.6" height="132.3" fill="#244e50"/>
+<rect x="303.4" y="398.6" width="14.6" height="21.3" fill="#ff7a3d"/>
+<text x="310.7" y="414.2" font-family="Urbanist, sans-serif" font-weight="900" font-size="12.2" text-anchor="middle" fill="#fff">7</text>
+<rect x="422" y="331.7" width="14.6" height="132.3" fill="#244e50"/>
+<rect x="422" y="398.6" width="14.6" height="21.3" fill="#ff7a3d"/>
+<text x="429.3" y="414.2" font-family="Urbanist, sans-serif" font-weight="900" font-size="12.2" text-anchor="middle" fill="#fff">7</text>
+<rect x="359.7" y="326.5" width="20.5" height="2.4" fill="#e9fff2" filter="url(#s5)"/>
+<rect x="270.1" y="297.6" width="21.9" height="198.4" fill="#1e4244"/>
+<rect x="270.1" y="397.9" width="21.9" height="32" fill="#ff7a3d"/>
+<text x="281.1" y="421.3" font-family="Urbanist, sans-serif" font-weight="900" font-size="18.4" text-anchor="middle" fill="#fff">7</text>
+<rect x="447.9" y="297.6" width="21.9" height="198.4" fill="#1e4244"/>
+<rect x="447.9" y="397.9" width="21.9" height="32" fill="#ff7a3d"/>
+<text x="458.9" y="421.3" font-family="Urbanist, sans-serif" font-weight="900" font-size="18.4" text-anchor="middle" fill="#fff">7</text>
+<rect x="354.6" y="289.8" width="30.8" height="3.6" fill="#e9fff2" filter="url(#s6)"/>
+<rect x="220.2" y="246.4" width="32.9" height="297.6" fill="#193738"/>
+<rect x="220.2" y="396.8" width="32.9" height="48" fill="#ff7a3d"/>
+<text x="236.7" y="432" font-family="Urbanist, sans-serif" font-weight="900" font-size="27.6" text-anchor="middle" fill="#fff">7</text>
+<rect x="486.9" y="246.4" width="32.9" height="297.6" fill="#193738"/>
+<rect x="486.9" y="396.8" width="32.9" height="48" fill="#ff7a3d"/>
+<text x="503.3" y="432" font-family="Urbanist, sans-serif" font-weight="900" font-size="27.6" text-anchor="middle" fill="#fff">7</text>
+<rect x="346.9" y="234.7" width="46.2" height="5.3" fill="#e9fff2" filter="url(#s7)"/>
+<rect x="145.3" y="169.6" width="49.3" height="446.4" fill="#142b2c"/>
+<rect x="145.3" y="395.2" width="49.3" height="72" fill="#ff7a3d"/>
+<text x="170" y="448" font-family="Urbanist, sans-serif" font-weight="900" font-size="41.3" text-anchor="middle" fill="#fff">7</text>
+<rect x="545.3" y="169.6" width="49.3" height="446.4" fill="#142b2c"/>
+<rect x="545.3" y="395.2" width="49.3" height="72" fill="#ff7a3d"/>
+<text x="570" y="448" font-family="Urbanist, sans-serif" font-weight="900" font-size="41.3" text-anchor="middle" fill="#fff">7</text>
+<rect x="335.3" y="152" width="69.3" height="8" fill="#e9fff2" filter="url(#s8)"/>
+<rect x="33" y="54.4" width="74" height="669.6" fill="#0e1f20"/>
+<rect x="33" y="392.8" width="74" height="108" fill="#ff7a3d"/>
+<text x="70" y="472" font-family="Urbanist, sans-serif" font-weight="900" font-size="62" text-anchor="middle" fill="#fff">7</text>
+<rect x="633" y="54.4" width="74" height="669.6" fill="#0e1f20"/>
+<rect x="633" y="392.8" width="74" height="108" fill="#ff7a3d"/>
+<text x="670" y="472" font-family="Urbanist, sans-serif" font-weight="900" font-size="62" text-anchor="middle" fill="#fff">7</text>
+<rect x="318" y="28" width="104" height="12" fill="#e9fff2" filter="url(#s9)"/>
+<path d="M446 706A76 13 0 1 1 294 706A76 13 0 1 1 446 706Z" fill="#05090c"/>
+<path d="M395 498A25 25 0 1 1 345 498A25 25 0 1 1 395 498Z" fill="#0b0f14"/>
+<path d="M330 528L410 528L404 632L336 632" fill="#0b0f14"/>
+<path d="M352 626L346 700M388 626L394 700M402 540L446 506L444 452M337 540L318 600" fill="none" stroke="#0b0f14" stroke-width="21" stroke-linecap="round"/>
+<path d="M440 424h8a6 6 0 0 1 6 6v20a6 6 0 0 1 -6 6h-8a6 6 0 0 1 -6 -6v-20a6 6 0 0 1 6 -6Z" fill="#ffd23c"/>
+<path d="M427.5 401.4A28 28 0 0 1 460.3 401.2" fill="none" stroke="#ffd23c" stroke-width="5" stroke-linecap="round"/>
+<path d="M416.9 386.8A46 46 0 0 1 470.8 386.6" fill="none" stroke="#ffd23c" stroke-width="5" stroke-linecap="round"/>
+<path d="M406.3 372.3A64 64 0 0 1 481.2 371.9" fill="none" stroke="#ffd23c" stroke-width="5" stroke-linecap="round"/>
+<text x="370" y="858" font-family="Urbanist, sans-serif" font-weight="900" font-size="156" text-anchor="middle" fill="#fff" filter="url(#s10)">LEVEL 7</text>
+<text x="370" y="936" font-family="Urbanist, sans-serif" font-weight="700" font-size="56" text-anchor="middle" fill="#ffb08a">Or was it level 6?</text>
+<rect x="0" y="1002" width="740" height="88" fill="#000000" fill-opacity="0.627"/>
+<text x="370" y="1056" font-family="Urbanist, sans-serif" font-weight="700" font-size="32" text-anchor="middle" fill="#fff">They only wanted to go home.</text>
+</svg>

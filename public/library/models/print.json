@@ -1,0 +1,13 @@
+{
+  "name": "Picture without a frame", "group": "Walls", "on": "wall",
+  "options": {
+    "picture": {"name":"Picture","is":"buffering.svg"},
+    "w": {"name":"Width (m)","is":1,"min":0.2,"max":10,"step":0.01},
+    "h": {"name":"Height (m)","is":1.4,"min":0.2,"max":7,"step":0.01},
+    "light": {"name":"Light","is":0,"min":0,"max":2.5,"step":0.05}
+  },
+  "parts": [
+    ["box","matte:e8e4dc","w","h",0.02,0,"-h/2",0.01],
+    ["picture","$picture","w","h",0,0,0.0215,{"glow":"=light"}]
+  ]
+}

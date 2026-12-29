@@ -3,7 +3,9 @@ import { useLamps, dimLamps, lampUniforms } from './lamps.js';
 import { holeMat, detail, lean, cooked, clamp, damp } from './kit.js';
 import { DOOR, imax, palace, drivein } from './rooms.js';
 import { starship } from './starship.js';
-import { LOBBY, SHOP, VAULT, VENUES, lobby } from './lobby.js';
+import { LOBBY, SHOP, VAULT, VENUES, HALLS, lobby } from './lobby.js';
+import { studio } from './studio.js';
+import { Level } from './level.js';
 import { ITEMS, FLAVORS, Toss, makeItem, morsel, nameOf } from './items.js';
 import { shareFile, magnetFilm, reached, still, isFile, own, ownIds, fileName, sendSubs, stem, ACCEPT } from './films.js';
 import { Subtitles, isSubs, readSubs, labelOf } from './subs.js';
@@ -25,8 +27,9 @@ import * as sfx from './audio.js';
 
 const $ = id => document.getElementById(id);
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('rowsix.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('rowsix.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
+const EDIT = new URLSearchParams(location.search).has('edit');
 const EMOTES = ['👏', '😂', '😱', '😭', '❤️', '🤫'];
-const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T or Enter', 'chat'], ['1 to 6', 'react'], ['H', 'hold to honk, behind the wheel of a car'], ['G', 'ask somebody to take their hat off'], ['V', 'fill your view with the film'], ['Wheel', 'zoom']];
+const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T or Enter', 'chat'], ['1 to 6', 'react'], ['H', 'hold to honk, behind the wheel of a car'], ['G', 'ask somebody to take their hat off'], ['V', 'fill your view with the film'], ['Wheel', 'zoom'], ['B', 'level editor, on the computer that runs RowSix']];
 
 /* ---------------------------------------------------------------- Scene */
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, alpha: true, powerPreference: 'high-performance' });
@@ -48,13 +51,14 @@ scene.add(hemi, key, key.target);
 const me = { pos: new THREE.Vector3(0, 0, 6.2), vy: 0, yaw: 0, pitch: 0.04, zone: 'lobby', seat: null, held: null, flavor: 0, load: 1, bob: 0, fov: 68, moving: 0, name: 'Guest', ticket: null };
 const cells = new Map(), NONE = [];
 const rooms = {}, people = new Map(), shows = {}, interactables = [], colliders = [], beams = {}, slides = {};
-let mode = 'start', socket, myId = null, offset = 0, bestRtt = Infinity, lanUrl = null, online = false, show, foyer, secrets, awards, house = 1, fade = 1, volume = store.get('volume', 80), speed = store.get('speed', 100), low = store.get('low', false), locked = false, gameLock = false;
+let mode = 'start', socket, myId = null, offset = 0, bestRtt = Infinity, lanUrl = null, online = false, show, foyer, secrets, awards, editor = null, house = 1, fade = 1, volume = store.get('volume', 80), speed = store.get('speed', 100), low = store.get('low', false), locked = false, gameLock = false;
 const now = () => Date.now() / 1000 + offset;
+const level = new Level(rooms, { changed: zone => { if (!built) return; layout(); resettle(zone); }, say: t => note(t) }); let built = false;
 
 function build() {
   foyer = rooms.lobby = lobby(); scene.add(foyer.group);
-  for (const make of [imax, palace, starship, drivein]) {
-    const r = make(), v = VENUES[r.name], g = r.group;
+  for (const make of [imax, palace, starship, drivein, () => studio(level.lib.room)]) {
+    const r = make(), v = HALLS[r.name], g = r.group;
     // Each room starts on the far side of the shared 30 cm door wall.
     g.rotation.y = v.rot;
     g.position.set(v.at[0], 0, v.at[1]).add(new THREE.Vector3(0, 0, -0.15).applyEuler(g.rotation));
@@ -67,24 +71,39 @@ function build() {
   secrets = eggs({ scene, camera, rooms, foyer, me, people, keys, sfx, note, post, now, near, toss: () => toss, id: () => myId, found: id => awards.found(id), complete: () => awards.complete, prop: n => actions.prop(n), lock: v => { gameLock = v; }, walking: () => mode === 'walk', filled: () => fill, playing: () => !!shows[me.zone]?.playing, show: () => show, state: () => shows[me.zone],
     kick: () => { gesture.kick = 1; me.pitch = clamp(me.pitch + .06, -1.45, 1.45); }, drop: () => hold(null), spill: k => { me.load *= k; inHand()?.userData.fill?.(me.load); }, storm: (from, to, n) => toss.storm(from, to, low ? n / 3 | 0 : n) });
   rooms.starship.code = STAR_CODE; for (const s of rooms.drivein.seats) if (!s.world) { s.world = rooms.drivein.group.localToWorld(new THREE.Vector3(s.x, s.y, s.z)); s.yaw = rooms.drivein.rot; }
+  level.open(); layout(); built = true;
+}
+/** Everything you can bump into and use, worked out again whenever the level changes. */
+function layout() {
+  interactables.length = colliders.length = 0; cells.clear();
   colliders.push(...secrets.machine.walls());
   colliders.push({ x0: -2.75, x1: -1.79, z0: SHOP.z1 - .2, z1: SHOP.z1, y0: 0, y1: 3, door: secrets.vault.door });
   for (const r of Object.values(rooms)) {
     const w = r.group; w.updateMatrixWorld(true);
     for (const i of r.interact) { const at = w.localToWorld(new THREE.Vector3(i.x, i.y, i.z)), h = i.box && new THREE.Vector3(...i.box).applyEuler(w.rotation).multiplyScalar(.5); interactables.push({ reach: 2.5, ...i, zone: r.name, at, half: h && new THREE.Vector3(Math.abs(h.x), Math.abs(h.y), Math.abs(h.z)) }); }
-    for (const c of r.colliders || []) {
+    for (const c of r.solid || r.colliders || []) {
       const a = w.localToWorld(new THREE.Vector3(c.x0, 0, c.z0)), b = w.localToWorld(new THREE.Vector3(c.x1, 0, c.z1));
       colliders.push({ x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), z0: Math.min(a.z, b.z), z1: Math.max(a.z, b.z), y0: c.y0, y1: c.y1, zone: r.name });
     }
   }
   for (const [id, d] of Object.entries(foyer.doors)) {
-    const along = VENUES[id].rot === 0, h = DOOR.w / 2;
+    const along = HALLS[id].rot === 0, h = DOOR.w / 2;
     colliders.push({ x0: d.x - (along ? h : .12), x1: d.x + (along ? h : .12), z0: d.z - (along ? .12 : h), z1: d.z + (along ? .12 : h), y0: 0, y1: 3, door: d });
   }
   // A grid of one metre squares, so that a thousand kernels only look at what is near them.
   for (const c of colliders) for (let x = Math.floor(Math.max(-80, c.x0 - .3)); x <= Math.min(80, c.x1 + .3); x++) for (let z = Math.floor(Math.max(-80, c.z0 - .3)); z <= Math.min(80, c.z1 + .3); z++) { const k = x * 1000 + z; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(c); }
 }
 
+/** A seat can move or disappear under you, or under somebody else. */
+function resettle(zone) {
+  if (me.seat && me.zone === zone) { const s = findSeat(me.seat.id); if (s) { if (s.world.distanceTo(me.pos) > .001 || s !== me.seat) { me.seat = s; me.pos.copy(s.world); } } else stand(); }
+}
+/** Hangs the screen of Room 5 again after its size changed. */
+function reshape() {
+  const r = rooms.studio, b = beams.studio; r.shape(level.lib.room); for (const m of r.hung) { m.geometry.dispose(); m.removeFromParent(); } for (const m of [b.mesh, b.dust, b.flare, ...b.shadows]) m.removeFromParent();
+  addScreen(r); beams.studio = new Beam(r.group, r.lens, r.screen, r.haze); beams.studio.placeClip(); if (filmRoom === 'studio') { show.room = null; filmRoom = null; } zoneShown = null; level.settle('studio');
+  clearTimeout(reshape.later); reshape.later = setTimeout(() => { for (const m of r.group.children) m.updateMatrixWorld(true); photograph(r); zoneShown = null; }, 500);
+}
 /** Photographs each room from its middle, twice, so that light bounces off its own walls. */
 async function capture() {
   const rt = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), cam = new THREE.CubeCamera(.1, 220, rt), pm = new THREE.PMREMGenerator(renderer);
@@ -93,20 +112,25 @@ async function capture() {
   for (let k = 0; k < 6; k++) { renderer.setRenderTarget(rt, k); renderer.clear(); } const dark = pm.fromCubemap(rt.texture).texture; scene.environment = dark;
   for (const r of Object.values(rooms)) { const mats = new Set(); r.group.traverse(o => { if (o.material?.isMeshStandardMaterial) mats.add(o.material); }); r.mats = [...mats]; for (const m of r.mats) { m.envMap = dark; m.envMapIntensity = 1; } r.group.visible = true; }
   renderer.setRenderTarget(post.main); await renderer.compileAsync(scene, camera); renderer.setRenderTarget(null);
-  for (const r of Object.values(rooms)) {
+  for (const r of Object.values(rooms)) photograph(r, { rt, cam, pm });
+  renderer.shadowMap.autoUpdate = false; scene.environment = foyer.env; rt.dispose();
+}
+/** Takes one room's own light and reflections. Also after Room 5 got other walls. */
+function photograph(r, tools) {
+  const rt = tools?.rt || new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), cam = tools?.cam || new THREE.CubeCamera(.1, 220, rt), pm = tools?.pm || new THREE.PMREMGenerator(renderer), hid = [];
+  if (!tools) { hemi.intensity = key.intensity = 0; mirror.uniforms.uMirrorOn.value = 0; renderer.shadowMap.needsUpdate = false; for (const o of [hand, ...[...people.values()].map(p => p.group), ...(editor?.overlay || [])]) if (o.visible) { o.visible = false; hid.push(o); } const mats = new Set(r.mats); r.group.traverse(o => { if (o.material?.isMeshStandardMaterial) mats.add(o.material); }); r.mats = [...mats]; for (const m of r.mats) m.envMapIntensity = 1; }
     for (const o of Object.values(rooms)) o.group.visible = o === r;
     if (beams[r.name]) for (const m of [beams[r.name].mesh, beams[r.name].dust, beams[r.name].flare]) m.visible = false;
     r.update(0, 0, { house: 1, show: false, steer: 0, sound() {}, say() {}, lock() {} });
     if (r === foyer) useLamps(r, null); else useLamps(null, r); dimLamps((q, k) => q.level(k, 1));
     cam.position.copy(r.group.localToWorld(new THREE.Vector3(...r.envAt)));
     for (let bounce = 0; bounce < 2; bounce++) { cam.update(renderer, scene); const env = pm.fromCubemap(rt.texture).texture; for (const m of r.mats) m.envMap = env; r.env = env; }
-  }
-  renderer.shadowMap.autoUpdate = false; scene.environment = foyer.env; rt.dispose();
+  if (!tools) { rt.dispose(); pm.dispose(); r.envNow = undefined; lampKey = ''; for (const o of hid) o.visible = true; }
 }
 
 function addScreen(r) {
   const { w, h, y, z } = r.screen, g = r.group;
-  const border = new THREE.Mesh(new THREE.PlaneGeometry(w + .5, h + .5), new THREE.MeshBasicMaterial({ color: 0x020202 })); border.position.set(0, y, z - .03); g.add(border);
+  const had = new Set(g.children), border = new THREE.Mesh(new THREE.PlaneGeometry(w + .5, h + .5), new THREE.MeshBasicMaterial({ color: 0x020202 })); border.position.set(0, y, z - .03); g.add(border);
   const hole = new THREE.Mesh(new THREE.PlaneGeometry(w, h), holeMat());
   hole.position.set(0, y, z); g.add(hole);
   const c = document.createElement('canvas'); c.width = 1024; c.height = 576;
@@ -114,7 +138,7 @@ function addScreen(r) {
   const slide = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: t, transparent: true })); slide.position.set(0, y, z + .02); slide.renderOrder = 5; g.add(slide);
   // The mirror in a wet floor cannot see the page behind the canvas, so it gets the stills instead.
   const ghost = new THREE.Mesh(hole.geometry, new THREE.ShaderMaterial({ uniforms: { t: { value: null }, k: { value: 1 } }, vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying vec2 u; uniform sampler2D t; uniform float k; void main(){ gl_FragColor = vec4(pow(texture2D(t,u).rgb,vec3(2.2))*k,1.); }' })); ghost.position.set(0, y, z + .01); ghost.visible = false; g.add(ghost); r.ghost = ghost;
-  slides[r.name] = { mesh: slide, g: c.getContext('2d'), t, last: '' };
+  r.hung = g.children.filter(m => !had.has(m)); slides[r.name] = { mesh: slide, g: c.getContext('2d'), t, last: '' };
 }
 
 /** What the screen itself shows when it is not showing the film. */
@@ -147,7 +171,7 @@ function drawSlide(name, time) {
     g.fillStyle = 'rgba(20,16,12,.55)'; for (let i = 0; i < 16; i++) g.fillRect(Math.random() * W, Math.random() * H, 1 + Math.random() * 3, 2 + Math.random() * 9); g.fillRect(Math.random() * W, 0, 1.5, H);
     if (active && s.beep !== v) { s.beep = v; if (me.zone === name) sfx.play('beep', .5); }
   } else {
-    const v = VENUES[name], grad = g.createLinearGradient(0, 0, 0, H); g.textAlign = 'center'; g.textBaseline = 'middle';
+    const v = HALLS[name], grad = g.createLinearGradient(0, 0, 0, H); g.textAlign = 'center'; g.textBaseline = 'middle';
     if (want === 'arrive') { grad.addColorStop(0, '#0b1030'); grad.addColorStop(1, '#04050e'); g.fillStyle = grad; g.fillRect(0, 0, W, H); const c = coming.get(st.ids[st.index]), eta = c?.eta, all = !(arriving.get(st.ids[st.index]) < 100);
       g.fillStyle = '#fff'; g.font = '800 62px Urbanist'; g.fillText(all ? 'One moment' + '.'.repeat(Math.floor(time * 3) % 4) : eta > 90 ? `Starts in about ${Math.round(eta / 60)} minutes` : eta > 2 ? `Starts in about ${eta} seconds` : (eta >= 0 && eta !== null ? 'Almost there' : 'The film is coming in') + '.'.repeat(Math.floor(time * 3) % 4), W / 2, 270);
       g.fillStyle = '#aab4dc'; g.font = '600 34px Urbanist'; g.fillText(all ? 'Going on as soon as everybody is ready.' : c?.slow ? 'It comes in slower than it plays, so expect pauses.' : 'The rest of the film comes in while you watch.', W / 2, 350); }
@@ -194,7 +218,7 @@ const receive = {
     rooms.starship.arrive(m.place || 0); Object.assign(shows, m.shows); if (shows[show?.room]) show.setState(shows[show.room]);
     if (connect.told) note('Connected again.'); connect.told = false;
     sendMove(true); if (me.held) send({ type: 'hold', item: me.held, flavor: me.flavor }); if (me.seat) send({ type: 'sit', seat: me.seat.id });
-    talk.earlier(m.said || [], me.name); refreshRemote(); if (m.secrets) awards.merge(m.secrets); if (m.best) foyer.game.record = m.best;
+    if (m.library && m.library !== level.lib.rev) refresh(); talk.earlier(m.said || [], me.name); refreshRemote(); if (m.secrets) awards.merge(m.secrets); if (m.best) foyer.game.record = m.best;
   },
   score(m) { foyer.game.record = [m.n, m.name]; if (m.fresh && me.zone === 'lobby') { note(`New golden record on Popcorn Panic: ${m.n}`, m.name); sfx.play('award', .7); } },
   pong(m) { const rtt = (performance.now() - m.c) / 1000; if (rtt < bestRtt * 1.1) { bestRtt = Math.min(bestRtt, rtt); offset = m.now + rtt / 2 - Date.now() / 1000; } },
@@ -210,7 +234,7 @@ const receive = {
   show(m) { shows[m.room] = m.state; if (show?.room === m.room) show.setState(m.state); refreshRemote(); },
   queued(m) { if (m.room === me.zone) (m.title ? Promise.resolve(m.title) : title(m.id)).then(t => note(`added ${t}${m.count > 1 ? ` and ${m.count - 1} more` : ''}`, m.name)); },
   note(m) { if (m.room === me.zone) note(m.text); },
-  rest(m) { note(`${VENUES[m.room].title} ${shows[m.room]?.t > 0 ? 'goes on' : 'starts'} at ${clockTime(m.until)}`, m.name); sfx.play('chime', .7); },
+  rest(m) { note(`${HALLS[m.room].title} ${shows[m.room]?.t > 0 ? 'goes on' : 'starts'} at ${clockTime(m.until)}`, m.name); sfx.play('chime', .7); },
   chat(m) {
     talk.heard(m, m.id === myId); const by = people.get(m.id); by?.say(m.text); sfx.play('pop', .5);
     // You know what happens now.
@@ -226,7 +250,18 @@ const receive = {
   sharing(m) { arriving.set(m.id, m.done); reached(m.id, m.done); coming.set(m.id, m); refreshRemote(); },
   look(m) { people.get(m.id)?.dress(m.look, m.color); },
   prop(m) { runProp(m.name); },
+  edit(m) { for (const id of m.del) level.remove(id); for (const i of m.put) level.put(i); if (m.room) { level.lib.room = m.room; reshape(); } editor?.changed(); },
+  library() { refresh(); },
 };
+/** The files on disk changed, by hand, by git or by Claude: shows what they say now. */
+let refreshing = null;
+const refresh = () => refreshing ??= level.again().then(other => { if (other) reshape(); editor?.changed(true); }).catch(e => note(e.message)).finally(() => { refreshing = null; });
+/** The level editor, for whoever sits at the computer that runs RowSix. It is only fetched when you open it. */
+async function edit() {
+  if (!level.can) return note(level.ok ? 'The level editor opens on the computer that runs RowSix: use the address with localhost there.' : 'Restart RowSix once to use the level editor.');
+  if (!editor) { const { Editor } = await import('./editor.js'); editor = new Editor({ level, rooms, scene, camera, renderer, me, note, send, reshape, HALLS, view: $('view'), enter: zone => { me.zone = zone; const r = rooms[zone], p = r.group.localToWorld(new THREE.Vector3(0, 0, zone === 'lobby' ? 6 : -1.7)); if (me.seat) stand(); me.pos.set(p.x, floorAt(p.x, p.z, zone), p.z); me.y = me.pos.y; sendMove(true); }, leave: resume, floor: (x, z, zone) => floorAt(x, z, zone) }); }
+  if (me.seat) stand(); if (fill) setFill(false); hold(null); shut(); mode = 'edit'; wanted++; keys.clear(); held.clear(); letLoose(); showFree(); editor.open();
+}
 let lastMove = '', lastMoveAt = 0;
 /* Going somewhere from the tablet, without the walk. */
 function arrive(zone, x, z, yaw) {
@@ -309,11 +344,10 @@ function inside(name, x, z, pad = 0) {
 function zoneAt(x, z) {
   if (inside('lobby', x, z)) return 'lobby';
   if (me.zone !== 'lobby' && inside(me.zone, x, z, .2)) return me.zone;
-  return Object.keys(VENUES).find(n => inside(n, x, z)) || me.zone;
+  return Object.keys(HALLS).find(n => inside(n, x, z)) || me.zone;
 }
-function floorAt(x, z, zone) {
-  if (zone === 'lobby') return 0;
-  const r = rooms[zone]; r.group.worldToLocal(local.set(x, 0, z)); return r.floor(local.x, local.z);
+function floorAt(x, z, zone, y) {
+  const r = rooms[zone]; r.group.worldToLocal(local.set(x, 0, z)); const lx = local.x, lz = local.z; return level.floor(r, lx, lz, r.floor(lx, lz), y);
 }
 /** Does somebody at this spot stand in something solid? */
 const blocks = (c, x, y, z, r) => (c.door ? c.door.open <= .55 : c.zone === me.zone) && y + 1.6 >= c.y0 && y + .3 <= c.y1 && Math.hypot(x - clamp(x, c.x0, c.x1), z - clamp(z, c.z0, c.z1)) < r;
@@ -339,10 +373,10 @@ function walk(dt) {
     const n = me.pos.clone(); n.x += me.vx * dt / steps; n.z += me.vz * dt / steps; collide(n);
     if (colliders.some(c => blocks(c, n.x, n.y, n.z, .02))) { me.vx = me.vz = 0; break; } // squeezed between two things: stay
     // Too high to step onto: jump instead.
-    if (floorAt(n.x, n.z, zoneAt(n.x, n.z)) > me.pos.y + .38) { me.vx = me.vz = 0; break; }
+    if (floorAt(n.x, n.z, zoneAt(n.x, n.z), me.pos.y) > me.pos.y + .38) { me.vx = me.vz = 0; break; }
     me.pos.x = n.x; me.pos.z = n.z; me.zone = zoneAt(n.x, n.z);
   }
-  const ground = floorAt(me.pos.x, me.pos.z, me.zone), grounded = me.pos.y <= ground + .02 || (me.vy <= 0 && me.pos.y < ground + .3);
+  const ground = floorAt(me.pos.x, me.pos.z, me.zone, me.pos.y), grounded = me.pos.y <= ground + .02 || (me.vy <= 0 && me.pos.y < ground + .3);
   if (grounded && on && keys.has('jump')) me.vy = 4.7;
   if (grounded && me.vy <= 0) { me.pos.y = ground; me.vy = 0; } else { me.vy -= 13 * dt; me.pos.y = Math.max(ground, me.pos.y + me.vy * dt); }
   const v = Math.hypot(me.vx, me.vz); me.moving = v;
@@ -409,19 +443,19 @@ function look() {
   if (!me.held) for (const b of toss.bodies) if (b.still > .4) test(b, b.p, 2.6, `Pick up ${b.load ? nameOf(b.kind, b.flavor) : 'the empty'}`, () => { hold(b.kind, b.load / b.d.count, b.p, b.flavor); actions.prop('take:' + b.id); }, .08);
   {
     const busy = takenSeats(), p = new THREE.Vector3();
-    for (const s of rooms[me.zone].seats) if (!s.taken && !busy.has(s.id)) { p.copy(s.world); p.y += .75; test(s, p, 2.4, `Sit ${me.zone === 'lobby' ? 'on' : 'in'} ${s.label}`, () => send({ type: 'sit', seat: s.id })); }
+    for (const s of rooms[me.zone].seats) if (!s.taken && !busy.has(s.id)) { p.copy(s.world); p.y += .75; test(s, p, 2.4, `Sit ${s.on || (me.zone === 'lobby' ? 'on' : 'in')} ${s.label}`, () => send({ type: 'sit', seat: s.id })); }
   }
 }
 const actions = {
   get name() { return me.name; }, invite: () => { openPanel('socials'); $('i-copy').focus(); }, sound: s => sfx.play(s), say: t => note(t),
-  prop: n => { runProp(n); send({ type: 'prop', name: n }); },
+  prop: n => { runProp(n); send({ type: 'prop', name: n }); }, go: zone => { enterRoom(zone); sfx.play('door'); },
   give: (k, st) => {
     const f = st?.flavor || 0, again = me.held === k && me.flavor === f; sfx.play(ITEMS[k].get);
     if (again) { me.fillFrom = me.load; me.load = 1; act.fill = 1; } else { const from = st?.take(); hold(k, 1, from, f); if (!actions.told) { actions.told = 1; helpKeys([['E', ITEMS[k].eat === 'sip' ? 'sip' : 'eat'], ['Click', 'throw, hold for harder'], ['X', 'put away']], 9000); } }
   },
   ticket: () => {
     const names = Object.keys(VENUES), n = names[Math.floor(Math.random() * 4)], list = rooms[n].seats.filter(s => !s.taken), s = list[Math.floor(Math.random() * list.length)];
-    me.ticket = s.id; $('ticket-room').textContent = VENUES[n].title; $('ticket-seat').textContent = n === 'drivein' ? s.label.replace(/^c/, 'C') : 'Seat ' + s.label; $('ticket').hidden = false; sfx.play('ticket');
+    me.ticket = s.id; $('ticket-room').textContent = HALLS[n].title; $('ticket-seat').textContent = n === 'drivein' ? s.label.replace(/^c/, 'C') : 'Seat ' + s.label; $('ticket').hidden = false; sfx.play('ticket');
   },
   score: n => { note(`Golden level: ${n}`); send({ type: 'score', n }); const g = foyer.game; if (!g.record || n > g.record[0]) g.record = [n, me.name]; },
   lock: v => { gameLock = !!v; if (v) note('A and D to move the bucket. Leave the burnt ones. F to stop.'); },
@@ -442,10 +476,10 @@ function makeHand() {
   for (let i = 0; i < 4; i++) { const f = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[.08, 0, .035], [.092, .002, -.008], [.074, .003, -.048], [.035, .002, -.071]].map(p => new THREE.Vector3(...p))), 14, .0112 - (i === 3 ? .0015 : 0), 10), tip = new THREE.SphereGeometry(.0112, 12, 10).translate(.035, .002, -.071); hand.userData.grip.push(part(f, skin, 0, -.012 - i * .0215, 0), part(tip, skin, 0, -.012 - i * .0215, 0)); }
   hand.userData.grip.push(part(new THREE.CapsuleGeometry(.0125, .042, 6, 12), skin, .045, -.012, .068, .3, 0, 1.15));
   hold(null);
-  const zoneOf = (x, z) => inside('lobby', x, z) ? 'lobby' : me.zone !== 'lobby' && inside(me.zone, x, z, .2) ? me.zone : Object.keys(VENUES).find(n => inside(n, x, z)) || me.zone;
+  const zoneOf = (x, z) => inside('lobby', x, z) ? 'lobby' : me.zone !== 'lobby' && inside(me.zone, x, z, .2) ? me.zone : Object.keys(HALLS).find(n => inside(n, x, z)) || me.zone;
   toss = new Toss(scene, {
     floor: (x, z) => floorAt(x, z, zoneOf(x, z)),
-    top: (x, z) => zoneOf(x, z) === 'lobby' ? z < -9 ? 3.5 : z < -4.6 ? 4.3 : 7 : { imax: 8.6, palace: 7.6, starship: 6.8, drivein: 99 }[zoneOf(x, z)],
+    top: (x, z) => zoneOf(x, z) === 'lobby' ? z < -9 ? 3.5 : z < -4.6 ? 4.3 : 7 : { imax: 8.6, palace: 7.6, starship: 6.8, drivein: 99, studio: rooms.studio.H }[zoneOf(x, z)],
     boxes: (p, pad) => { const z = zoneOf(p.x, p.z); const near = cells.get(Math.floor(p.x) * 1000 + Math.floor(p.z)); return !near ? NONE : near.filter(c => (c.door ? c.door.open < .55 : c.zone === z) && p.x > c.x0 - pad && p.x < c.x1 + pad && p.z > c.z0 - pad && p.z < c.z1 + pad && p.y > c.y0 - pad && p.y < c.y1 + pad); },
     people: b => { const l = [...people.values()].filter(p => p.id !== b.owner).map(p => ({ p: p.pos, h: p.seat ? 1.35 : 1.8, who: p })); if (b.owner !== 'me') l.push({ p: me.pos, h: me.seat ? 1.35 : 1.8 }); return l; },
     bonk: (c, b) => { if (c.who) { c.who.bump = 1; sfx.play('pop', near(c.p)); } else { gesture.kick = 1; sfx.play('thud'); note(`${people.get(b.owner)?.name || 'Somebody'} hit you with ${nameOf(b.kind, b.flavor)}.`); } },
@@ -538,10 +572,10 @@ function openPanel(id) {
   const fresh = $('tablet').hidden; if (fresh) sfx.play('pop', .4); tube.closePreview();
   document.body.classList.remove('touch'); $('touch-done').hidden = true; talk.close(); $('tablet').hidden = false; for (const a of APPS) $(a).hidden = a !== id;
   mode = 'panel'; wanted++; winding = eating = false; showFree(); keys.clear(); held.clear(); letLoose(); $('t-home').disabled = id === 'home';
-  $('t-place').textContent = me.zone === 'lobby' ? 'Lobby' : VENUES[me.zone].title; tick(); refreshRemote(); if (id === 'youtube') tube.show(); if (id === 'socials') { fillInvite(); socials.show(); talk.show(); } if (id === 'mylist') mine.show(); if (id === 'remote') captions?.show(); if (id === 'character') wardrobe.show(); if (id === 'awards') awards.show();
+  $('t-place').textContent = me.zone === 'lobby' ? 'Lobby' : HALLS[me.zone].title; tick(); refreshRemote(); if (id === 'youtube') tube.show(); if (id === 'socials') { fillInvite(); socials.show(); talk.show(); } if (id === 'mylist') mine.show(); if (id === 'remote') captions?.show(); if (id === 'character') wardrobe.show(); if (id === 'awards') awards.show();
 }
 /** Everything closed, and you walk around again. */
-function shut() { if (asked) $('chat-text').value = ''; asked = null; $('chat-text').placeholder = 'Say something'; tube.closePreview(); $('tablet').hidden = true; for (const a of APPS) $(a).hidden = true; talk.close(); talk.back(); mode = 'walk'; document.body.classList.remove('touch'); $('touch-done').hidden = true; document.activeElement?.blur?.(); showFree(); }
+function shut() { editor?.close(); if (asked) $('chat-text').value = ''; asked = null; $('chat-text').placeholder = 'Say something'; tube.closePreview(); $('tablet').hidden = true; for (const a of APPS) $(a).hidden = true; talk.close(); talk.back(); mode = 'walk'; document.body.classList.remove('touch'); $('touch-done').hidden = true; document.activeElement?.blur?.(); showFree(); }
 // While Esc is still down, holding the mouse would make the same press let go of it again and open the tablet.
 function resume() { shut(); if (escDown) afterEsc = true; else grab(); }
 /** What moves by itself on the tablet: the clock and the progress of the film. */
@@ -587,7 +621,7 @@ let queueKey = '';
 function refreshRemote() {
   if ($('tablet').hidden) return; const s = shows[me.zone]; refreshHome(s); refreshMovies(s); if ($('remote').hidden) return;
   $('remote').classList.toggle('lobby', !s); if (!s) { $('r-room').textContent = 'Queue'; $('r-now').textContent = 'Every room has its own queue. Walk into a room to see what is on.'; return; }
-  $('r-room').textContent = VENUES[me.zone].title; $('r-toggle').textContent = s.playing || s.waiting ? 'Pause' : 'Play';
+  $('r-room').textContent = HALLS[me.zone].title; $('r-toggle').textContent = s.playing || s.waiting ? 'Pause' : 'Play';
   title(s.ids[s.index]).then(t => { $('r-now').textContent = (s.started ? s.until ? `On at ${clockTime(s.until)}: ` : s.waiting ? 'Coming in: ' : s.playing ? 'Now showing: ' : 'Paused: ' : 'Up first: ') + t; });
   for (const li of $('r-queue').children) { const d = arriving.get(li.dataset.id), el = li.querySelector('.coming'); if (el) el.textContent = d === undefined || d >= 100 ? '' : `${d}% in`; }
   const list = $('r-queue'), k = [me.zone, s.index, ...s.ids, ...s.by].join();
@@ -657,7 +691,7 @@ async function shareFilm(file, zone = me.zone) {
   sharing = file; $('m-send').hidden = false; $('m-name').textContent = file.name; const fill = $('m-send').querySelector('i'); fill.style.width = 0;
   try {
     await shareFile(file, info => new Promise((ok, no) => { const ref = ++askNo; asks.set(ref, { ok, no }); send({ type: 'share', ref, ...info }); setTimeout(() => { if (asks.delete(ref)) no(new Error('RowSix did not answer. Try again.')); }, 10000); }),
-      id => { if (me.zone !== zone) note(`Go back to ${VENUES[zone].title} to add the film there.`); send({ type: 'ctl', room: zone, op: 'add', ids: [id] }); for (const f of along.get(file) || []) addSubs(f, id, stem(file)); along.delete(file); },
+      id => { if (me.zone !== zone) note(`Go back to ${HALLS[zone].title} to add the film there.`); send({ type: 'ctl', room: zone, op: 'add', ids: [id] }); for (const f of along.get(file) || []) addSubs(f, id, stem(file)); along.delete(file); },
       s => { if (s.done) fill.style.width = s.done * 100 + '%'; say(s.stage === 'check' ? 'Checking whether browsers can play it…' : s.stage === 'removed' ? 'The film was taken out of the queue, so sharing stopped.' : s.stage === 'done' ? `Everything is in.${s.silent ? ' No sound was found in it, so it may play silently.' : ''}`
         : `${Math.floor(s.done * 100)}% shared. ${s.soon < 20 ? 'You can start watching now.' : `Start in ${span(s.soon)} to watch without a break.`} Keep RowSix open until it is all in.${s.silent ? ' No sound was found in it, so it may play silently.' : ''}`); });
   } catch (e) { say(`${file.name}: ${e.message}`); if ($('movies').hidden) note(e.message); } finally { sharing = null; $('m-send').hidden = true; const n = waiting.shift(); if (n) shareFilm(...n); }
@@ -676,7 +710,7 @@ $('m-magnet').onsubmit = async e => {
 };
 addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); document.body.classList.add('drop'); } });
 addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
-addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('drop'); const files = [...e.dataTransfer.files]; if (!files.length || mode === 'start') return; if (me.zone !== 'lobby') openPanel('movies'); bring(files); });
+addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('drop'); const files = [...e.dataTransfer.files]; if (!files.length || mode === 'start') return; if (mode === 'edit') return editor.bring(files); if (me.zone !== 'lobby') openPanel('movies'); bring(files); });
 
 function fillInvite() {
   const localhost = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname), base = localhost ? lanUrl : location.origin;
@@ -709,13 +743,13 @@ awards = achievements($('awards'), { store, toast, send: ids => send({ type: 'se
 wardrobe = characterApp($('character'), { get: () => me.look, set: wearLook, name: () => me.name });
 mine = myList($('mylist'), { store, stamp, queue: (ids, when, t) => here() || void ctl('add', { ids, when, t }) });
 socials = socialsApp($('socials'), {
-  people: () => [...people.values()].map(p => ({ id: p.id, name: p.name, color: p.color, sits: !!p.seat, place: p.zone === 'lobby' ? p.seat ? 'On a sofa in the lobby' : 'In the lobby' : p.seat ? `${VENUES[p.zone].title}, ${p.zone === 'drivein' ? '' : 'seat '}${findSeat(p.seat)?.label}` : `Walking around in ${VENUES[p.zone].title}` })),
-  rooms: () => ['lobby', ...Object.keys(VENUES)].map(id => { const s = shows[id], n = [...people.values()].filter(p => p.zone === id).length, on = !s ? '' : s.until ? `On at ${clockTime(s.until)}` : s.started ? names.get(s.ids[s.index]) || 'A film' : 'Not started'; return { id, title: s ? VENUES[id].title : 'Lobby', here: me.zone === id, on: [on, n && (n === 1 ? '1 friend' : `${n} friends`)].filter(Boolean).join(', ') || 'Nobody there' }; }),
+  people: () => [...people.values()].map(p => ({ id: p.id, name: p.name, color: p.color, sits: !!p.seat, place: p.zone === 'lobby' ? p.seat ? 'On a sofa in the lobby' : 'In the lobby' : p.seat ? `${HALLS[p.zone].title}, ${p.zone === 'drivein' ? '' : 'seat '}${findSeat(p.seat)?.label}` : `Walking around in ${HALLS[p.zone].title}` })),
+  rooms: () => ['lobby', ...Object.keys(HALLS)].map(id => { const s = shows[id], n = [...people.values()].filter(p => p.zone === id).length, on = !s ? '' : s.until ? `On at ${clockTime(s.until)}` : s.started ? names.get(s.ids[s.index]) || 'A film' : 'Not started'; return { id, title: s ? HALLS[id].title : 'Lobby', here: me.zone === id, on: [on, n && (n === 1 ? '1 friend' : `${n} friends`)].filter(Boolean).join(', ') || 'Nobody there' }; }),
   join: joinFriend, enter: enterRoom,
 });
 const TITLE = document.title;
 talk = chat({
-  corner: $('chat'), app: $('socials'), zone: () => me.zone, place: z => z === 'lobby' ? 'the lobby' : VENUES[z]?.title || '', time: at => clockTime(at), leave: () => resume(),
+  corner: $('chat'), app: $('socials'), zone: () => me.zone, place: z => z === 'lobby' ? 'the lobby' : HALLS[z]?.title || '', time: at => clockTime(at), leave: () => resume(),
   send: (text, room) => { send({ type: 'chat', text, room }); store.set('talked', true); $('chat').classList.add('knows'); },
   seen: () => !document.hidden && ($('tablet').hidden || !$('socials').hidden),
   changed: (n, m) => { $('unread').hidden = !n; $('unread').textContent = n; document.title = n ? `(${n}) ${TITLE}` : TITLE; const b = $('t-said'); b.hidden = !n; if (m) b.textContent = `${m.name}: ${m.text}`; },
@@ -750,7 +784,7 @@ document.addEventListener('fullscreenchange', () => { $('t-full').textContent = 
 /** Once a second: a call a minute before a film starts, and what you have watched. */
 const called = {}; let watchedFor = 0, watchedId = null;
 setInterval(() => {
-  for (const [room, s] of Object.entries(shows)) { const left = s.until ? s.until - now() : 0; if (left > 0 && left <= 60 && called[room] !== s.until) { called[room] = s.until; if (left > 45) { note(`${VENUES[room].title} ${s.t > 0 ? 'goes on' : 'starts'} in one minute.`); sfx.play('chime', .7); } } }
+  for (const [room, s] of Object.entries(shows)) { const left = s.until ? s.until - now() : 0; if (left > 0 && left <= 60 && called[room] !== s.until) { called[room] = s.until; if (left > 45) { note(`${HALLS[room].title} ${s.t > 0 ? 'goes on' : 'starts'} in one minute.`); sfx.play('chime', .7); } } }
   const s = shows[me.zone], id = s?.ids[s.index]; if (id !== watchedId) { watchedId = id; watchedFor = 0; }
   if (s?.playing && !isFile(id) && length(s) && show.player.getPlayerState?.() === 1 && ++watchedFor >= 20 && watchedFor % 5 === 0) { const at = place(s), d = length(s); title(id).then(t => mine.watched(id, t, Math.min(at, d), d)); }
 }, 1000);
@@ -759,6 +793,7 @@ $('p-fx').value = store.get('fx', 60); $('p-fx').oninput = e => { store.set('fx'
 $('p-card').textContent = CARD ? `Drawn by: ${CARD}` : ''; $('p-slow').hidden = !lite;
 $('p-low').checked = low; $('p-low').onchange = e => { low = e.target.checked; store.set('low', low); quality(); };
 for (const b of document.querySelectorAll('.close')) b.onclick = resume;
+$('h-edit').onclick = edit;
 $('t-home').onclick = () => openPanel('home'); $('touch-done').onclick = resume;
 $('p-keys').replaceChildren(...KEYS.map(([k, t]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = t; d.append(a, b); return d; }));
 // Only what a machine asked for comes this way; chat.js sends the messages.
@@ -770,6 +805,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Alt' && mode === 'walk') e.preventDefault();
   if (mode === 'panel' || mode === 'chat') { if (e.key === 'Escape') { e.preventDefault(); if (!tube.closePreview()) resume(); } return; }
   if (mode === 'touch') { if (e.key === 'Escape') { e.preventDefault(); resume(); } return; }
+  if (mode === 'edit') return editor.key(e);
   if (mode !== 'walk' || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase(), a = MOVE[e.code] || LETTER[k];
   if (a) { e.preventDefault(); if (fill && !me.seat) setFill(false); held.set(e.code, a); keys.add(a); return; }
@@ -783,6 +819,7 @@ addEventListener('keydown', e => {
   else if (k === 't' || k === 'enter') { e.preventDefault(); openChat(); }
   else if (k === 'e' && me.held) { eating = true; bite(); }
   else if (k === 'x' && me.held) { hold(null); }
+  else if (k === 'b' && level.can) edit();
   else if (/^Digit[1-6]$/.test(e.code)) { const n = +e.code[5] - 1; send({ type: 'emote', n }); if (n === 0) sfx.play('clap'); if (n === 1) foyer.laugh(playIn('lobby')); note(EMOTES[n], me.name); }
   else if (k === 'escape') openPanel('home');
 });
@@ -828,7 +865,7 @@ function chooseFilm() {
   if (want !== filmRoom) { filmRoom = want; if (clip) { show.loaded = null; show.enter(want, clip.state, clip.screen, clip.group); } else if (want && shows[want]) show.enter(want, shows[want], rooms[want].screen, rooms[want].group); else show.leave(); }
   if (filmRoom && !show.state && shows[filmRoom]) show.enter(filmRoom, shows[filmRoom], rooms[filmRoom].screen, rooms[filmRoom].group);
   if (clip) return show.setVolume(volume * (ducked ? .12 : me.zone !== 'lobby' ? 1 : clamp(1.15 - camera.position.distanceTo(clip.group.position) / 32, .3, 1)) * (secrets.below.on ? .1 : 1));
-  const open = filmRoom ? foyer.doors[filmRoom].open : 0;
+  const open = foyer.doors[filmRoom]?.open ?? 0;
   show.setVolume(ducked ? volume * .12 : me.zone !== 'lobby' ? volume * (secrets.below.on ? .1 : 1) : filmRoom ? volume * clamp(1 - d / 9) * (.12 + open * .4) : 0);
 }
 let zoneShown = null, ramp = 0, lampKey = '', filmLight = 0;
@@ -843,7 +880,7 @@ function light(dt) {
     refreshRemote();
   }
   ramp = Math.min(1, ramp + dt * 1.5);
-  const st = shows[me.zone], pos = st ? st.t + (st.playing ? now() - st.stamp : 0) : 0, dark = out && st?.started && st.playing && pos > -5;
+  const st = shows[me.zone], pos = st ? st.t + (st.playing ? now() - st.stamp : 0) : 0, dark = mode !== 'edit' && out && st?.started && st.playing && pos > -5;
   house = damp(house, dark ? 0 : 1, dark ? .9 : 1.6, dt);
   if (out) {
     const lit = slides[me.zone].want, k = lit === 'film' ? show.brightness * 1.5 : lit === 'count' ? .55 : lit === 'wait' || lit === 'arrive' ? .06 : .12;
@@ -853,7 +890,7 @@ function light(dt) {
   } else { filmLight = 0; key.intensity = damp(key.intensity, 42, 4, dt); hemi.intensity = 0; }
   // Only the rooms in view have their lamps loaded.
   const other = Object.values(rooms).find(q => q !== foyer && q.group.visible), k = [foyer.group.visible, other?.name].join();
-  if (k !== lampKey) { lampKey = k; useLamps(foyer.group.visible ? foyer : null, other); }
+  if (k !== lampKey || foyer.relit || other?.relit) { lampKey = k; foyer.relit = false; if (other) other.relit = false; useLamps(foyer.group.visible ? foyer : null, other); }
   const h = q => q === foyer ? 1 : q === r ? house : shows[q.name]?.playing ? 0 : 1;
   dimLamps((q, kind) => q.level(kind, h(q)));
   for (const q of [foyer, other]) if (q) { const e = q === foyer ? 1 : .012 + .988 * h(q) ** 1.5 + (q === r ? filmLight * .05 : 0), n = q.pulse || q.wrath > .1 ? .1 : q.outdoors ? Math.max(.35, e) : e; if (q.envNow !== n) { q.envNow = n; for (const m of q.mats) m.envMapIntensity = n; } }
@@ -892,7 +929,7 @@ function frame() {
     me.eye = damp(me.eye ?? eye, eye, me.seat ? 7 : 14, dt); const step = me.y ?? me.pos.y; me.y = me.vy || Math.abs(step - me.pos.y) > 1 ? me.pos.y : damp(step, me.pos.y, 13, dt); camera.position.set(me.pos.x, me.y + me.eye, me.pos.z); camera.rotation.set(me.pitch, me.yaw, 0);
   }
   if (fill && me.zone === 'lobby') setFill(false);
-  const wide = fill ? 50 : me.fov; let close = .08;
+  if (mode === 'edit') editor.fly(dt); const wide = mode === 'edit' ? 62 : fill ? 50 : me.fov; let close = .08;
   const under = secrets.below; if (under.on || under.falling) { under.update(dt, mode === 'walk'); if (under.falling) camera.position.y -= under.drop; }
   if (camera.fov !== wide) { camera.fov = fill || Math.abs(camera.fov - wide) < .05 ? wide : damp(camera.fov, wide, 10, dt); camera.updateProjectionMatrix(); }
   if (fill) { const r = rooms[me.zone], s = r.screen, half = Math.tan(camera.fov * Math.PI / 360), d = Math.max(s.h / 2 / half, s.w / 2 / half / camera.aspect); camera.position.copy(r.group.localToWorld(lp.set(0, s.y, s.z + d))); camera.rotation.set(0, r.rot, 0); close = d - .3; }
@@ -902,7 +939,7 @@ function frame() {
   if (under.on) return beneath(dt, t);
   look(); findWearer(); const tip = mode !== 'walk' ? null : gameLock ? null : me.seat ? (elapsed - (me.satAt ??= elapsed) < 6 ? 'Stand up' : null) : target?.label; if (!me.seat) me.satAt = undefined;
   if (mode === 'walk' && plea?.until > elapsed) prompt('G', `Take your hat off for ${plea.name}, or press N to keep it on`); else if (!tip && !gameLock && wearer && elapsed - Math.max(wearerAt, (me.satAt ?? -6) + 6) < 6) prompt('G', `Ask ${wearer.name} to take that hat off`); else prompt('F', tip);
-  moveHand(dt); if (fill) hand.visible = false; for (const r of [foyer, rooms.drivein]) if (r.group.visible) for (const st of r.stations) st.update(dt, t, target?.station === st);
+  moveHand(dt); if (fill || mode === 'edit') hand.visible = false; for (const r of [foyer, rooms.drivein]) if (r.group.visible) for (const st of r.stations) st.update(dt, t, target?.station === st);
   $('dot').classList.toggle('on', !!target);
 
   // Doors stay open while somebody stands in them.
@@ -912,7 +949,7 @@ function frame() {
 
   for (const [name, r] of Object.entries(rooms)) {
     const door = foyer.doors[name], out = name !== 'lobby';
-    r.group.visible = name === me.zone || (out ? me.zone === 'lobby' && door.open > .01 : foyer.doors[me.zone]?.open > .01);
+    r.group.visible = name === me.zone || (out ? me.zone === 'lobby' && door?.open > .01 : foyer.doors[me.zone]?.open > .01);
   }
   // These rooms overlap at their corners, which nobody can see until both doors are open. The nearest door wins, the other one shuts.
   if (me.zone === 'lobby') for (const pair of CORNERS) if (pair.every(n => rooms[n].group.visible)) {
@@ -923,8 +960,8 @@ function frame() {
   foyer.outside.visible = me.zone === 'lobby'; lampUniforms.uOutside.value = +foyer.outside.visible; light(dt);
   // Marquees and doors belong to the lobby but the doors are also seen from inside.
   const ctx = { house, show: false, cam: null, steer: gameLock ? +keys.has('r') - +keys.has('l') : 0, sound: s => sfx.play(s), say: note, lock: actions.lock, score: actions.score };
-  foyer.update(dt, t, ctx); secrets.update(dt, t); post.finalMat.uniforms.uExposure.value *= secrets.dim * secrets.below.dim;
-  for (const name of Object.keys(VENUES)) {
+  foyer.update(dt, t, ctx); level.update(dt); secrets.update(dt, t); post.finalMat.uniforms.uExposure.value *= secrets.dim * secrets.below.dim;
+  for (const name of Object.keys(HALLS)) {
     const r = rooms[name], st = shows[name]; if (!r.group.visible) continue;
     drawSlide(name, t); r.group.worldToLocal(camLocal.copy(camera.position));
     r.update(dt, t, { house: name === me.zone ? house : st?.playing ? 0 : 1, show: !!st?.started, cam: camLocal });
@@ -944,7 +981,7 @@ function frame() {
   if (wet) {
     const r = rooms[me.zone], g = r.ghost, film = g && slides[me.zone].want === 'film'; floors ??= Object.values(rooms).flatMap(q => q.mirror ? q.group.children.filter(m => m.material === q.mirror) : []); for (const m of floors) m.visible = false; hand.visible = false;
     if (film) { g.visible = true; g.material.uniforms.t.value = show.film; g.material.uniforms.k.value = 1.6; }
-    if (!lite || frames % 2) { const sword = secrets.mine.visible; secrets.mine.visible = false; mirror.render(renderer, scene, camera); secrets.mine.visible = sword; } for (const m of floors) m.visible = true; hand.visible = !fill; if (g) g.visible = false;
+    if (!lite || frames % 2) { const sword = secrets.mine.visible; secrets.mine.visible = false; mirror.render(renderer, scene, camera); secrets.mine.visible = sword; } for (const m of floors) m.visible = true; hand.visible = !fill && mode !== 'edit'; if (g) g.visible = false;
   }
   post.render(scene, camera, t, show.film, me.zone !== 'lobby' && !fill && slides[me.zone].want === 'film' ? .5 : 0);
   show.render(filmRoom?.startsWith('clip') || (!!filmRoom && rooms[filmRoom].group.visible));
@@ -976,14 +1013,14 @@ $('enter').onsubmit = e => {
   me.name = $('name').value.trim() || 'Guest'; store.set('name', me.name);
   const color = document.querySelector('[name=color]:checked')?.value || '#e8a33c', saved = store.get('look', null); wearLook(saved ? tidy(saved, color) : newcomer(color));
   sfx.startAudio(); sfx.setLevel(store.get('fx', 60) / 100);
-  $('start').classList.add('gone'); $('start').inert = true; $('hud').hidden = false; mode = 'walk'; document.activeElement?.blur(); grab(true); connect();
+  $('start').classList.add('gone'); $('start').inert = true; $('hud').hidden = false; mode = 'walk'; document.activeElement?.blur(); if (EDIT) edit(); else grab(true); connect();
   show.open().catch(() => note('YouTube is out of reach, so the screens stay dark. Check the internet connection and reload.'));
   helpKeys([['WASD', 'walk'], ['F', 'use'], ['Shift', 'run'], ['Esc', 'tablet']], 16000);
 };
 async function start() {
   // Signs are painted onto textures, so their lettering has to be here first.
   await Promise.race([Promise.all(['400 40px Limelight', '400 40px Michroma', '400 40px Yellowtail', '600 40px Urbanist', '700 40px Urbanist', '800 40px Urbanist', '900 40px Urbanist'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 5000))]).catch(() => {});
-  lean.on = true; build(); makeHand(); lean.on = false; await cooked();
+  await level.read().catch(e => console.warn(e.message)); $('h-edit').hidden = !level.can; if (EDIT) $('go').dataset.say = 'Open the editor'; lean.on = true; build(); makeHand(); lean.on = false; await cooked();
   for (const g of hand.userData.grip) g.castShadow = false;
   show = new Show($('film'), camera, { now, notice: note, ended: (room, rev) => { if (room === me.zone) send({ type: 'ctl', room, op: 'ended', rev }); },
     loaded: (room, rev) => { if (room === me.zone) send({ type: 'ctl', room, op: 'loaded', rev }); } });
@@ -998,7 +1035,7 @@ async function start() {
   // Door leaves are seen from both sides, so they stand on their own once photographed.
   for (const d of Object.values(foyer.doors)) { d.both = new THREE.Group(); d.both.position.copy(d.group.position); d.both.rotation.copy(d.group.rotation); for (const l of d.leaves) d.both.add(l.pivot); scene.add(d.both); }
   scene.matrixWorldAutoUpdate = false; renderer.setAnimationLoop(paced);
-  $('go').disabled = false; $('go').textContent = 'Go in';
+  $('go').disabled = false; $('go').textContent = $('go').dataset.say || 'Go in';
 }
-window.rowsix = { walk, keys, collide, get ratio() { return ratio; }, set ratio(v) { ratio = v; resize(); }, set low(v) { low = v; quality(); }, draw: () => { frame(); const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }, look3: (x, y, z, yaw, pitch = 0) => { me.seat = null; me.pos.set(x, y, z); me.y = y; me.yaw = yaw; me.pitch = pitch; me.vx = me.vz = 0; me.zone = zoneAt(x, z); }, foyer: () => foyer, hold, throwHeld, bite, act, hand, shareFilm, get target() { return target; }, set wind(v) { wind = v; winding = v > 0; }, post, mirror, scene, get toss() { return toss; }, send, me, rooms, people, shows, get show() { return show; }, frame, camera, renderer, now, get secrets() { return secrets; }, awards, note };
+window.rowsix = { level, edit, reshape, get editor() { return editor; }, get mode() { return mode; }, walk, keys, collide, get ratio() { return ratio; }, set ratio(v) { ratio = v; resize(); }, set low(v) { low = v; quality(); }, draw: () => { frame(); const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }, look3: (x, y, z, yaw, pitch = 0) => { me.seat = null; me.pos.set(x, y, z); me.y = y; me.yaw = yaw; me.pitch = pitch; me.vx = me.vz = 0; me.zone = zoneAt(x, z); }, foyer: () => foyer, hold, throwHeld, bite, act, hand, shareFilm, get target() { return target; }, set wind(v) { wind = v; winding = v > 0; }, post, mirror, scene, get toss() { return toss; }, send, me, rooms, people, shows, get show() { return show; }, frame, camera, renderer, now, get secrets() { return secrets; }, awards, note };
 start().catch(e => { console.error(e); $('go').textContent = 'Closed'; $('start-error').textContent = 'The cinema could not be built: ' + e.message; });

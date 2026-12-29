@@ -2,7 +2,8 @@
 // standard material loops over one shared list in its own shader.
 import * as THREE from 'three';
 
-export const MAX = 128; // the foyer and IMAX together, with a door open between them; as many as a map has bits
+const MAX = 256; // the foyer and one other room together
+export const PER = 128; // in one room: as many as its map has bits
 /* The list is a small picture, three rows of numbers: place, direction, colour. As plain uniforms it had to be sent along again
  * with every change of material, hundreds of times for every frame. */
 const rows = new Float32Array(MAX * 3 * 4), list = new THREE.DataTexture(rows, MAX, 3, THREE.RGBAFormat, THREE.FloatType); list.needsUpdate = true;
@@ -27,7 +28,7 @@ THREE.ShaderChunk.lights_fragment_end = `
   vec3 lampN = ( vec4( geometryNormal, 0. ) * viewMatrix ).xyz;
   IncidentLight lamp; lamp.visible = true;
   // The foyer's lamps come first in the list; walls between rooms stop light without tracing it.
-  bool foyer = ( abs( lampAt.x ) < 18.3 && ( lampAt.z > -9.3 || abs( lampAt.x ) < 3.75 ) ) || ( lampAt.z > 9.1 && uOutside > .5 );
+  bool foyer = ( abs( lampAt.x ) < 18.3 && ( lampAt.z > -9.3 || ( lampAt.z > -40. && abs( lampAt.x ) < 3.75 ) ) ) || ( lampAt.z > 9.1 && uOutside > .5 );
   ivec3 lampCell = ivec3( floor( foyer ? ( lampAt - uLampA0 ) * uLampA1 : ( lampAt - uLampB0 ) * uLampB1 ) ), lampSize = foyer ? textureSize( tLampA, 0 ) : textureSize( tLampB, 0 );
   uvec4 lampBits = all( greaterThanEqual( lampCell, ivec3( 0 ) ) ) && all( lessThan( lampCell, lampSize ) ) ? ( foyer ? texelFetch( tLampA, lampCell, 0 ) : texelFetch( tLampB, lampCell, 0 ) ) : uvec4( 0u );
   int lampBase = foyer ? 0 : uLampL;
@@ -69,7 +70,7 @@ function place(n, r, l) {
 function mapOf(r, first) {
   if (r.lampMap) return r.lampMap;
   const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
-  const ps = r.lamps.map((l, i) => { const p = at(0, first + i), d = at(1, first + i), c = l.cone && !l.roams ? Math.min(180, l.cone[1]) * Math.PI / 180 : Math.PI; return { p: [p.x, p.y, p.z], d: [d.x, d.y, d.z], reach: l.reach + .02, sin: Math.sin(c), cos: Math.cos(c), cone: c < 1.5, roams: l.roams }; });
+  const ps = r.lamps.slice(0, PER).map((l, i) => { const p = at(0, first + i), d = at(1, first + i), c = l.cone && !l.roams ? Math.min(180, l.cone[1]) * Math.PI / 180 : Math.PI; return { p: [p.x, p.y, p.z], d: [d.x, d.y, d.z], reach: l.reach + .02, sin: Math.sin(c), cos: Math.cos(c), cone: c < 1.5, roams: l.roams }; });
   for (const l of ps) for (let k = 0; k < 3; k++) { const far = l.roams ? 0 : l.reach; lo[k] = Math.min(lo[k], l.p[k] - far); hi[k] = Math.max(hi[k], l.p[k] + far); }
   // Nothing solid lies far under the floors or high above the roofs, but everything the lamps reach is covered anyway.
   const [X, Y, Z] = CELLS, size = [X, Y, Z].map((n, k) => (hi[k] - lo[k]) / n), h = size.map(s => s / 2), round = Math.hypot(...h) + .02, bits = new Uint32Array(X * Y * Z * 4);
@@ -95,7 +96,7 @@ export function useLamps(foyer, room) {
     if (r) {
       r.group.updateMatrixWorld(true); r.group.getWorldQuaternion(q); const first = n;
       for (const l of r.lamps) {
-        if (n >= MAX) { console.warn('Too many lamps'); break; }
+        if (n - first >= PER) { console.warn('Too many lamps'); break; }
         place(n, r, l); if (l.roams) roaming.push([n, r, l]); loaded.push([r, l]); n++;
       }
       const m = mapOf(r, first), k = r === foyer ? 'A' : 'B'; U['tLamp' + k].value = m.t; U[`uLamp${k}0`].value.copy(m.lo); U[`uLamp${k}1`].value.copy(m.per);

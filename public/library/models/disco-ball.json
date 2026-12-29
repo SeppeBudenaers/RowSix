@@ -1,0 +1,15 @@
+{
+  "name": "Disco ball", "group": "Light", "on": "ceiling",
+  "options": {
+    "r": {"name":"Radius (m)","is":0.28,"min":0.1,"max":1,"step":0.02},
+    "drop": {"name":"Hangs down (m)","is":0.7,"min":0.3,"max":5,"step":0.1},
+    "speed": {"name":"Speed","is":25,"min":0,"max":120,"step":5}
+  },
+  "parts": [
+    ["cyl","metal:9a9da3:.3",0.005,0.005,"drop-r",0,"-drop+r",0,{"sides":8}],
+    ["cyl","metal:2a2c31:.4",0.05,0.05,0.05,0,-0.05,0],
+    ["spin","speed+.01",[["ball","paint:2a2c31","r*.955",0,"-drop",0],["repeat",13,"j",[["repeat","6+floor(22*sin((j+.5)*180/13))","i",[["box","metal:dfe4ee:.1","r*.19","r*.19","r*.05","r*.97*sin((j+.5)*180/13)*sin(i*360/(6+floor(22*sin((j+.5)*180/13))))","-drop+r*.97*cos((j+.5)*180/13)-r*.095","r*.97*sin((j+.5)*180/13)*cos(i*360/(6+floor(22*sin((j+.5)*180/13))))",{"turn":["(j+.5)*180/13-90","i*360/(6+floor(22*sin((j+.5)*180/13)))",0]}]]]]]]],
+    ["lamp","ff5fd0",5,0.7,"-drop+.2",0.4,{"reach":6}],
+    ["lamp","5fa8ff",5,-0.7,"-drop+.2",-0.3,{"reach":6}]
+  ]
+}

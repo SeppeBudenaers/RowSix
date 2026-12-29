@@ -1,0 +1,185 @@
+// Everything that is placed instead of programmed: reads public/library (models, pictures, the level) and puts it in the
+// rooms. editor.js changes it. How models are written: public/library/README.md and recipe.js.
+import * as THREE from 'three';
+import { Builder, mat, mats, neon, halo, cushion, seatParts, canvasTex, instanced, lean } from './kit.js';
+import { lamp } from './lamps.js';
+import { expand, defaults } from './recipe.js';
+
+const RAD = Math.PI / 180, V = (...p) => new THREE.Vector3(...p);
+const hex = (s, d = 0xffffff) => { const v = /^#?([0-9a-f]{6})$/i.exec(s || ''); return v ? parseInt(v[1], 16) : d; };
+
+/* ---------------------------------------------------------------- Materials: "wood:4a2413", "metal:9a9da3:.3", "glow:ffd9a8:5" */
+const base = new Map(), own = new Map();
+const GLASS = () => new THREE.MeshStandardMaterial({ color: 0xdfeaf2, transparent: true, opacity: .13, roughness: .03, metalness: .1, depthWrite: false });
+function cookUp(spec) {
+  const [kind, a, x, y] = spec.split(':'), c = hex(a), n = x === undefined ? undefined : +x;
+  switch (kind) {
+    case 'gloss': return mat(c, .16); case 'paint': return mat(c, n ?? .5); case 'matte': return mat(c, .92); case 'glow': return neon(c, n ?? 3);
+    case 'glass': { const g = GLASS(); if (a) g.color.setHex(c); return g; }
+    case 'metal': return mats.metal(c, n ?? .32); case 'tile': return mats.tile(c, 2, 1.2); case 'carpet': return mats.carpet(c, hex(x, c), .14); case 'damask': return mats.damask(c, hex(x, 0x7c5526), .45); case 'fabric': return mats.fabric(c, 1.2); case 'grass': return mats.grass();
+    default: return (mats[kind] || mats.plaster)(c);
+  }
+}
+/** A material for one room: it reflects that room. The same words give the same material. */
+export function material(spec, zone) {
+  const key = zone + ' ' + spec; if (own.has(key)) return own.get(key);
+  if (!base.has(spec)) { const was = lean.on; lean.on = true; try { base.set(spec, cookUp(spec)); } finally { lean.on = was; } }
+  const m = base.get(spec).clone(); own.set(key, m); return m;
+}
+function belongs(m, r) { // the reflections and the brightness of the room it stands in
+  if (!m.isMeshStandardMaterial || !r.mats || r.mats.includes(m)) return; r.mats.push(m); m.envMap = r.env; m.envMapIntensity = r.envNow ?? 1; m.needsUpdate = true;
+}
+
+/* ---------------------------------------------------------------- Pictures: SVG, PNG, JPG or WebP */
+const HOUSE = ['Urbanist', 'Limelight', 'Yellowtail', 'Michroma'], fonts = new Map(), pictures = new Map();
+/** A drawing cannot see the fonts of the page, so the ones of the house travel along inside it. */
+function font(name) {
+  if (!fonts.has(name)) fonts.set(name, (async () => {
+    const css = await (await fetch(`https://fonts.googleapis.com/css2?family=${name}${name === 'Urbanist' ? ':wght@400..900' : ''}`)).text(), url = css.match(/https:[^)]+/g).at(-1), bytes = new Uint8Array(await (await fetch(url)).arrayBuffer()); let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    return `@font-face{font-family:${name};font-weight:${name === 'Urbanist' ? '400 900' : '400'};src:url(data:font/woff2;base64,${btoa(s)})}`;
+  })().catch(() => ''));
+  return fonts.get(name);
+}
+export function picture(name, when = 0) {
+  const key = name + when; if (pictures.has(key)) return pictures.get(key);
+  const job = (async () => {
+    const url = `library/pictures/${encodeURIComponent(name)}?${when}`; let src = url, w, h;
+    if (name.endsWith('.svg')) {
+      const doc = new DOMParser().parseFromString(await (await fetch(url)).text(), 'image/svg+xml'), svg = doc.documentElement; if (svg.nodeName !== 'svg') throw new Error('not an SVG');
+      const box = (svg.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number); w = box[2] || parseFloat(svg.getAttribute('width')) || 740; h = box[3] || parseFloat(svg.getAttribute('height')) || 1090;
+      if (!box[2]) svg.setAttribute('viewBox', `0 0 ${w} ${h}`); svg.setAttribute('width', w); svg.setAttribute('height', h);
+      const text = new XMLSerializer().serializeToString(svg), faces = (await Promise.all(HOUSE.filter(f => text.includes(f)).map(font))).join('');
+      if (faces) { const style = doc.createElementNS('http://www.w3.org/2000/svg', 'style'); style.textContent = faces; svg.prepend(style); }
+      src = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' }));
+    }
+    const im = new Image(); im.src = src; await im.decode(); if (src !== url) URL.revokeObjectURL(src); return { im, w: w || im.naturalWidth, h: h || im.naturalHeight };
+  })();
+  job.catch(() => pictures.delete(key)); pictures.set(key, job); return job;
+}
+/** Paints a picture on a surface of w by h metres, as sharp as that size needs. */
+function print(name, when, w, h, fit) {
+  const k = Math.min(2048 / Math.max(w, h), 760), W = Math.max(8, w * k | 0), H = Math.max(8, h * k | 0), c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const words = s => { g.fillStyle = '#20243a'; g.fillRect(0, 0, W, H); g.fillStyle = '#aab4dc'; g.textAlign = 'center'; g.font = `700 ${W / 12 | 0}px Urbanist`; g.fillText(s, W / 2, H / 2, W * .9); t.needsUpdate = true; };
+  if (!name) { words('Pick a picture'); return { t, done: Promise.resolve() }; }
+  const done = picture(name, when).then(({ im, w: iw, h: ih }) => { const s = (fit === 'contain' ? Math.min : Math.max)(W / iw, H / ih); g.clearRect(0, 0, W, H); if (fit === 'contain') { g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); } g.imageSmoothingQuality = 'high'; g.drawImage(im, (W - iw * s) / 2, (H - ih * s) / 2, iw * s, ih * s); t.needsUpdate = true; }, () => words('This picture is missing'));
+  return { t, done };
+}
+const FONTS = { plain: ['900', 'Urbanist'], cinema: ['400', 'Limelight'], script: ['400', 'Yellowtail'], space: ['400', 'Michroma'] };
+function lettering(text, w, h, o) {
+  const [weight, face] = FONTS[o.font] || FONTS.plain, W = w >= h ? 2048 : Math.max(64, 2048 * w / h | 0), H = w >= h ? Math.max(32, 2048 * h / w | 0) : 2048, lines = String(text).split('|');
+  return canvasTex(W, H, g => { if (o.bg) { g.fillStyle = '#' + String(o.bg).replace('#', ''); g.fillRect(0, 0, W, H); } g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = o.glow ? '#fff' : '#' + String(o.color || 'ffffff').replace('#', '');
+    let size = H / lines.length * .8; g.font = `${weight} ${size}px ${face}`; const wide = Math.max(...lines.map(l => g.measureText(l).width)); if (wide > W * .95) size *= W * .95 / wide; g.font = `${weight} ${size}px ${face}`; lines.forEach((l, i) => g.fillText(l, W / 2, H * (i + .5) / lines.length)); });
+}
+
+/* ---------------------------------------------------------------- From a model to shapes */
+const curve = (p, closed) => new THREE.CatmullRomCurve3(p.map(k => V(...k)), !!closed, 'centripetal');
+const round = p => { const s = new THREE.Shape(); if (!p.smooth) { p.list.forEach(([x, y], i) => i ? s.lineTo(x, y) : s.moveTo(x, y)); s.closePath(); return s; } s.setFromPoints(new THREE.SplineCurve([...p.list, p.list[0]].map(k => new THREE.Vector2(...k))).getPoints(p.list.length * 6).slice(0, -1)); return s; };
+/** Makes one: shapes in `group`, and what comes with them. Everything is in metres around the foot of the thing. */
+export function build(model, set, zone, lib) {
+  const group = new THREE.Group(), still = new Builder(group), turning = new Map(), out = { group, lamps: [], seats: [], solids: [], floors: [], spins: [], loads: [] }, M = s => material(s, zone);
+  for (const { part, a, o, spin } of expand(model, set)) {
+    let b = still; if (spin) { if (!turning.has(spin)) { const g = new THREE.Group(); group.add(g); turning.set(spin, new Builder(g)); out.spins.push([g, spin]); } b = turning.get(spin); }
+    const [rx, ry, rz] = (o.turn || [0, 0, 0]).map(v => v * RAD), { x = 0, y = 0, z = 0 } = a, put = (m, g, s = 1) => b.geo(M(m), g, x, y, z, rx, ry, rz, s), sheet = (m, w, h) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); p.position.set(x, y, z); p.rotation.set(rx, ry, rz, 'YXZ'); p.receiveShadow = !!m.isMeshStandardMaterial; b.group.add(p); return p; };
+    switch (part) {
+      case 'box': b.box(M(a.m), a.w, a.h, a.d, x, y, z, { rx, ry, rz, round: Math.min(o.round || 0, Math.min(a.w, a.h, a.d) * .49) }); break;
+      case 'cyl': { const g = new THREE.CylinderGeometry(a.top, a.bottom, a.h, o.sides || 40), uv = g.attributes.uv, R = Math.max(a.top, a.bottom); for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * R * 6.283, uv.getY(i) * a.h); b.geo(M(a.m), g, x, y + a.h / 2, z, rx, ry, rz); break; }
+      case 'ball': put(a.m, new THREE.SphereGeometry(a.r, 40, 28), o.squash || 1); break;
+      case 'cushion': put(a.m, cushion(a.w, a.h, a.d, Math.min(o.round ?? .06, Math.min(a.w, a.h, a.d) * .48), o.puff ?? .025)); break;
+      case 'ring': put(a.m, new THREE.TorusGeometry(a.R, a.r, 18, 72, (o.arc ?? 360) * RAD), o.squash || 1); break;
+      case 'lathe': put(a.m, new THREE.LatheGeometry((o.smooth ? new THREE.SplineCurve(a.p.map(k => new THREE.Vector2(...k))).getPoints(a.p.length * 6) : a.p.map(k => new THREE.Vector2(...k))).map(p => { p.x = Math.max(0, p.x); return p; }), 48)); break;
+      case 'tube': put(a.m, new THREE.TubeGeometry(curve(a.p, o.closed), a.p.length * 10, a.r, 14, !!o.closed)); if (!o.closed) for (const e of [a.p[0], a.p.at(-1)]) b.geo(M(a.m), new THREE.SphereGeometry(a.r, 14, 10), ...e); break;
+      case 'slab': { const k = o.bevel || 0; put(a.m, new THREE.ExtrudeGeometry(round({ list: a.p, smooth: o.smooth }), { depth: Math.max(.001, a.depth - k * 2), bevelEnabled: !!k, bevelSize: k, bevelThickness: k, bevelOffset: -k, bevelSegments: 4, curveSegments: 24 }).translate(0, 0, k)); break; }
+      case 'picture': { const { t, done } = print(a.t, lib?.when?.[a.t] || 0, a.w, a.h, o.fit); out.loads.push(done); const m = o.glow ? new THREE.MeshBasicMaterial({ map: t }) : new THREE.MeshStandardMaterial({ map: t, roughness: .55 }); if (o.glow) m.color.setScalar(o.glow); m.userData.single = true; sheet(m, a.w, a.h); break; }
+      case 'text': { const map = lettering(a.t, a.w, a.h, o), clear = !o.bg, m = o.glow ? new THREE.MeshBasicMaterial({ map, transparent: clear, depthWrite: !clear }) : new THREE.MeshStandardMaterial({ map, transparent: clear, depthWrite: !clear, roughness: .55 }); if (o.glow) m.color.setHex(hex(o.color)).multiplyScalar(o.glow); m.userData.single = true; sheet(m, a.w, a.h); break; }
+      case 'lamp': out.lamps.push(lamp(x, y, z, hex(a.c), a.power, { to: o.to, cone: o.cone, reach: o.reach ?? 7, kind: o.stay ? 'accent' : 'house' })); break;
+      case 'halo': { const h = halo(hex(a.c), a.size, o.strength ?? .4); h.position.set(x, y, z); b.group.add(h); break; }
+      case 'chair': { const { arm, ...body } = seatParts(a.t, .7), look = { cloth: M(a.m), frame: M('paint:101114:.55'), metal: M('metal:2a2c30:.35'), shell: M('gloss:e8ebf0'), glow: M('glow:7ce8ff:2'), well: M('paint:020203:1') };
+        for (const k in body) b.geo(look[k], body[k], x, y, z, 0, ry + Math.PI); for (const s of o.arms === 1 ? [-1] : o.arms === 0 ? [] : [-1, 1]) for (const k in arm) b.geo(look[k], arm[k], x + s * .35 * Math.cos(ry), y, z - s * .35 * Math.sin(ry), 0, ry + Math.PI); out.seats.push({ p: [x, y, z], turn: ry, chair: true }); break; }
+      case 'seat': out.seats.push({ p: [x, y, z], turn: ry }); break;
+      case 'solid': out.solids.push({ x0: x - a.w / 2, x1: x + a.w / 2, z0: z - a.d / 2, z1: z + a.d / 2, y0: y, y1: y + a.h }); break;
+      case 'floor': out.floors.push({ x0: x - a.w / 2, x1: x + a.w / 2, z0: z - a.d / 2, z1: z + a.d / 2, y0: y, y1: y + a.h }); break;
+    }
+  }
+  still.flush(); for (const b of turning.values()) b.flush(false); return out;
+}
+/** Shapes and pictures leave the graphics card; the shared materials stay for the next one. */
+export const discard = root => { root.traverse(o => { o.geometry?.dispose(); if (o.material?.userData?.single) { o.material.map?.dispose(); o.material.dispose(); } }); root.removeFromParent(); };
+
+/** Models somebody made elsewhere, as .glb. Turned to a sensible size, standing on the floor. */
+const files = new Map();
+async function sculpture(file, when, zone) {
+  const key = file + when;
+  if (!files.has(key)) { files.set(key, (async () => { const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js'), { scene } = await new GLTFLoader().loadAsync(`library/models/${encodeURIComponent(file)}?${when}`), box = new THREE.Box3().setFromObject(scene), size = box.getSize(V()), most = Math.max(size.x, size.y, size.z) || 1, k = most > 8 || most < .05 ? 1 / most : 1, mid = box.getCenter(V()), g = new THREE.Group(); scene.position.sub(V(mid.x, box.min.y, mid.z)).multiplyScalar(k); scene.scale.multiplyScalar(k); g.add(scene); g.userData.size = size.multiplyScalar(k); return g; })()); files.get(key).catch(() => files.delete(key)); }
+  const g = (await files.get(key)).clone(), size = (await files.get(key)).userData.size, twins = new Map();
+  g.traverse(o => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; const one = m => { if (!twins.has(m)) { const c = m.clone(); if (c.transmission) { c.transmission = 0; c.transparent = true; c.opacity = Math.min(c.opacity, .3); } twins.set(m, c); } return twins.get(m); }; o.material = Array.isArray(o.material) ? o.material.map(one) : one(o.material); });
+  return { group: g, size };
+}
+
+/* ---------------------------------------------------------------- What stands in the rooms */
+const P = V();
+export const matrixOf = i => new THREE.Matrix4().compose(V(...i.at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...i.turn.map(v => v * RAD), 'YXZ')), V(...(i.size || [1, 1, 1])));
+
+export class Level {
+  /** `changed(zone)` is called when walls, seats or lamps may have moved. */
+  constructor(rooms, { changed, say }) { this.rooms = rooms; this.changed = changed; this.say = say; this.things = new Map(); this.lib = { models: {}, pictures: [], designs: [], when: {}, items: [], room: {} }; this.items = new Map(); this.fixed = new Map(); this.can = false; this.ok = false; }
+  async read() { const a = await fetch('api/library'); if (!a.ok) throw new Error('RowSix has to be restarted once for the level editor'); const l = await a.json(); this.ok = true; this.can = l.edit; const old = this.lib; this.lib = l; for (const p of l.problems) console.warn('Library:', p); return old; }
+  /** After the rooms are built: remembers what is always there, and places the level. */
+  open() {
+    for (const r of Object.values(this.rooms)) { r.always = { lamps: r.lamps, seats: r.seats, interact: r.interact, colliders: r.colliders }; r.placed = { floors: [] }; for (const p of r.pieces || []) { p.zone = r.name; p.home = { at: p.at, turn: p.turn }; p.undo = matrixOf(p).invert(); this.fixed.set(p.id, p); this.things.set(p.id, { fixed: true, floors: [], spins: [], ...p }); } }
+    for (const i of this.lib.items) this.put(i, true); for (const r of Object.values(this.rooms)) this.settle(r.name);
+  }
+  model(id) { const m = this.lib.models[id]; return m?.file ? { name: id.replace(/-/g, ' '), group: 'Your models', on: 'floor', ...m, options: { solid: { name: 'You bump into it', is: true } }, parts: [] } : m; }
+  nameOf(i) { return i.name || this.fixed.get(i.id)?.name || this.model(i.model)?.name || i.model; }
+  /** Places a thing, or changes it. The shapes are only made again if they have to be. */
+  put(item, quiet) {
+    const t = this.things.get(item.id), r = this.rooms[item.zone]; if (!r) return;
+    if (t?.fixed) { this.items.set(item.id, item); this.move(t, item); t.group.visible = !item.gone; if (!quiet) this.settle(item.zone); return; }
+    const key = JSON.stringify([item.model, item.zone, item.set, this.stamp(item)]); let zone = null;
+    if (t && t.key === key) this.move(t, item); else {
+      if (t) { zone = t.zone; this.drop(t); }
+      const m = this.model(item.model); let n;
+      if (m?.file) { n = { group: new THREE.Group(), lamps: [], seats: [], solids: [], floors: [], spins: [], loads: [] }; n.loads.push(sculpture(m.file, this.lib.when[m.file], item.zone).then(({ group, size }) => { if (this.things.get(item.id) !== n) return; n.group.add(group); group.traverse(o => { if (o.isMesh) for (const k of [o.material].flat()) belongs(k, r); }); if (item.set?.solid !== false) n.solids.push({ x0: -size.x / 2, x1: size.x / 2, z0: -size.z / 2, z1: size.z / 2, y0: 0, y1: size.y }); this.settle(item.zone); }, e => { this.say?.(`${m.file} could not be shown: ${e.message}`); })); }
+      else try { n = build(m || LOST, m ? item.set : {}, item.zone, this.lib); } catch (e) { console.warn(item.model, e.message); this.say?.(`${this.nameOf(item)}: ${e.message}`); n = build(LOST, {}, item.zone, this.lib); }
+      Object.assign(n, { id: item.id, zone: item.zone, key }); this.things.set(item.id, n); r.group.add(n.group); n.group.traverse(o => { o.userData.thing = item.id; if (o.material) belongs(o.material, r); }); this.move(n, item);
+    }
+    this.items.set(item.id, item); if (!quiet) { this.settle(item.zone); if (zone && zone !== item.zone) this.settle(zone); }
+  }
+  /** Changes when the model or the picture itself was changed on disk. */
+  stamp(i) { const m = this.lib.models[i.model], set = { ...(m && !m.file ? defaults(m) : {}), ...i.set }; return [m?.file ? this.lib.when[m.file] : this.lib.when[i.model + '.json'], ...Object.values(set).map(v => this.lib.when[v]).filter(Boolean)]; }
+  move(t, i) { t.group.position.set(...i.at); t.group.rotation.set(...i.turn.map(v => v * RAD), 'YXZ'); t.group.scale.set(...(i.size || [1, 1, 1])); t.group.updateMatrix(); }
+  drop(t) { discard(t.group); this.things.delete(t.id); }
+  remove(id, quiet) { const t = this.things.get(id), i = this.items.get(id); this.items.delete(id); if (!t) return; if (t.fixed) { const f = this.fixed.get(id); this.move(t, f.home); t.group.visible = true; } else this.drop(t); if (!quiet) this.settle(t.zone || i.zone); }
+  /** The files changed: shows the level as it is there now. */
+  async again() { const was = this.lib; await this.read(); const now = new Set(this.lib.items.map(i => i.id)); for (const id of [...this.items.keys()]) if (!now.has(id)) this.remove(id, true); for (const i of this.lib.items) this.put(i, true); for (const r of Object.values(this.rooms)) this.settle(r.name); return JSON.stringify(was.room) !== JSON.stringify(this.lib.room); }
+
+  /** Works out for one room where everything ended up: seats, lamps, walls, floors, and what F does. */
+  settle(zone) {
+    const r = this.rooms[zone], add = { lamps: [], seats: [], interact: [], colliders: [], floors: [] }; r.group.updateMatrixWorld(true);
+    for (const t of this.things.values()) {
+      if (t.zone !== zone || !t.group.visible) continue; const i = this.items.get(t.id) || t, f = this.fixed.get(t.id), at = matrixOf(i.at ? i : f.home); if (f) at.multiply(f.undo);
+      const spot = (x, y, z) => V(x, y, z).applyMatrix4(at), e = at.elements, yaw = Math.atan2(e[8], e[10]);
+      for (const l of t.lamps) { const p = spot(...l.p), to = spot(l.p[0] + l.d[0], l.p[1] + l.d[1], l.p[2] + l.d[2]).sub(p); add.lamps.push({ ...l, p: p.toArray(), d: to.toArray() }); }
+      t.seats.forEach((s, k) => {
+        if (f) { if (!s.was) s.was = { x: s.x, y: s.y, z: s.z, yaw: s.yaw, exit: s.exit }; const w = s.was, p = spot(w.x, w.y, w.z), q = spot(w.exit.x, 0, w.exit.z); Object.assign(s, { x: p.x, y: p.y, z: p.z, yaw: w.yaw + yaw, exit: { x: q.x, z: q.z } }); s.world = r.group.localToWorld(p); add.seats.push(s); return; }
+        const p = spot(...s.p), turn = yaw + s.turn, q = V(Math.sin(turn), 0, Math.cos(turn)).multiplyScalar(.78).add(p);
+        add.seats.push({ x: p.x, y: p.y, z: p.z, id: `${zone}:${t.id}-${k}`, label: s.chair ? `seat ${k + 1}` : `the ${this.nameOf(i).toLowerCase()}`, on: s.chair ? 'in' : 'on', eye: 1.18, exit: { x: q.x, z: q.z }, yaw: r.group.rotation.y + turn + Math.PI, world: r.group.localToWorld(p.clone()) });
+      });
+      for (const n of t.interact || []) { const p = spot(n.x, n.y, n.z); add.interact.push({ ...n, x: p.x, y: p.y, z: p.z }); }
+      const walls = (list, into) => { for (const c of list) {
+        // Walls run along the axes, so a thing at an angle becomes a few small blocks that follow it.
+        const skew = Math.abs(Math.sin(yaw * 2)) > .06, nx = skew ? Math.min(24, Math.ceil((c.x1 - c.x0) / .45)) : 1, nz = skew ? Math.min(24, Math.ceil((c.z1 - c.z0) / .45)) : 1;
+        for (let a = 0; a < nx; a++) for (let b = 0; b < nz; b++) { const xs = [a, a + 1].map(k => c.x0 + (c.x1 - c.x0) * k / nx), zs = [b, b + 1].map(k => c.z0 + (c.z1 - c.z0) * k / nz), l = xs.flatMap(x => zs.flatMap(z => [spot(x, Math.max(-5, c.y0), z), spot(x, Math.min(12, c.y1), z)])), box = new THREE.Box3().setFromPoints(l); into.push({ x0: box.min.x, x1: box.max.x, z0: box.min.z, z1: box.max.z, y0: box.min.y, y1: box.max.y }); }
+      } };
+      walls(t.solids, add.colliders); const inv = at.clone().invert(); for (const c of t.floors) { const top = spot(c.x0, c.y1, c.z0).y, low = spot(c.x0, c.y0, c.z0).y; add.floors.push({ inv, c, top, low }); }
+      // The poster that starts the dance still does, wherever it hangs.
+      if (zone === 'lobby' && i.set?.picture === 'dont-press-f.svg') r.dancer = spot(0, -.4, .1);
+    }
+    r.seats = [...r.always.seats, ...add.seats]; r.interact = [...r.always.interact, ...add.interact]; r.solid = [...r.always.colliders, ...add.colliders]; r.placed.floors = add.floors;
+    if (add.lamps.length || r.lamps !== r.always.lamps) { const key = JSON.stringify(add.lamps); if (key !== r.lampKey) { r.lampKey = key; r.lamps = [...r.always.lamps, ...add.lamps]; r.lampMap?.t.dispose(); r.lampMap = null; r.relit = true; } }
+    this.changed?.(zone);
+  }
+  /** How high you stand at x, z of a room when you are at height y. Something you can walk under does not count. */
+  floor(r, x, z, ground, y) { let top = ground; for (const { inv, c, top: t, low } of r.placed?.floors || []) { if (t <= top || (y !== undefined && low > y + 1.6)) continue; P.set(x, t, z).applyMatrix4(inv); if (P.x >= c.x0 && P.x <= c.x1 && P.z >= c.z0 && P.z <= c.z1) top = t; } return top; }
+  update(dt) { for (const t of this.things.values()) if (t.spins?.length && this.rooms[t.zone].group.visible) for (const [g, v] of t.spins) g.rotation.y += v * RAD * dt; }
+}
+const LOST = { name: 'Missing', parts: [['box', 'paint:ff2fd0', .4, .4, .4, 0, 0, 0]] };

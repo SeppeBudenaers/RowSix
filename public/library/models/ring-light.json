@@ -1,0 +1,15 @@
+{
+  "name": "Ring lamp", "group": "Light", "on": "ceiling",
+  "options": {
+    "r": {"name":"Radius (m)","is":0.9,"min":0.3,"max":3,"step":0.05},
+    "drop": {"name":"Hangs down (m)","is":0.8,"min":0.1,"max":5,"step":0.1},
+    "light": {"name":"Light","is":"f2ecff"},
+    "power": {"name":"Brightness","is":16,"min":0,"max":50,"step":1}
+  },
+  "parts": [
+    ["ring","gloss:f1f2f4","r",0.055,0,"-drop",0,{"turn":[90,0,0]}],
+    ["ring","glow:$light:5","r",0.03,0,"-drop-.035",0,{"turn":[90,0,0]}],
+    ["repeat",3,"i",[["cyl","metal:9a9da3:.36",0.004,0.004,"drop","r*sin(i*120)","-drop","r*cos(i*120)",{"sides":8}]]],
+    ["lamp","$light","power",0,"-drop-.06",0,{"cone":[60,86],"reach":11}]
+  ]
+}

@@ -36,6 +36,7 @@ Add `?party=some-name` to the address for a separate cinema with its own program
 | G | ask whoever you look at to take their hat off; they press G to do it or N to refuse |
 | V | fill your view with the film; V again to go back |
 | Mouse wheel | zoom |
+| B | the level editor, only on the PC that RowSix runs on |
 
 With the tablet and the chat closed, the mouse looks around; with one of them open, you have the pointer. Esc closes
 them again. After switching windows the view follows the pointer right away, and your first click or key takes hold of
@@ -57,6 +58,25 @@ your name (not for Guest), so they also survive a new link.
 - **Deck Nine**: a starship with a button you should not press. The star chart picks one of six
   places to jump to, and everybody aboard travels along
 - **Starlite**: a fifties drive-in; pick a car. There are five models, each with its own horn (real recordings, credits in `public/sounds/README.md`)
+- **Room 5**: yours. Its size, its materials and everything in it come from the level editor
+
+## Level editor
+
+Double-click `Open level editor.bat`, or press B in a RowSix that runs on your own PC. It works while friends are walking
+around: they see every change. Friends themselves cannot edit.
+
+- **Place**: pick a model or a poster on the left and click where it goes. Floors, walls and other things all count.
+- **Change**: click a thing. Drag it, use Move, Turn and Size, or type exact numbers on the right, together with its colours,
+  number of seats and so on. Shift+click picks several, to line them up or spread them evenly.
+- **Posters**: drop an SVG on the window, or choose *Add your own files*. 3D models work the same way, as .glb.
+- **Rooms**: with nothing picked in Room 5, the right side sets its size, screen, walls, floor and light. The Rooms tab has
+  ready-made designs to start from.
+
+Move around with W A S D, E and Q for up and down, and the right mouse button to look. R turns, F flies to what you picked,
+Delete removes, Ctrl+D doubles, Ctrl+Z undoes. Changes are saved right away in `public/library/level.json`. The walls and
+doors of the lobby and the four halls are still code and cannot be moved.
+
+To add models or posters as files: [public/library/README.md](public/library/README.md).
 
 The show starts when the first person sits down. A film pauses when its room empties
 and resumes when somebody walks back in.
@@ -167,7 +187,8 @@ Anyone in a room can paste one in Movies. The computer that runs RowSix fetches 
 `server.py` serves the page and keeps everyone in sync. In `public/js`: `main.js` ties it
 together, `lobby.js`, `rooms.js` and `starship.js` build the spaces, `kit.js` has the shapes and materials they share,
 `grain.js` and `cook.js` make those materials on the spare processor cores while the page loads,
-`posters.js` draws the posters, `museum.js` the glass cases, `closet.js` the closet door, `garage.js` the cars with `cars.js` as the toolbox that shapes them, `secrets.js` the achievements, `eggs.js` the secrets themselves (spoilers), `bookshelf.js`, `vault.js`, `below.js` and `overtime.js` some of them, `beam.js` is the projector light,
+`posters.js` draws the posters beside the doors, `level.js` places everything from `public/library` with `recipe.js` for its parts,
+`editor.js` is the level editor, `studio.js` Room 5, `museum.js` the glass cases, `closet.js` the closet door, `garage.js` the cars with `cars.js` as the toolbox that shapes them, `secrets.js` the achievements, `eggs.js` the secrets themselves (spoilers), `bookshelf.js`, `vault.js`, `below.js` and `overtime.js` some of them, `beam.js` is the projector light,
 `show.js` the screen, `films.js` films from your own computer, `lamps.js` the lighting, `post.js` glow and reflections,
 `subs.js` subtitles, `lineup.js` lining them up, `subsapp.js` their controls, `chat.js` the messages, `socials.js` and `mylist.js` those two apps,
 `items.js` everything you can throw, `people.js` the visitors, `looks.js` their outfits, `character.js` the Character app, `audio.js` the sound effects.

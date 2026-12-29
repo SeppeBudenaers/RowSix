@@ -1,0 +1,11 @@
+{
+  "name": "Sound panel", "group": "Walls", "on": "wall",
+  "options": {
+    "cloth": {"name":"Cloth","is":"5a2434"},
+    "w": {"name":"Width (m)","is":1.2,"min":0.4,"max":4,"step":0.1},
+    "h": {"name":"Height (m)","is":2.4,"min":0.4,"max":6,"step":0.1}
+  },
+  "parts": [
+    ["cushion","fabric:$cloth","w","h",0.09,0,0,0.045,{"round":0.02,"puff":0.012}]
+  ]
+}

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 1090">
+<defs><linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="1090"><stop offset="0" stop-color="#2b1140"/><stop offset="0.333" stop-color="#a3315a"/><stop offset="0.667" stop-color="#ff8a4c"/><stop offset="1" stop-color="#ffd68a"/></linearGradient>
+<filter id="s2" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="12" flood-color="#000000" flood-opacity="0.667"/></filter></defs>
+<rect x="0" y="0" width="740" height="1090" fill="url(#g1)"/>
+<path d="M474 372L560 372" fill="none" stroke="rgb(255,255,255)" stroke-opacity="0.12" stroke-width="34" stroke-linecap="round"/>
+<path d="M460.1 424L534.5 467" fill="none" stroke="rgb(255,255,255)" stroke-opacity="0.2" stroke-width="34" stroke-linecap="round"/>
+<path d="M422 462.1L465 536.5" fill="none" stroke="rgb(255,255,255)" stroke-opacity="0.28" stroke-width="34" stroke-linecap="round"/>
+<path d="M370 476L370 562" fill="none" stroke="rgb(255,255,255)" stroke-opacity="0.36" stroke-width="34" stroke-linecap="round"/>
+<path d="M318 462.1L275 536.5" fill="none" stroke="rgb(255,255,255)" stroke-opacity="0.44" stroke-width="34" stroke-linecap="round"/>
+<path d="M279.9 424L205.5 467" fill="none" stroke="rgb(255,255,255)" stroke-opacity="0.52" stroke-width="34" stroke-linecap="round"/>
+<path d="M266 372L180 372" fill="none" stroke="rgb(255,255,255)" stroke-opacity="0.6" stroke-width="34" stroke-linecap="round"/>
+<path d="M279.9 320L205.5 277" fill="none" stroke="rgb(255,255,255)" stroke-opacity="0.68" stroke-width="34" stroke-linecap="round"/>
+<path d="M318 281.9L275 207.5" fill="none" stroke="rgb(255,255,255)" stroke-opacity="0.76" stroke-width="34" stroke-linecap="round"/>
+<path d="M370 268L370 182" fill="none" stroke="rgb(255,255,255)" stroke-opacity="0.84" stroke-width="34" stroke-linecap="round"/>
+<path d="M422 281.9L465 207.5" fill="none" stroke="rgb(255,255,255)" stroke-opacity="0.92" stroke-width="34" stroke-linecap="round"/>
+<path d="M460.1 320L534.5 277" fill="none" stroke="rgb(255,255,255)" stroke-opacity="1" stroke-width="34" stroke-linecap="round"/>
+<path d="M0 520L90 520L110 440L230 436L250 530L520 540L540 470L640 466L668 520L740 524L740 1090L0 1090" fill="#7a2a3a"/>
+<path d="M0 636Q370 590 740 640L740 1090L0 1090" fill="#3a1226"/>
+<path d="M622 660L622 470M622 580L568 580L568 520M622 550L676 550L676 500" fill="none" stroke="#1d0915" stroke-width="30" stroke-linecap="round"/>
+<path d="M366 478A66 13 0 1 1 234 478A66 13 0 1 1 366 478ZM282 436h36a14 14 0 0 1 14 14v14a14 14 0 0 1 -14 14h-36a14 14 0 0 1 -14 -14v-14a14 14 0 0 1 14 -14Z" fill="#1d0915"/>
+<path d="M325 496A25 25 0 1 1 275 496A25 25 0 1 1 325 496Z" fill="#1d0915"/>
+<path d="M262 520L338 520L352 624L248 624" fill="#1d0915"/>
+<path d="M280 610L266 706M320 610L334 706M264 536L234 590L262 610M336 536L366 590L338 610" fill="none" stroke="#1d0915" stroke-width="20" stroke-linecap="round"/>
+<path d="M88 762h564a8 8 0 0 1 8 8v0a8 8 0 0 1 -8 8h-564a8 8 0 0 1 -8 -8v0a8 8 0 0 1 8 -8Z" fill="#ffffff" fill-opacity="0.267"/>
+<path d="M88 762h532a8 8 0 0 1 8 8v0a8 8 0 0 1 -8 8h-532a8 8 0 0 1 -8 -8v0a8 8 0 0 1 8 -8Z" fill="#ff4a3d"/>
+<path d="M645 770A17 17 0 1 1 611 770A17 17 0 1 1 645 770Z" fill="#ff4a3d"/>
+<text x="370" y="900" font-family="Urbanist, sans-serif" font-weight="900" font-size="124" text-anchor="middle" fill="#fff" filter="url(#s2)">BUFFERING</text>
+<text x="370" y="962" font-family="Urbanist, sans-serif" font-weight="700" font-size="50" text-anchor="middle" fill="#ffd68a">A very slow western</text>
+<rect x="0" y="1002" width="740" height="88" fill="#000000" fill-opacity="0.627"/>
+<text x="370" y="1056" font-family="Urbanist, sans-serif" font-weight="700" font-size="32" text-anchor="middle" fill="#fff">99% finished. It has been 99% for years.</text>
+</svg>

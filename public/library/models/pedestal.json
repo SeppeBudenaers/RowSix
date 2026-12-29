@@ -1,0 +1,13 @@
+{
+  "name": "Pedestal", "group": "Decoration", "on": "floor",
+  "options": {
+    "color": {"name":"Colour","is":"d8d2c6"},
+    "h": {"name":"Height (m)","is":1,"min":0.2,"max":1.6,"step":0.05},
+    "w": {"name":"Width (m)","is":0.5,"min":0.2,"max":1.5,"step":0.05}
+  },
+  "parts": [
+    ["box","plaster:$color","w","h-.05","w",0,0,0,{"round":0.006}],
+    ["box","plaster:$color","w+.06",0.05,"w+.06",0,"h-.05",0,{"round":0.01}],
+    ["solid","w","h","w",0,0,0]
+  ]
+}

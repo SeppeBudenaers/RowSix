@@ -199,7 +199,7 @@ export function eggs(w) {
     }
     const l = c.began ? RICK_FOR - (w.now() - c.state.stamp) : 9; if (l <= 0) { E.clip = null; return 0; } return ease(clamp(Math.min(age, l) * 1.6));
   }
-  foyer.props.dance = dance; foyer.interact.push({ x: -17.9, y: 1.6, z: -6.29, box: [.3, 2, 1.4], reach: 2.8, label: () => left('dance') || E.clip ? null : 'Do not press this', act: a => { const m = Math.ceil((rest - clockS()) / 60); if (m > 0) a.say(`Already pressed. It needs ${m === 1 ? 'another minute' : `another ${m} minutes`} to recover.`); else a.prop('dance'); } });
+  foyer.props.dance = dance; foyer.interact.push({ get x() { return foyer.dancer?.x ?? 0; }, get y() { return foyer.dancer?.y ?? -50; }, get z() { return foyer.dancer?.z ?? 0; }, box: [1.2, 2, 1.2], reach: 2.8, label: () => left('dance') || E.clip ? null : 'Do not press this', act: a => { const m = Math.ceil((rest - clockS()) / 60); if (m > 0) a.say(`Already pressed. It needs ${m === 1 ? 'another minute' : `another ${m} minutes`} to recover.`); else a.prop('dance'); } });
   function stage(t) {
     const v = E.clip ? video() : 0; if (E.clip) { roll.visible = true; hole.visible = E.clip.seen; sheet.visible = !hole.visible; for (const m of [sheet, hole]) { m.scale.y = Math.max(.01, v); m.position.y = -1.4625 * m.scale.y; } if (!danced) { danced = 1; sg.fillStyle = '#020203'; sg.fillRect(0, 0, 640, 360); st.needsUpdate = true; } return; }
     hole.visible = false; sheet.visible = true; const l = left('dance'); roll.visible = l > 0; E.dancing = l > 0; if (!l) { danced = 0; return; } const k = clamp(Math.min((STAY.dance - l) * 1.6, l * 1.6)); sheet.scale.y = Math.max(.01, ease(k)); sheet.position.y = -1.4625 * sheet.scale.y; if (t - danced < 1 / 30) return; danced = t;

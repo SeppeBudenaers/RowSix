@@ -1,0 +1,16 @@
+{
+  "name": "Light box with letters", "group": "Walls", "on": "wall",
+  "options": {
+    "text": {"name":"Words ( | starts a new line)","is":"TONIGHT|SOMETHING GOOD"},
+    "w": {"name":"Width (m)","is":3,"min":1,"max":8,"step":0.1},
+    "h": {"name":"Height (m)","is":1,"min":0.4,"max":3,"step":0.1},
+    "frame": {"name":"Frame","is":"8c0f1c"}
+  },
+  "parts": [
+    ["box","gloss:$frame","w+.24","h+.24",0.18,0,"-h/2-.12",0.09,{"round":0.05}],
+    ["box","glow:fff4dc:1.25","w","h",0.01,0,"-h/2",0.181],
+    ["text","$text","w*.94","h*.86",0,0,0.189,{"color":"15120f"}],
+    ["repeat","floor(w/.2)+1","i",[["ball","glow:ffc878:6",0.022,"-w/2-.06+i*(w+.12)/floor(w/.2)","h/2+.06",0.185],["ball","glow:ffc878:6",0.022,"-w/2-.06+i*(w+.12)/floor(w/.2)","-h/2-.06",0.185]]],
+    ["lamp","ffd9a0",4,0,0,0.7,{"reach":4}]
+  ]
+}

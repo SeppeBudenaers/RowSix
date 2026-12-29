@@ -1,0 +1,34 @@
+// node public/library/check.mjs   reads every model, the level and the designs, and says what is wrong with them.
+import fs from 'fs';
+import { expand, defaults } from '../js/recipe.js';
+
+const here = new URL('.', import.meta.url), list = d => fs.existsSync(new URL(d, here)) ? fs.readdirSync(new URL(d, here)) : [], load = f => JSON.parse(fs.readFileSync(new URL(f, here), 'utf8'));
+const pictures = new Set(list('pictures/')), names = new Set(), models = {}; let bad = 0, items = 0;
+const ZONES = ['lobby', 'imax', 'palace', 'starship', 'drivein', 'studio'];
+const say = t => { bad++; console.log(t); };
+
+for (const f of list('models/')) {
+  const id = f.replace(/\.\w+$/, ''); names.add(id); if (!f.endsWith('.json')) continue;
+  try {
+    const m = models[id] = load('models/' + f);
+    if (!m.name || !m.group || !['floor', 'wall', 'ceiling'].includes(m.on)) say(`${f}: needs name, group, and on: floor, wall or ceiling`);
+    expand(m);
+    for (const [k, o] of Object.entries(m.options || {})) for (const v of o.min !== undefined ? [o.min, o.max] : o.pick || []) expand(m, { [k]: v });
+    for (const v of Object.values(defaults(m))) if (/\.(svg|png|jpg|webp)$/.test(v) && !pictures.has(v)) say(`${f}: there is no picture ${v}`);
+  } catch (e) { say(`${f}: ${e.message}`); }
+}
+for (const f of ['level.json', ...list('designs/').map(f => 'designs/' + f)]) {
+  if (!fs.existsSync(new URL(f, here))) continue;
+  try {
+    const seen = new Set();
+    for (const i of load(f).items) {
+      items++; if (seen.has(i.id)) say(`${f}: two things are called ${i.id}`); seen.add(i.id); if (!/^[a-z0-9-]{1,40}$/.test(i.id)) say(`${f}: the id ${i.id} may only have a-z, 0-9 and -`); if (!ZONES.includes(i.zone)) say(`${f}: ${i.id} is in ${i.zone}, which is not one of ${ZONES.join(', ')}`); if (![i.at, i.turn].every(v => v?.length === 3 && v.every(Number.isFinite))) say(`${f}: ${i.id} needs at and turn, three numbers each`);
+      if (i.id.startsWith('fixed-')) continue;
+      if (!names.has(i.model)) say(`${f}: ${i.id} uses ${i.model}, which is not in models`);
+      if (i.set?.picture && !pictures.has(i.set.picture)) say(`${f}: ${i.id} uses a missing picture, ${i.set.picture}`);
+      for (const k of Object.keys(i.set || {})) if (models[i.model] && !models[i.model].options?.[k]) say(`${f}: ${i.id} sets ${k}, which ${i.model} does not have`);
+    }
+  } catch (e) { say(`${f}: ${e.message}`); }
+}
+console.log(bad ? `${bad} to fix` : `All well: ${names.size} models, ${pictures.size} pictures, ${items} things placed`);
+process.exit(bad ? 1 : 0);

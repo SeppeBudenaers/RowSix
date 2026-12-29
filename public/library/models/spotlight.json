@@ -1,0 +1,15 @@
+{
+  "name": "Spotlight", "group": "Light", "on": "ceiling",
+  "options": {
+    "light": {"name":"Light","is":"ffe2bd"},
+    "tilt": {"name":"Tilt (°)","is":35,"min":0,"max":85,"step":1},
+    "power": {"name":"Brightness","is":16,"min":0,"max":60,"step":1}
+  },
+  "parts": [
+    ["box","paint:15161a",0.1,0.025,0.1,0,-0.025,0,{"round":0.008}],
+    ["cyl","paint:15161a",0.01,0.01,0.09,0,-0.11,0],
+    ["cyl","paint:15161a:.4",0.045,0.055,0.17,0,-0.225,0,{"turn":["-tilt",0,0]}],
+    ["ball","glow:$light:8",0.043,0,"-.14-.083*cos(tilt)",".083*sin(tilt)",{"squash":[1,0.35,1],"turn":["-tilt",0,0]}],
+    ["lamp","$light","power",0,"-.14-.1*cos(tilt)",".1*sin(tilt)",{"to":[0,"-.14-1.1*cos(tilt)","1.1*sin(tilt)"],"cone":[14,34],"reach":14}]
+  ]
+}

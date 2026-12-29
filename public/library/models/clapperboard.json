@@ -1,0 +1,13 @@
+{
+  "name": "Clapperboard", "group": "Decoration", "on": "floor",
+  "options": {
+    "text": {"name":"Words ( | starts a new line)","is":"ROWSIX|SCENE 5  TAKE 66"}
+  },
+  "parts": [
+    ["box","paint:15161a",0.5,0.34,0.02,0,0,0,{"round":0.006,"turn":[-12,0,0]}],
+    ["text","$text",0.44,0.2,0,0.14,0.0175,{"color":"ffffff","turn":[-12,0,0]}],
+    ["repeat",5,"i",[["box","paint:f4f2ea",0.05,0.05,0.006,"-.2+i*.1",0.277,-0.018,{"turn":[-12,0,0]}]]],
+    ["box","paint:15161a",0.5,0.05,0.02,-0.0075,0.4,-0.053,{"round":0.006,"turn":[-12,0,14]}],
+    ["repeat",5,"i",[["box","paint:f4f2ea",0.05,0.05,0.006,"-.0075+(i-2)*.1*cos(14)",".4+(i-2)*.1*sin(14)","-.043-(i-2)*.1*sin(14)*.208",{"turn":[-12,0,14]}]]]
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "name": "Cardboard figure", "group": "Decoration", "on": "floor",
+  "options": {
+    "picture": {"name":"Picture","is":"dont-press-f.svg"},
+    "w": {"name":"Width (m)","is":1.1,"min":0.3,"max":3,"step":0.05},
+    "h": {"name":"Height (m)","is":1.62,"min":0.3,"max":4,"step":0.05}
+  },
+  "parts": [
+    ["box","matte:b08a5a","w","h",0.02,0,0.02,0,{"turn":[-4,0,0]}],
+    ["picture","$picture","w","h",0,".02+h/2",0.0115,{"turn":[-4,0,0]}],
+    ["slab","matte:9a784c",0.012,[[0,0],[-0.42,0],[-0.06,"h*.6"],[0,"h*.6"]],-0.006,0,-0.04,{"turn":[0,-90,0]}],
+    ["solid","w","h",0.3,0,0,-0.12]
+  ]
+}

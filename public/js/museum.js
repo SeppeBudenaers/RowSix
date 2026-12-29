@@ -1,6 +1,6 @@
 // Props from films you know, behind glass, and the notices that hang around any real cinema.
 import * as THREE from 'three';
-import { Builder, mat, mats, neon, textTex, canvasTex, plane, halo, cushion } from './kit.js';
+import { Builder, mat, mats, neon, canvasTex, plane, halo, cushion } from './kit.js';
 import { lamp } from './lamps.js';
 
 const lathe = (pts, n = 40) => new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(...p)), n);
@@ -53,4 +53,3 @@ export function notice(group, steel, x, y, z, ry, w, h, lines, { bg = '#fffdf6',
   const map = canvasTex(Math.round(w * 1000), Math.round(h * 1000), (g, W, H) => { g.fillStyle = bg; g.fillRect(0, 0, W, H); g.textAlign = 'center'; g.textBaseline = 'middle'; const total = lines.reduce((a, l) => a + l[1] * 1.2, 0); let at = (H - total) / 2; for (const [t, size, color] of lines) { g.fillStyle = color || ink; g.font = `900 ${size}px Urbanist`; g.fillText(t, W / 2, at + size * .6, W * .9); at += size * 1.2; } });
   const g = new THREE.Group(), b = new Builder(g); b.box(steel, w + .05, h + .05, .024, 0, -h / 2 - .025, .012, { round: .006 }); b.flush(); g.add(plane(new THREE.MeshStandardMaterial({ map, roughness: .6, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: .1 }), w, h, 0, 0, .0265)); g.position.set(x, y, z); g.rotation.y = ry; group.add(g); return g;
 }
-export const neonWords = (group, text, font, color, w, h, x, y, z, ry) => { const m = new THREE.MeshBasicMaterial({ map: textTex(text, font, '#ffffff', { w: 2048, h: 2048 * h / w | 0 }), transparent: true, depthWrite: false }); m.color.setHex(color).multiplyScalar(3.6); group.add(plane(m, w, h, x, y, z, ry)); };

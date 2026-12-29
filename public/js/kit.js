@@ -48,7 +48,7 @@ export const texMat = (map, roughness = 0.85, more = {}) =>
 
 /** Laptop chips share the computer's own memory, so there every material gets half the detail: a quarter of the memory. */
 export const detail = { half: false };
-const crew = [], waiting = [], busy = new Map(), known = new Map(); let jobs = 0, finished = () => {};
+const crew = [], waiting = [], busy = new Map(), known = new Map(); let jobs = 0, alone = false, finished = () => {};
 /** Resolves once all materials that were handed out are done. */
 export const cooked = () => new Promise(done => { finished = () => { if (busy.size || waiting.length) return; for (const w of crew) w.terminate(); crew.length = 0; known.clear(); done(); }; finished(); });
 const fill = (textures, made) => textures.forEach((t, i) => { const [w, d] = made[i]; t.image = { data: new Uint8Array(d.buffer), width: w, height: w }; t.needsUpdate = true; });
@@ -60,7 +60,7 @@ function hire() {
     const w = new Worker(new URL('./cook.js', import.meta.url), { type: 'module' }); crew.push(w);
     w.onmessage = ({ data: [id, made] }) => { fill(busy.get(id).textures, made); busy.delete(id); w.job = null; next(w); };
     // Where helpers are not allowed, the page does the work itself.
-    w.onerror = () => { const j = w.job; w.job = null; crew.splice(crew.indexOf(w), 1); w.terminate(); if (j) { fill(j.textures, cook(j.name, j.args, detail.half)); busy.delete(j.id); } if (!crew.length) while (waiting.length) { const q = waiting.shift(); fill(q.textures, cook(q.name, q.args, detail.half)); } finished(); };
+    w.onerror = () => { alone = true; const j = w.job; w.job = null; crew.splice(crew.indexOf(w), 1); w.terminate(); if (j) { fill(j.textures, cook(j.name, j.args, detail.half)); busy.delete(j.id); } if (!crew.length) while (waiting.length) { const q = waiting.shift(); fill(q.textures, cook(q.name, q.args, detail.half)); } finished(); };
   }
 }
 function material(name, args) {
@@ -71,7 +71,7 @@ function material(name, args) {
       t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; return once(t);
     });
     if (!lean.on) fill(textures, cook(name, args, detail.half));
-    else { known.set(key, textures); if (!jobs && !crew.length) hire(); waiting.push({ id: ++jobs, name, args, textures }); const idle = crew.find(w => !w.job); if (idle) next(idle); else if (!crew.length) { waiting.pop(); fill(textures, cook(name, args, detail.half)); } }
+    else { known.set(key, textures); waiting.push({ id: ++jobs, name, args, textures }); if (!crew.length && !alone) hire(); const idle = crew.find(w => !w.job); if (idle) next(idle); else if (!crew.length) { waiting.pop(); fill(textures, cook(name, args, detail.half)); } }
   }
   return new THREE.MeshStandardMaterial({ map: textures[0], normalMap: textures[1], roughnessMap: textures[2], roughness: 1, metalness });
 }

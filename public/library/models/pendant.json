@@ -1,0 +1,17 @@
+{
+  "name": "Hanging lamp", "group": "Light", "on": "ceiling",
+  "options": {
+    "shade": {"name":"Shade","is":"1f5a4c"},
+    "light": {"name":"Light","is":"ffd2a0"},
+    "drop": {"name":"Cord (m)","is":1.2,"min":0.2,"max":6,"step":0.1},
+    "power": {"name":"Brightness","is":9,"min":0,"max":30,"step":0.5}
+  },
+  "parts": [
+    ["cyl","metal:b98235:.3",0.05,0.05,0.025,0,-0.025,0],
+    ["cyl","paint:111215",0.004,0.004,"drop-.02",0,"-drop",0,{"sides":8}],
+    ["lathe","gloss:$shade",[[0.018,0.2],[0.03,0.2],[0.05,0.17],[0.09,0.14],[0.17,0.06],[0.19,0],[0.184,0],[0.164,0.055],[0.085,0.13],[0.018,0.16]],0,"-drop-.19",0],
+    ["ball","glow:$light:7",0.042,0,"-drop-.11",0],
+    ["halo","$light",0.8,0,"-drop-.17",0,{"strength":0.3}],
+    ["lamp","$light","power",0,"-drop-.2",0,{"cone":[38,68],"reach":8}]
+  ]
+}

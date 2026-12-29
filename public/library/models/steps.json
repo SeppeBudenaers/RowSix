@@ -1,0 +1,13 @@
+{
+  "name": "Steps", "group": "Building", "on": "floor",
+  "options": {
+    "n": {"name":"Steps","is":3,"min":1,"max":20,"step":1},
+    "w": {"name":"Width (m)","is":1.2,"min":0.5,"max":10,"step":0.1},
+    "rise": {"name":"Height of a step (m)","is":0.15,"min":0.05,"max":0.35,"step":0.01},
+    "run": {"name":"Depth of a step (m)","is":0.32,"min":0.2,"max":1,"step":0.01},
+    "color": {"name":"Carpet","is":"2b2530"}
+  },
+  "parts": [
+    ["repeat","n","i",[["box","carpet:$color:$color","w","(i+1)*rise","run",0,0,"-(i+.5)*run"],["box","metal:9a9da3:.36","w",0.006,0.02,0,"(i+1)*rise","-i*run-.012"],["floor","w","(i+1)*rise","run",0,0,"-(i+.5)*run"]]]
+  ]
+}

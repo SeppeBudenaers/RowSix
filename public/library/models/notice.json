@@ -1,0 +1,15 @@
+{
+  "name": "Notice", "group": "Walls", "on": "wall",
+  "options": {
+    "text": {"name":"Words ( | starts a new line)","is":"PHONES OFF|yes, yours too"},
+    "ink": {"name":"Letters","is":"14204f"},
+    "paper": {"name":"Paper","is":"fffdf6"},
+    "w": {"name":"Width (m)","is":0.6,"min":0.15,"max":3,"step":0.01},
+    "h": {"name":"Height (m)","is":0.4,"min":0.1,"max":3,"step":0.01}
+  },
+  "parts": [
+    ["box","metal:9a9da3:.36","w+.05","h+.05",0.024,0,"-h/2-.025",0.012,{"round":0.006}],
+    ["box","matte:$paper","w","h",0.002,0,"-h/2",0.025],
+    ["text","$text","w*.92","h*.86",0,0,0.0275,{"color":"$ink"}]
+  ]
+}

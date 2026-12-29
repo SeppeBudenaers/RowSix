@@ -38,7 +38,7 @@ MAX_FILMS = 200
 VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 ITEMS = {"popcorn", "worm", "soda", "shake", "nachos", "sweets"}
 LOOK_PARTS = ("outfit", "skin", "hair", "tint", "beard", "hat", "glasses")
-SEAT_ID = re.compile(r"^(lobby|palace|imax|starship|drivein):\d{1,3}$")
+SEAT_ID = re.compile(r"^(lobby|palace|imax|starship|drivein|studio):(\d{1,3}|[a-z0-9-]{1,40}-\d{1,3})$")
 PART = 1024 * 1024                # shared films travel in pieces of this size
 MAX_FILE = 20 * 1024 ** 3
 MAX_FILES = 8                     # per party
@@ -61,6 +61,7 @@ PROGRAMMES = {
     "imax": ["WhWc3b3KhnY", "eRsGyueVLvQ", "_cMxraX_5RE", "aqz-KE-bpKQ"],
     "starship": ["R6MlUcmOul8", "UXqq0ZvbOnk", "Y-rmzh0PI3c", "TLkA0RELQ1g"],
     "drivein": ["uWiZxmClhdk", "mN0zPOpADL4", "PVGeM40dABA", "u9lj-c29dxI"],
+    "studio": ["aqz-KE-bpKQ", "R6MlUcmOul8", "WhWc3b3KhnY"],
 }
 
 
@@ -296,6 +297,154 @@ class Memory:
             cls.wrote = text
         except OSError as e:
             print("Could not save the queues:", e, flush=True)
+
+
+class Library:
+    """The level and everything that can stand in it: plain files in public/library, so that a designer, git and the editor
+    can all change them. A change made outside the editor shows up in every open cinema within two seconds."""
+    folder = PUBLIC / "library"
+    items, room, rev, told, stamp, late = {}, {}, "", "", None, None
+    KINDS = {".svg": "pictures", ".png": "pictures", ".jpg": "pictures", ".webp": "pictures", ".glb": "models"}
+    ZONES = ("lobby", *PROGRAMMES)
+
+    @staticmethod
+    def local(headers):
+        """Only the browser on this computer may change the level: not a friend, and not another website that is open here."""
+        host = headers.get("host", "").lower()
+        origin = headers.get("origin")
+        return (re.fullmatch(r"(localhost|127\.0\.0\.1|\[::1\])(:\d+)?", host) is not None
+                and not any(h in headers for h in ("cf-connecting-ip", "cf-ray", "x-forwarded-for", "x-forwarded-host", "forwarded"))
+                and (origin is None or urllib.parse.urlsplit(origin).netloc.lower() == host))
+
+    @classmethod
+    def tidy(cls, item):
+        """One thing in the level, with nothing in it that does not belong there. None if it makes no sense."""
+        if not isinstance(item, dict) or not re.fullmatch(r"[a-z0-9-]{1,40}", str(item.get("id"))) or item.get("zone") not in cls.ZONES:
+            return None
+        def three(key, low, high, default):
+            v = item.get(key)
+            return [round(number(x, low, high, default), 3) for x in v] if isinstance(v, list) and len(v) == 3 else [default] * 3
+        kept = {"id": item["id"], "model": re.sub(r"[^a-z0-9-]", "", str(item.get("model", "")))[:40], "zone": item["zone"],
+                "at": three("at", -100, 100, 0), "turn": three("turn", -360, 360, 0)}
+        if (size := three("size", .02, 50, 1)) != [1, 1, 1]:
+            kept["size"] = size
+        if isinstance(item.get("set"), dict):
+            kept["set"] = {k: v[:200] if isinstance(v, str) else v for k, v in list(item["set"].items())[:20]
+                           if re.fullmatch(r"\w{1,20}", str(k)) and (isinstance(v, (str, bool)) or isinstance(v, (int, float)) and math.isfinite(v))}
+        if item.get("name"):
+            kept["name"] = str(item["name"])[:40]
+        for flag in ("lock", "gone"):
+            if item.get(flag) is True:
+                kept[flag] = True
+        return kept
+
+    @classmethod
+    def shape(cls, room):
+        return {k: v[:40] if isinstance(v, str) else number(v, 0, 60) for k, v in list(room.items())[:20]
+                if re.fullmatch(r"\w{1,20}", str(k)) and isinstance(v, (str, int, float)) and not isinstance(v, bool)} if isinstance(room, dict) else {}
+
+    @classmethod
+    def look(cls):
+        """What is in the folder now. Reads the level again if somebody else wrote it."""
+        level, seen = cls.folder / "level.json", []
+        for f in sorted([level, *(cls.folder / "models").glob("*"), *(cls.folder / "pictures").glob("*"), *(cls.folder / "designs").glob("*")]):
+            try:
+                seen.append((f.name, f.stat().st_mtime_ns))
+            except OSError:
+                pass
+        stamp = dict(seen).get("level.json")
+        if stamp != cls.stamp and not cls.late:
+            try:
+                found = json.loads(level.read_text("utf-8"))
+                cls.items = {i["id"]: i for i in map(cls.tidy, found["items"]) if i}
+                if lost := [str(i)[:90] for i in found["items"] if not cls.tidy(i)]:
+                    print("Skipped in level.json, because the id or the room is not right:", *lost, sep="\n  ", flush=True)
+                cls.room, cls.stamp = cls.shape(found.get("room")), stamp
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                print("Could not read the level, so it stays as it was:", e, flush=True)
+                cls.stamp = stamp
+        cls.rev = hashlib.sha256(repr([x for x in seen if x[0] != "level.json"]).encode() + str(cls.stamp).encode()).hexdigest()[:12]
+        return cls.rev
+
+    @classmethod
+    def everything(cls):
+        cls.look()
+        models, problems = {}, []
+        for f in sorted((cls.folder / "models").glob("*")):
+            if f.suffix == ".json":
+                try:
+                    models[f.stem] = json.loads(f.read_text("utf-8"))
+                except (OSError, ValueError) as e:
+                    problems.append(f"{f.name}: {e}")
+            elif f.suffix == ".glb":
+                models.setdefault(f.stem, {"file": f.name})
+        names = lambda d, kinds: sorted(f.name for f in (cls.folder / d).glob("*") if f.suffix in kinds)
+        when = {f.name: f.stat().st_mtime_ns // 10 ** 6 for d in ("pictures", "models") for f in (cls.folder / d).glob("*")}
+        return {"rev": cls.rev, "models": models, "problems": problems, "pictures": names("pictures", (".svg", ".png", ".jpg", ".webp")),
+                "designs": [f[:-5] for f in names("designs", (".json",))], "when": when, "items": list(cls.items.values()), "room": cls.room}
+
+    @classmethod
+    def edit(cls, member, msg):
+        """Somebody moved, added or removed things. Everybody sees it, and the file follows a moment later."""
+        put = [i for i in map(cls.tidy, msg["put"][:400]) if i] if isinstance(msg.get("put"), list) else []
+        gone = [i for i in msg["del"][:2000] if isinstance(i, str) and cls.items.pop(i, None)] if isinstance(msg.get("del"), list) else []
+        put = [i for i in put if i["id"] in cls.items or len(cls.items) < 3000]
+        cls.items.update((i["id"], i) for i in put)
+        news = {"type": "edit", "put": put, "del": gone}
+        if isinstance(msg.get("room"), dict):
+            cls.room = news["room"] = cls.shape(msg["room"])
+        for party in parties.values():
+            party.send(news, skip=member)
+        if not cls.late:
+            cls.late = asyncio.get_running_loop().call_later(.8, cls.save)
+
+    @classmethod
+    def save(cls):
+        """One thing per line, so that git can show and merge what changed."""
+        if cls.late:
+            cls.late.cancel()
+        cls.late, path = None, cls.folder / "level.json"
+        line = lambda v: json.dumps(v, ensure_ascii=False, separators=(", ", ": "))
+        text = '{\n"room": ' + line(cls.room) + ',\n"items": [\n' + ",\n".join(map(line, cls.items.values())) + "\n]\n}\n"
+        try:
+            temp = path.with_suffix(".tmp")
+            temp.write_text(text, "utf-8", newline="\n")
+            temp.replace(path)
+            cls.stamp = path.stat().st_mtime_ns
+            cls.told = cls.look()
+        except OSError as e:
+            print("Could not save the level:", e, flush=True)
+
+    @classmethod
+    async def watch(cls):
+        cls.told = cls.look()
+        while True:
+            await asyncio.sleep(2)
+            if cls.late is None and cls.look() != cls.told:
+                cls.told = cls.rev
+                for party in parties.values():
+                    party.send({"type": "library", "rev": cls.rev})
+
+    @classmethod
+    async def receive(cls, reader, writer, headers, path):
+        """A picture or a model from the editor. The name on disk is made from the name of the file."""
+        name = urllib.parse.unquote(path.rsplit("/", 1)[-1])
+        stem, suffix = Path(name).stem, Path(name).suffix.lower().replace(".jpeg", ".jpg")
+        stem = re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-")[:36] or "file"
+        size = int(headers.get("content-length", "0") or 0)
+        if not cls.local(headers):
+            return respond(writer, 403, b"Only on the computer that runs RowSix")
+        if suffix not in cls.KINDS or not 0 < size <= (60 if suffix == ".glb" else 20) * 1024 ** 2:
+            return respond(writer, 400, b"Use SVG, PNG, JPG or WebP up to 20 MB, or GLB up to 60 MB")
+        body = await asyncio.wait_for(reader.readexactly(size), 180)
+        good = {".svg": b"<svg" in body.lower(), ".png": body[:8] == b"\x89PNG\r\n\x1a\n", ".jpg": body[:2] == b"\xff\xd8",
+                ".webp": body[:4] == b"RIFF" and body[8:12] == b"WEBP", ".glb": body[:4] == b"glTF"}[suffix]
+        if not good:
+            return respond(writer, 400, f"This is not a real {suffix[1:].upper()} file".encode())
+        folder = cls.folder / cls.KINDS[suffix]
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / (stem + suffix)).write_bytes(body)
+        respond(writer, 200, json.dumps({"name": stem + suffix}).encode(), "application/json")
 
 
 parties = {}
@@ -675,6 +824,7 @@ class Member:
         self.look = {}
         self.budget, self.budget_at = 60.0, time.time()
         self.langs = []     # languages of the browser, to find subtitles in
+        self.local = False  # on this computer, so allowed to change the level
 
     def write(self, data):
         if self.writer.is_closing():
@@ -873,6 +1023,9 @@ def handle(party, member, msg):
         if room in party.shows and not party.shows[room].started:
             party.shows[room].goto(party.shows[room].index, LEAD_IN)
             party.send_show(room)
+    elif kind == "edit":
+        if member.local:
+            Library.edit(member, msg)
     elif kind == "stand":
         member.seat = None
         party.send({"type": "seat", "id": member.id, "seat": None})
@@ -956,6 +1109,7 @@ async def websocket(reader, writer, headers, query):
 
     code = re.sub(r"[^a-z0-9-]", "", query.get("party", ["main"])[0].lower())[:24] or "main"
     member, party = Member(writer), None
+    member.local = Library.local(headers)
     try:
         while True:
             opcode, data = await asyncio.wait_for(read_frame(reader), 60)
@@ -986,7 +1140,7 @@ async def websocket(reader, writer, headers, query):
                 langs = msg.get("langs")
                 member.langs = [l for l in langs[:4] if isinstance(l, str) and re.match(r"^[a-z]{2}$", l)] if isinstance(langs, list) else []
                 party.members[member.id] = member
-                member.send({"type": "welcome", "id": member.id, "place": party.place, "magnets": MAGNETS, "now": time.time(), "lan": ONLINE_URL or LAN_URL, "online": ONLINE,
+                member.send({"type": "welcome", "id": member.id, "place": party.place, "magnets": MAGNETS, "library": Library.look(), "now": time.time(), "lan": ONLINE_URL or LAN_URL, "online": ONLINE,
                              "players": [m.info() for m in party.members.values() if m is not member],
                              "secrets": Memory.found.get(member.name.lower(), []), "best": Memory.best.get(code), "said": party.said,
                              "shows": {k: s.state() for k, s in party.shows.items()}})
@@ -1486,6 +1640,12 @@ async def client(reader, writer):
             await receive_part(reader, writer, headers, url.path, urllib.parse.parse_qs(url.query))
         elif url.path.startswith("/media/") and method == "GET":
             await send_film(reader, writer, headers, url.path)
+        elif url.path == "/api/library" and method == "GET":
+            body = json.dumps({**Library.everything(), "edit": Library.local(headers)}).encode()
+            squeeze = "gzip" in headers.get("accept-encoding", "")
+            respond(writer, 200, gzip.compress(body, 5) if squeeze else body, "application/json", "Content-Encoding: gzip\r\n" if squeeze else "")
+        elif url.path.startswith("/api/library/") and method == "PUT":
+            await Library.receive(reader, writer, headers, url.path)
         elif method != "GET":
             respond(writer, 405, b"Method not allowed")
         else:
@@ -1496,6 +1656,8 @@ async def client(reader, writer):
                 kind = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
                 tag, body, small = page(path)
                 more = f"ETag: {tag}\r\nVary: Accept-Encoding\r\n"
+                if path.suffix == ".svg":   # opened on its own, a drawing may not act as a page of this site
+                    more += "Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:\r\n"
                 # Cloudflare marks a tag as weak when it squeezes a page itself.
                 if tag in headers.get("if-none-match", ""):
                     respond(writer, 304, b"", kind, more)
@@ -1608,6 +1770,7 @@ async def main():
     ap.add_argument("--link", help="show this public link, from a tunnel that is already running")
     ap.add_argument("--no-magnets", action="store_true", help="nobody can add films from magnet links")
     ap.add_argument("--open", action="store_true", help="open the browser")
+    ap.add_argument("--edit", action="store_true", help="open the browser in the level editor")
     args = ap.parse_args()
     ONLINE, MAGNETS = args.online or bool(args.link), not args.no_magnets
     if args.link:
@@ -1619,8 +1782,8 @@ async def main():
     except OSError:
         print(f"Port {args.port} is in use, probably by a RowSix that is already open: http://localhost:{args.port}")
         print("Close that one first to switch between just you and friends, or pick another --port.")
-        if args.open:
-            webbrowser.open(f"http://localhost:{args.port}")
+        if args.open or args.edit:
+            webbrowser.open(f"http://localhost:{args.port}{'/?edit' if args.edit else ''}")
         return
     Memory.load(Path(__file__).resolve().parent / f".queues-{args.port}.json")
     # Whatever an earlier run left behind is of no use: its queues are gone.
@@ -1631,15 +1794,19 @@ async def main():
     if LAN_URL:
         print(f"For friends on your network:  {LAN_URL}", flush=True)
     print("Close this window or press Ctrl+C to stop.", flush=True)
-    if args.open:
-        webbrowser.open(f"http://localhost:{args.port}")
+    if args.open or args.edit:
+        webbrowser.open(f"http://localhost:{args.port}{'/?edit' if args.edit else ''}")
     mover, films = asyncio.create_task(broadcast_moves()), asyncio.create_task(projectionist())
+    library = asyncio.create_task(Library.watch())
     link = asyncio.create_task(tunnel(args.port)) if args.online and not args.link else None
     async with server:
         try:
             await server.serve_forever()
         finally:
             Memory.save()
+            if Library.late:
+                Library.save()
+            library.cancel()
             mover.cancel()
             films.cancel()
             torrents.Engine.stop()
