@@ -181,7 +181,7 @@ export function eggs(w) {
     for (const s of [-1, 1]) b.geo(mat(0xffffff, .2), new THREE.SphereGeometry(.105, 22, 16), s * .15, .3, -.36).geo(mat(0x0a0a0a, .2), new THREE.SphereGeometry(.045, 14, 10), s * .14, .3, -.45); b.flush(false);
     for (const s of [-1, 1]) { const a = new THREE.Group(), k = new Builder(a); a.position.set(s * .44, .02, -.1); k.geo(goo, new THREE.CapsuleGeometry(.075, .3, 8, 16), 0, -.05, -.16, 1.15).geo(goo, new THREE.SphereGeometry(.11, 18, 14), 0, .0, -.38); k.flush(false); slime.add(a); claws.push(a); }
     const b2 = new Builder(slime); b2.box(mat(0xf4f0e4, .5), .36, .03, .22, 0, -.2, -.56, { round: .01 }); for (let i = 0; i < 9; i++) b2.geo(mat(0xe5a63f, .7), new THREE.CylinderGeometry(.05, .05, .008, 3), -.12 + i % 3 * .12, -.15 + (i % 2) * .02, -.6 + Math.floor(i / 3) * .05, .6 + i, i); b2.flush(false);
-  } const glow = lamp(0, -5, 0, 0x6dff3c, 2.4, { reach: 5, kind: 'accent' }); D.lamps.push(glow);
+  } const glow = lamp(0, -5, 0, 0x6dff3c, 2.4, { reach: 5, kind: 'accent', roams: true }); D.lamps.push(glow);
   const way = new THREE.CatmullRomCurve3([[19, 4.2, -9], [13, 2.1, -5], [10.4, 1.75, -3.1], [6.4, 1.6, -5.5], [0, 1.7, -8], [-6.5, 1.9, -8.6], [-13, 1.7, -13], [-6.5, 1.9, -17], [0, 1.6, -17], [6.5, 1.8, -17], [13, 1.9, -12], [10.4, 1.75, -3.4], [14, 2.6, -8], [19, 4.6, -20]].map(p => V(...p))); let scare = 0, seenGhost = false, stole = 0, fled = false;
   /** Any horn at the drive-in. */
   E.honked = () => { if (slime.visible && !scare && here('drivein')) { scare = 2.4; fled = true; sfx.play('fright'); w.found('ghost'); w.note('It dropped the nachos and ran. Floated. Whatever it does.'); } };
@@ -225,7 +225,7 @@ export function eggs(w) {
     const l = left('snap'); crumble(l ? clamp(Math.min((STAY.snap - l) / 2.4, l / 2)) : 0); if (dust) { dustMat.uniforms.t.value = STAY.snap - l; if (!l || STAY.snap - l > 6) { dust.parent.remove(dust); dust.geometry.dispose(); dust = null; } }
     runBarry(dt, t); swords(dt, t); shark(dt); ride(dt); stage(t); drive(dt, t); haunt(dt, t); float(t); match(dt, t); books(dt, t); room.update(dt, t);
     const ringing = here('lobby') && round('ring') >= 0 && clockS() - answered > 20; if (ringing && t - rang > 2.4) { rang = t; sfx.play('ring', w.near(V(PX, 1.5, PZ))); } horn.rotation.z = ringing && t - rang < 1 ? Math.sin(t * 60) * .09 : 0; tray.visible = clockS() < offer;
-    if (here('drivein')) { glow.p = [slime.position.x, slime.visible ? slime.position.y : -5, slime.position.z]; glow.live = slime.visible; } party = Math.max(0, party - dt); beam.power = party ? 26 * (Math.sin(t * 22) > 0 ? 1 : .2) : 0; if (party) beam.c.setHSL(t * 1.7 % 1, 1, .55);
+    if (here('drivein')) { glow.p = [slime.position.x, slime.visible ? slime.position.y : -5, slime.position.z]; } party = Math.max(0, party - dt); beam.power = party ? 26 * (Math.sin(t * 22) > 0 ? 1 : .2) : 0; if (party) beam.c.setHSL(t * 1.7 % 1, 1, .55);
     blink = Math.max(0, blink - dt * .8); flash = Math.max(0, flash - dt * 1.1); F.uFlash.value = clamp(flash); F.uCode.value = damp(F.uCode.value, here('lobby') && left('code') ? 1 : 0, 4, dt); if (F.uCode.value < .004) F.uCode.value = 0; F.uYear.value = damp(F.uYear.value, here('drivein') && left('year') ? 1 : 0, 3, dt); if (F.uYear.value < .004) F.uYear.value = 0;
     E.dim = 1 - Math.sin(blink * Math.PI) * .97;
   };

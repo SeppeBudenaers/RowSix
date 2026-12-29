@@ -3,6 +3,17 @@
 import * as THREE from 'three';
 import { GLOW, dotTexture, rand } from './kit.js';
 
+/* The smoke reads its randomness from a small block of numbers instead of working it out 576 times for every point of light.
+ * The graphics card blends between eight neighbours by itself. The numbers are those the formula gave, so it is the same smoke. */
+const BLOCK = [64, 64, 128], SHIFT = [32, 16, 100];
+let block = null;
+function smoke() {
+  if (block) return block; const [X, Y, Z] = BLOCK, d = new Uint8Array(X * Y * Z), f = Math.fround, part = v => { v = f(f(f(v * f(.3183099)) + f(.1))); return f(f(v - Math.floor(v)) * 17); };
+  const xs = Array.from({ length: X }, (_, i) => part(i - SHIFT[0])), ys = Array.from({ length: Y }, (_, i) => part(i - SHIFT[1])), zs = Array.from({ length: Z }, (_, i) => part(i - SHIFT[2]));
+  for (let z = 0, i = 0; z < Z; z++) for (let y = 0; y < Y; y++) for (let x = 0; x < X; x++, i++) { const a = xs[x], b = ys[y], c = zs[z], v = f(f(f(a * b) * c) * f(f(a + b) + c)); d[i] = (v - Math.floor(v)) * 255 + .5; }
+  block = new THREE.Data3DTexture(d, X, Y, Z); block.format = THREE.RedFormat; block.minFilter = block.magFilter = THREE.LinearFilter; block.wrapS = block.wrapT = block.wrapR = THREE.RepeatWrapping; block.unpackAlignment = 1; block.needsUpdate = true; return block;
+}
+
 export class Beam {
   constructor(group, lens, screen, strength = 1) {
     this.lens = lens; this.screen = screen; this.strength = strength; this.level = 0;
@@ -16,16 +27,14 @@ export class Beam {
     g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
 
     this.uniforms = {
-      uFilm: { value: null }, uCam: { value: new THREE.Vector3() }, uLens: { value: lens },
+      uSmoke: { value: smoke() }, uFilm: { value: null }, uCam: { value: new THREE.Vector3() }, uLens: { value: lens },
       uScreen: { value: new THREE.Vector4(hw, hh, y, z) }, uTime: { value: 0 }, uLevel: { value: 0 },
     };
     const vertex = `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`;
     const fragment = `
       varying vec3 vP; uniform sampler2D uFilm; uniform vec3 uCam, uLens; uniform vec4 uScreen; uniform float uTime, uLevel;
-      float hash(vec3 p){ p = fract(p*.3183099+.1); p *= 17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
-      float noise(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f);
-        return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
-                   mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z); }
+      uniform highp sampler3D uSmoke;
+      float noise(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f); return texture(uSmoke, (i+f+vec3(32.5,16.5,100.5))/vec3(64.,64.,128.)).r; }
       float along(vec3 p){ return (uLens.z-p.z)/(uLens.z-uScreen.w); }
       // Signed distances to the six planes of the light pyramid: all positive means inside.
       void planes(vec3 p, out vec4 a, out vec2 b){

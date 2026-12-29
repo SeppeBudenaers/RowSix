@@ -1,7 +1,7 @@
 // IMAX, The Palace and Starlite; Deck Nine is in starship.js. Each is built in its own coordinates: you enter at the
 // origin and face -z, the screen hangs at the far end, the projector is above the door.
 import * as THREE from 'three';
-import { Builder, mat, mats, neon, glowMat, textTex, canvasTex, plane, halo, seatParts, strip, cushion, instanced, rand } from './kit.js';
+import { Builder, mat, mats, neon, glowMat, textTex, canvasTex, plane, halo, seatParts, strip, cushion, instanced, blocks, rand } from './kit.js';
 import { lamp } from './lamps.js';
 import { station } from './items.js';
 
@@ -59,7 +59,7 @@ export function seating(r, style, spots, m, pitch, eye = 1.18) {
   r.seats = spots.map((s, i) => ({ ...s, id: `${r.name}:${i}`, label: 'ABCDEFGHIJKLMN'[s.row] + s.col, eye, exit: { x: s.x, z: s.z - 0.74 } }));
   const { arm, ...parts } = seatParts(style, pitch), arms = new Map();
   for (const s of spots) for (const k of [-.5, .5]) { const x = s.x + k * pitch; arms.set(`${s.row} ${Math.round(x * 50)}`, { x, y: s.y, z: s.z }); }
-  for (const [list, at] of [[parts, spots], [arm, [...arms.values()]]]) for (const k in list) r.group.add(instanced(list[k], k === 'well' ? WELL : m[k], at, k !== 'glow' && k !== 'well'));
+  for (const [list, at] of [[parts, spots], [arm, [...arms.values()]]]) for (const some of blocks(at)) for (const k in list) r.group.add(instanced(list[k], k === 'well' ? WELL : m[k], some, k !== 'glow' && k !== 'well'));
 }
 
 /** Recessed ceiling spot: the light, its glowing lens and a trim ring. */

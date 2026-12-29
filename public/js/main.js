@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { useLamps, dimLamps, lampUniforms } from './lamps.js';
-import { detail, clamp, damp } from './kit.js';
+import { detail, lean, cooked, clamp, damp } from './kit.js';
 import { DOOR, imax, palace, drivein } from './rooms.js';
 import { starship } from './starship.js';
 import { LOBBY, SHOP, VAULT, VENUES, lobby } from './lobby.js';
@@ -33,6 +33,8 @@ const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, 
 const CARD = (() => { try { const gl = renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'), s = String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); return (/^ANGLE \([^,]*, ([^,]*)/.exec(s)?.[1] || s).replace(/ \(0x[0-9a-f]+\)| Direct3D.*| vs_.*/gi, '').trim(); } catch { return ''; } })();
 const lite = new URLSearchParams(location.search).has('lite') || (/Intel|Radeon\s*(\(TM\))?\s*(Vega|\d{3}M|Graphics)|Adreno|Mali/i.test(CARD) && !/Arc\S* [AB]\d/i.test(CARD)); detail.half = lite;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.localClippingEnabled = true;
+// Pictures that never change live on the graphics card alone. Should Windows ever take the card away and give it back, start afresh.
+$('view').addEventListener('webglcontextrestored', () => location.reload());
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x020103);
 const camera = new THREE.PerspectiveCamera(68, 1, 0.08, 260); camera.rotation.order = 'YXZ'; scene.add(camera);
 const post = new Post(renderer), mirror = new Mirror();
@@ -81,17 +83,20 @@ function build() {
 }
 
 /** Photographs each room from its middle, twice, so that light bounces off its own walls. */
-function capture() {
+async function capture() {
   const rt = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), cam = new THREE.CubeCamera(.1, 220, rt), pm = new THREE.PMREMGenerator(renderer);
   hemi.intensity = 0; key.intensity = 0; renderer.shadowMap.autoUpdate = false; lampUniforms.uOutside.value = 1; mirror.uniforms.uMirrorOn.value = 0;
+  // Every shader is made here, all at once and in the background, with a black room to reflect until the real one is photographed.
+  for (let k = 0; k < 6; k++) { renderer.setRenderTarget(rt, k); renderer.clear(); } const dark = pm.fromCubemap(rt.texture).texture; scene.environment = dark;
+  for (const r of Object.values(rooms)) { const mats = new Set(); r.group.traverse(o => { if (o.material?.isMeshStandardMaterial) mats.add(o.material); }); r.mats = [...mats]; for (const m of r.mats) { m.envMap = dark; m.envMapIntensity = 1; } r.group.visible = true; }
+  renderer.setRenderTarget(post.main); await renderer.compileAsync(scene, camera); renderer.setRenderTarget(null);
   for (const r of Object.values(rooms)) {
     for (const o of Object.values(rooms)) o.group.visible = o === r;
     if (beams[r.name]) for (const m of [beams[r.name].mesh, beams[r.name].dust, beams[r.name].flare]) m.visible = false;
     r.update(0, 0, { house: 1, show: false, steer: 0, sound() {}, say() {}, lock() {} });
     if (r === foyer) useLamps(r, null); else useLamps(null, r); dimLamps((q, k) => q.level(k, 1));
-    const mats = new Set(); r.group.traverse(o => { if (o.material?.isMeshStandardMaterial) mats.add(o.material); }); r.mats = [...mats];
     cam.position.copy(r.group.localToWorld(new THREE.Vector3(...r.envAt)));
-    for (let bounce = 0; bounce < 2; bounce++) { cam.update(renderer, scene); const env = pm.fromCubemap(rt.texture).texture; for (const m of r.mats) { m.envMap = env; m.envMapIntensity = 1; m.needsUpdate = !bounce; } r.env = env; }
+    for (let bounce = 0; bounce < 2; bounce++) { cam.update(renderer, scene); const env = pm.fromCubemap(rt.texture).texture; for (const m of r.mats) m.envMap = env; r.env = env; }
   }
   renderer.shadowMap.autoUpdate = false; scene.environment = foyer.env; rt.dispose();
 }
@@ -812,6 +817,14 @@ function board() {
 }
 
 const camLocal = new THREE.Vector3(), clock = new THREE.Clock();
+/** One number for everything that throws a shadow and where it is. While it stays the same, so do the shadows. */
+let stood = 0; const word = new Float32Array(1), wordBits = new Uint32Array(word.buffer);
+function stillness() {
+  let h = key.shadow.map ? 7 : 1; const add = v => { word[0] = v; h = Math.imul(h ^ wordBits[0], 16777619) + (h >>> 15) | 0; }, place = m => { for (let i = 0; i < 15; i++) if (i % 4 !== 3) add(m.elements[i]); };
+  place(key.matrixWorld); place(key.target.matrixWorld); add(key.angle);
+  scene.traverseVisible(o => { if (!o.isMesh || !o.castShadow) return; add(o.id); place(o.matrixWorld); add(o.geometry.attributes.position.version + o.geometry.drawRange.count % 1e6); if (o.isInstancedMesh) { add(o.count); add(o.instanceMatrix.version); } });
+  return h;
+}
 let floors = null, elapsed = 0, slow = 0, frames = 0, lowered = false, raised = false;
 function frame() {
   const dt = Math.min(clock.getDelta(), .1), t = elapsed += dt;
@@ -864,7 +877,9 @@ function frame() {
   if (++frames % 12 === 0) {
     const l = {}; if (me.zone === 'lobby') l.lobby = .1; else { l[me.zone] = me.zone === 'drivein' ? .035 : .1; const r = rooms[me.zone], d = r.group.worldToLocal(lp.copy(camera.position)).distanceTo(r.lens); l.projector = shows[me.zone]?.playing ? .2 / (1 + d * .55) : 0; } sfx.ambience(l);
   }
-  renderer.shadowMap.needsUpdate = frames % 2 === 0;
+  // Places are worked out once for the mirror, the shadows and the picture together.
+  scene.updateMatrixWorld();
+  if (frames % 2 === 0 && key.castShadow) { const s = stillness(); renderer.shadowMap.needsUpdate = s !== stood; stood = s; } else renderer.shadowMap.needsUpdate = false;
   const wet = !low && rooms[me.zone].mirror; mirror.uniforms.uMirrorOn.value = wet ? 1 : 0;
   if (wet) {
     const r = rooms[me.zone], g = r.ghost, film = g && slides[me.zone].want === 'film'; floors ??= Object.values(rooms).flatMap(q => q.mirror ? q.group.children.filter(m => m.material === q.mirror) : []); for (const m of floors) m.visible = false; hand.visible = false;
@@ -908,7 +923,7 @@ $('enter').onsubmit = e => {
 async function start() {
   // Signs are painted onto textures, so their lettering has to be here first.
   await Promise.race([Promise.all(['400 40px Limelight', '400 40px Michroma', '400 40px Yellowtail', '600 40px Urbanist', '700 40px Urbanist', '800 40px Urbanist', '900 40px Urbanist'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 5000))]).catch(() => {});
-  build(); makeHand();
+  lean.on = true; build(); makeHand(); lean.on = false; await cooked();
   for (const g of hand.userData.grip) g.castShadow = false;
   show = new Show($('film'), camera, { now, notice: note, ended: (room, rev) => { if (room === me.zone) send({ type: 'ctl', room, op: 'ended', rev }); },
     loaded: (room, rev) => { if (room === me.zone) send({ type: 'ctl', room, op: 'loaded', rev }); } });
@@ -917,13 +932,11 @@ async function start() {
   // A tab in the background draws nothing, but must keep up with the film.
   setInterval(() => { if (mode !== 'start' && performance.now() - drawn > 400) { chooseFilm(); show.sync(); } }, 500);
   quality();
-  // Compile everything up front: no hitch at the first door.
   for (const r of Object.values(rooms)) if (r.mirror) polish(r.mirror, mirror);
-  secrets.hide(); capture(); zoneShown = null;
+  secrets.hide(); await capture(); zoneShown = null;
   // Door leaves are seen from both sides, so they stand on their own once photographed.
   for (const d of Object.values(foyer.doors)) { d.both = new THREE.Group(); d.both.position.copy(d.group.position); d.both.rotation.copy(d.group.rotation); for (const l of d.leaves) d.both.add(l.pivot); scene.add(d.both); }
- for (const r of Object.values(rooms)) r.group.visible = true; renderer.compile(scene, camera);
-  renderer.setAnimationLoop(paced);
+  scene.matrixWorldAutoUpdate = false; renderer.setAnimationLoop(paced);
   $('go').disabled = false; $('go').textContent = 'Go in';
 }
 window.rowsix = { get ratio() { return ratio; }, set ratio(v) { ratio = v; resize(); }, set low(v) { low = v; quality(); }, draw: () => { frame(); const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }, look3: (x, y, z, yaw, pitch = 0) => { me.seat = null; me.pos.set(x, y, z); me.y = y; me.yaw = yaw; me.pitch = pitch; me.vx = me.vz = 0; me.zone = zoneAt(x, z); }, foyer: () => foyer, hold, throwHeld, bite, act, hand, shareFilm, get target() { return target; }, set wind(v) { wind = v; winding = v > 0; }, post, mirror, scene, get toss() { return toss; }, send, me, rooms, people, shows, get show() { return show; }, frame, camera, renderer, now, get secrets() { return secrets; }, awards, note };

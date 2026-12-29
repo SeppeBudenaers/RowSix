@@ -4,6 +4,9 @@ import { canvasTex, damp } from './kit.js';
 import { figure, tidy } from './looks.js';
 import { makeItem } from './items.js';
 
+/** Clears up the shapes made for this one visitor. What they hold is shared, so that is let go first. */
+const unweld = (root, item) => { item?.removeFromParent(); root.traverse(o => { if (o.userData.welded) o.geometry.dispose(); }); };
+
 export class Person {
   constructor(info, scene) {
     Object.assign(this, { id: info.id, name: info.name, color: info.color, zone: info.zone, seat: info.seat });
@@ -14,14 +17,14 @@ export class Person {
   }
   /** Changes clothes on the spot; what they hold stays in their hand. */
   dress(look, color) {
-    const old = this.fig, f = this.fig = figure(this.look = tidy(look, color)), item = this.item; if (old) { this.group.remove(old.root); this.group.remove(this.tag); this.tag.material.map.dispose(); this.tag.material.dispose(); }
+    const old = this.fig, f = this.fig = figure(this.look = tidy(look, color), true), item = this.item; if (old) { unweld(old.root, item); this.group.remove(old.root); this.group.remove(this.tag); this.tag.material.map.dispose(); this.tag.material.dispose(); }
     this.color = color; this.upper = f.upper; this.head = f.head; this.arms = f.arms; this.legs = f.legs; this.group.add(f.root); if (item) f.upper.add(item);
-    this.tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: nameTex(this.name, color), transparent: true, depthWrite: false })); this.tag.scale.set(.9, .225, 1); this.group.add(this.tag); this.seated = null;
+    this.tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: nameTex(this.name, color), transparent: true, depthWrite: false })); this.tag.scale.set(.9, .225, 1); this.tag.renderOrder = 6; this.group.add(this.tag); this.seated = null;
   }
   hold(kind, flavor) { if (this.item) this.upper.remove(this.item); this.item = null; if (kind) { this.item = makeItem(kind, true, flavor); this.item.traverse(o => { o.castShadow = false; }); this.upper.add(this.item); } }
   say(text, big) {
     if (this.bubble) { this.group.remove(this.bubble); this.bubble.material.map.dispose(); this.bubble.material.dispose(); }
-    const b = this.bubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: bubbleTex(text, big), transparent: true, depthWrite: false }));
+    const b = this.bubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: bubbleTex(text, big), transparent: true, depthWrite: false })); b.renderOrder = 6; // over the title card on the screen
     b.scale.set(big ? .6 : 2, big ? .6 : .5, 1); b.position.y = 2.4 + (this.high || 0); this.group.add(b); this.bubbleT = big ? 2.4 : 6;
   }
   update(dt, t, seat, visible, dark) {
@@ -51,7 +54,7 @@ export class Person {
     if (this.bubble && (this.bubbleT -= dt) < 0) { this.group.remove(this.bubble); this.bubble.material.map.dispose(); this.bubble.material.dispose(); this.bubble = null; }
     if (this.bubble) this.bubble.position.y = 2.4 + this.high + Math.sin(t * 3) * .02;
   }
-  remove() { this.bubble?.material.map.dispose(); this.group.parent?.remove(this.group); this.tag.material.map.dispose(); }
+  remove() { unweld(this.fig.root, this.item); this.bubble?.material.map.dispose(); this.group.parent?.remove(this.group); this.tag.material.map.dispose(); }
 }
 
 const nameTex = (name, color) => canvasTex(512, 128, g => {

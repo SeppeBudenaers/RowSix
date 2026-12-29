@@ -1,7 +1,7 @@
 // Things you can hold, and what happens when you throw them: small rigid bodies
 // that tumble, bounce off seats, walls and people, and spill what is inside.
 import * as THREE from 'three';
-import { mat, canvasTex, instanced, Builder, cushion, rand, clamp } from './kit.js';
+import { mat, canvasTex, instanced, Builder, cushion, rand, clamp, weld } from './kit.js';
 
 /** One popped kernel: petals of foam curling away from a golden hull. */
 export function popGeo(detail = 1) {
@@ -104,12 +104,12 @@ export const ITEMS = {
   nachos: { r: .11, h: .035, mass: .25, eat: 'crunch', get: 'popcorn', name: 'nachos', spill: 'chip', count: 40, bites: 12, sign: 'nachos' },
   sweets: { r: .06, h: .1, mass: .3, eat: 'chew', get: 'rustle', name: 'a bag of sweets', spill: 'sweet', count: 90, bites: 14, sign: 'sweets' },
 };
-/** Copies share their shapes; `low` is for shelves, other visitors and things in the air. */
+/** Copies share their shapes; `low` is for shelves, other visitors and things in the air, `full` for what never runs low. */
 const molds = new Map();
-export function makeItem(kind, low = false, flavor = 0) {
-  const key = kind + low + flavor;
+export function makeItem(kind, low = false, flavor = 0, full = false) {
+  const key = kind + low + flavor + full;
   if (!molds.has(key)) {
-    const made = make[kind](low, flavor), [g, parts = [], pour] = Array.isArray(made) ? made : [made], all = []; g.traverse(o => all.push(o));
+    const made = make[kind](low, flavor), [g, parts = [], pour] = Array.isArray(made) && !full ? made : [Array.isArray(made) ? made[0] : made], all = []; weld(g, parts); g.traverse(o => all.push(o));
     molds.set(key, { g, at: parts.map(p => all.indexOf(p)), pour });
   }
   const m = molds.get(key), copy = m.g.clone(true); if (m.pour) { const all = []; copy.traverse(o => all.push(o)); const parts = m.at.map(i => all[i]); copy.userData.fill = k => m.pour(parts, k); }
@@ -126,7 +126,7 @@ export function morsel(kind) {
 export function station(room, group, kind, x, y, z, { row = 3, gap = .24, turn = 0, box = [1.2, 1.1, .8], reach = 3.2, sign = .62 } = {}) {
   const d = ITEMS[kind], root = new THREE.Group(); root.position.set(x, y, z); root.rotation.y = turn; group.add(root); const items = [], base = kind === 'nachos' ? .037 : .1, big = 1.25;
   const wide = row * gap + .14, tray = mesh(new THREE.BoxGeometry(wide, .012, .3), mat(0x15171c, .25, .4), 0, .006); tray.receiveShadow = true; const glow = new THREE.MeshBasicMaterial({ color: 0xffb52a }), rim = new THREE.Mesh(new THREE.BoxGeometry(wide, .006, .008), glow); rim.position.set(0, .012, .152); root.add(tray, rim);
-  for (let i = 0; i < row; i++) { const g = makeItem(kind, true, FLAVORS[kind] ? i % 4 : 0); g.scale.setScalar(big); g.position.set((i - (row - 1) / 2) * gap, .012 + base * big, 0); g.rotation.y = i * .7 + .4; g.userData.y = g.position.y; g.traverse(o => { o.castShadow = false; }); root.add(g); items.push(g); }
+  for (let i = 0; i < row; i++) { const g = makeItem(kind, true, FLAVORS[kind] ? i % 4 : 0, true); g.scale.setScalar(big); g.position.set((i - (row - 1) / 2) * gap, .012 + base * big, 0); g.rotation.y = i * .7 + .4; g.userData.y = g.position.y; g.traverse(o => { o.castShadow = false; }); root.add(g); items.push(g); }
   const text = canvasTex(1024, 256, (c, w, h) => { c.fillStyle = '#0d1b4c'; c.beginPath(); c.roundRect(6, 6, w - 12, h - 12, 46); c.fill(); c.fillStyle = '#fff'; c.font = '900 150px Urbanist'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(d.sign, w / 2, h * .53, 900); }), board = new THREE.MeshBasicMaterial({ map: text, transparent: true, side: THREE.DoubleSide }), plate = new THREE.Mesh(new THREE.PlaneGeometry(.72, .18), board); plate.position.set(0, sign, -.06); root.add(plate);
   for (const s of [-1, 1]) root.add(mesh(new THREE.CylinderGeometry(.006, .006, sign - .06, 8), mat(0xb9bcc2, .3, 1), s * .3, (sign - .06) / 2, -.065));
   // Every item rises, turns and lights its own spot when it is the one you point at.

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { mat, mats, canvasTex } from './kit.js';
+import { mat, mats, canvasTex, weld } from './kit.js';
 
 export const COLORS = { '#c8374a': 'Red', '#e8a33c': 'Yellow', '#3f9d6b': 'Green', '#2f86b8': 'Blue', '#7b55b5': 'Purple', '#e88fb4': 'Pink', '#d9d0bd': 'Cream', '#4a5266': 'Graphite' };
 export const SKIN = { porcelain: '#f3cdb2', sand: '#e6b58f', honey: '#d9a884', amber: '#b97f55', chestnut: '#8d5a3a', ebony: '#5b3927' };
@@ -203,7 +203,7 @@ export function ownArm(look) { const d = DRESS[look.outfit](look.color), skin = 
  * Builds { root, upper, head, arms, legs } plus what the walk needs to know: `away` hides in a chair,
  * `lap` shows in a chair, `stride` shortens the step under a long dress, `tall` is how far a hat sticks out above the head.
  */
-export function figure(raw) {
+export function figure(raw, welded = false) {
   const look = { ...raw, tint: HAIR_COLORS[raw.tint] }, d = DRESS[raw.outfit](raw.color), skin = flat(SKIN[raw.skin], .8), hat = HAT[raw.hat], root = new THREE.Group(), upper = new THREE.Group(), away = [], bare = k => d.bare?.includes(k);
   const joint = (p, x, y, z) => { const k = new THREE.Group(); k.position.set(x, y, z); p.add(k); return k; };
   const add = (p, geo, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const k = new THREE.Mesh(geo, m); k.position.set(x, y, z); k.rotation.set(rx, ry, rz); k.castShadow = !m.transparent; k.receiveShadow = true; p.add(k); return k; };
@@ -227,7 +227,7 @@ export function figure(raw) {
     lap = joint(root, 0, 0, 0); lap.visible = false; add(lap, box(.41, .2, .56, .075), m, 0, .875, -.2); if (long) add(lap, box(.41, .5, .17, .06), m, 0, .66, -.44);
   }
   d.on?.({ up: into(upper), back: (...a) => { const k = add(upper, ...a); away.push(k); return k; }, arm: (s, ...a) => add(limbs[(s + 1) / 2].lower, ...a), upper: (s, ...a) => add(limbs[(s + 1) / 2], ...a), leg: (s, part, ...a) => add(part === 'a' ? legs[(s + 1) / 2] : legs[(s + 1) / 2].lower, ...a) });
-  root.add(upper);
+  root.add(upper); if (welded) weld(root, [upper, head, ...limbs, ...limbs.map(l => l.lower), ...legs, ...legs.map(l => l.lower), ...away, ...(lap ? [lap] : [])]);
   return { root, upper, head, arms: limbs, legs, away, lap, reach: at - .232, stride: d.skirt ? .34 : 1, tall: hat?.tall || 0,
     sit(seated) { for (const k of away) k.visible = !seated; if (lap) lap.visible = seated; } };
 }

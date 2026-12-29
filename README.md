@@ -151,6 +151,7 @@ the window. It joins the queue like any other video.
 
 `server.py` serves the page and keeps everyone in sync. In `public/js`: `main.js` ties it
 together, `lobby.js`, `rooms.js` and `starship.js` build the spaces, `kit.js` has the shapes and materials they share,
+`grain.js` and `cook.js` make those materials on the spare processor cores while the page loads,
 `posters.js` draws the posters, `museum.js` the glass cases, `closet.js` the closet door, `secrets.js` the achievements, `eggs.js` the secrets themselves (spoilers), `bookshelf.js` and `vault.js` two of them, `beam.js` is the projector light,
 `show.js` the screen, `films.js` films from your own computer, `lamps.js` the lighting, `post.js` glow and reflections,
 `subs.js` subtitles, `lineup.js` lining them up, `subsapp.js` their app, `friends.js` and `mylist.js` those two apps,

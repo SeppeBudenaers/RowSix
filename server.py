@@ -9,6 +9,7 @@ import asyncio
 import collections
 import difflib
 import base64
+import gzip
 import hashlib
 import json
 import math
@@ -1211,10 +1212,23 @@ async def playlist(query):
     return lists[key][1]
 
 
-def respond(writer, status, body, kind="text/plain; charset=utf-8"):
-    reason = {200: "OK", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 503: "Service Unavailable"}[status]
+pages = {}    # path -> (when it changed, its tag, as it is, squeezed)
+
+
+def page(path):
+    """A file of the site, squeezed for the trip and with a tag, so that a browser only fetches again what changed."""
+    info = path.stat()
+    stamp = (info.st_mtime_ns, info.st_size)
+    if path not in pages or pages[path][0] != stamp:
+        body = path.read_bytes()
+        pages[path] = (stamp, f'"{hashlib.sha256(body).hexdigest()[:20]}"', body, gzip.compress(body, 6))
+    return pages[path][1:]
+
+
+def respond(writer, status, body, kind="text/plain; charset=utf-8", more=""):
+    reason = {200: "OK", 304: "Not Modified", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 503: "Service Unavailable"}[status]
     writer.write((f"HTTP/1.1 {status} {reason}\r\nContent-Type: {kind}\r\nContent-Length: {len(body)}\r\n"
-                  "Cache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\n"
+                  "Cache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\n" + more +
                   # YouTube refuses to play in pages that hide where they are.
                   "Referrer-Policy: strict-origin-when-cross-origin\r\nConnection: close\r\n\r\n").encode() + body)
 
@@ -1325,7 +1339,15 @@ async def client(reader, writer):
                 path = PUBLIC / "index.html"
             if path.is_relative_to(PUBLIC) and path.is_file():
                 kind = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-                respond(writer, 200, path.read_bytes(), kind)
+                tag, body, small = page(path)
+                more = f"ETag: {tag}\r\nVary: Accept-Encoding\r\n"
+                # Cloudflare marks a tag as weak when it squeezes a page itself.
+                if tag in headers.get("if-none-match", ""):
+                    respond(writer, 304, b"", kind, more)
+                elif "gzip" in headers.get("accept-encoding", "") and len(small) < len(body):
+                    respond(writer, 200, small, kind, more + "Content-Encoding: gzip\r\n")
+                else:
+                    respond(writer, 200, body, kind, more)
             else:
                 respond(writer, 404, b"Not found")
         await writer.drain()
