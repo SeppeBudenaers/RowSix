@@ -201,6 +201,7 @@ class Party:
         self.members = {}
         self.shows = {name: Show(ids) for name, ids in PROGRAMMES.items()}
         self.moved = set()
+        self.said = []      # the last messages, for whoever comes in later; gone when everybody has left
         self.danced = 0.0   # when somebody last pressed the poster
         self.place = 0      # where Deck Nine is, for whoever comes in later
         for name, old in Memory.parties.get(code, {}).get("shows", {}).items():
@@ -877,7 +878,14 @@ def handle(party, member, msg):
     elif kind == "chat":
         text = str(msg.get("text", "")).strip()[:200]
         if text:
-            party.send({"type": "chat", "id": member.id, "name": member.name, "text": text})
+            line = {"type": "chat", "id": member.id, "name": member.name, "color": member.color, "text": text, "zone": member.zone, "at": round(time.time(), 3)}
+            if msg.get("room") is True:     # only for the people in the same room, and not kept
+                for m in list(party.members.values()):
+                    if m.zone == member.zone:
+                        m.send({**line, "room": True})
+            else:
+                party.said = (party.said + [line])[-50:]
+                party.send(line)
     elif kind == "emote":
         party.send({"type": "emote", "id": member.id, "n": int(number(msg.get("n"), 0, 5))}, skip=member)
     elif kind == "throw":
@@ -977,7 +985,7 @@ async def websocket(reader, writer, headers, query):
                 party.members[member.id] = member
                 member.send({"type": "welcome", "id": member.id, "place": party.place, "magnets": MAGNETS, "now": time.time(), "lan": ONLINE_URL or LAN_URL, "online": ONLINE,
                              "players": [m.info() for m in party.members.values() if m is not member],
-                             "secrets": Memory.found.get(member.name.lower(), []), "best": Memory.best.get(code),
+                             "secrets": Memory.found.get(member.name.lower(), []), "best": Memory.best.get(code), "said": party.said,
                              "shows": {k: s.state() for k, s in party.shows.items()}})
                 party.send({"type": "join", "player": member.info()}, skip=member)
     except (asyncio.IncompleteReadError, asyncio.TimeoutError, ConnectionError, ValueError):

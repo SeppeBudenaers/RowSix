@@ -9,9 +9,9 @@ You need Python 3.10 or newer and an internet connection. Nothing to install.
 
 - **Just you:** double-click `Open RowSix.bat`, or run `python server.py --open`.
 - **With friends on your network:** double-click `Open RowSix for friends.bat`, or run
-  `python server.py --lan --open`. Press Esc and choose *Invite friends* for the link.
+  `python server.py --lan --open`. Press Esc and choose *Socials* for the link.
 - **With friends anywhere:** double-click `Open RowSix online.bat`, or run
-  `python server.py --online --open`. The window prints a link, and *Invite friends* shows it too.
+  `python server.py --online --open`. The window prints a link, and *Socials* shows it too.
 
 The online link runs through a free Cloudflare tunnel, for which `cloudflared.exe` has to be in
 the `tools` folder. Without it RowSix falls back to localhost.run, which is very slow. It works
@@ -25,12 +25,12 @@ Add `?party=some-name` to the address for a separate cinema with its own program
 | W A S D | walk (the same positions work on AZERTY) |
 | Shift, Space | run, jump |
 | F | use, sit down, stand up, pick up something you threw |
-| Esc | your tablet: YouTube, Movies, My list, Subtitles, Queue, Friends, Character, Achievements, Invite, Settings |
+| Esc | your tablet: YouTube, Movies, My list, Subtitles, Queue, Socials, Character, Achievements, Settings |
 | Click | throw what you hold; keep the button down to throw harder |
 | Right click | toss a handful of popcorn |
 | E | eat or drink, until it is empty; F at the bar fills it up |
 | X | put away what you hold |
-| T | chat |
+| T or Enter | chat; it stays open until Esc |
 | 1 to 6 | react |
 | H | hold to honk, when you sit behind the wheel at the drive-in |
 | G | ask whoever you look at to take their hat off; they press G to do it or N to refuse |
@@ -81,8 +81,8 @@ If the room is empty by then, it waits for the first person to walk in.
 
 ## Friends and your own list
 
-- **Friends** shows who is where and takes you to them: in the closest free seat, or beside them.
-  It also takes you straight to any room, and keeps the messages since you came in.
+- **Socials** shows who is where and takes you to them: in the closest free seat, or beside them. It also takes you straight to any room, and has the invitation link and all messages.
+- **Chat** works without the tablet: messages show in the corner of the screen for half a minute. Press T to answer, and choose whether everybody hears it or only your room. Whoever comes in later can read the last 50 messages that went to everybody; they are forgotten when the last person leaves.
 - **My list** has the YouTube films you saved and what you watched, with *Go on at* to continue where
   you stopped. It stays in your own browser.
 
@@ -166,5 +166,5 @@ together, `lobby.js`, `rooms.js` and `starship.js` build the spaces, `kit.js` ha
 `grain.js` and `cook.js` make those materials on the spare processor cores while the page loads,
 `posters.js` draws the posters, `museum.js` the glass cases, `closet.js` the closet door, `garage.js` the cars with `cars.js` as the toolbox that shapes them, `secrets.js` the achievements, `eggs.js` the secrets themselves (spoilers), `bookshelf.js`, `vault.js`, `below.js` and `overtime.js` some of them, `beam.js` is the projector light,
 `show.js` the screen, `films.js` films from your own computer, `lamps.js` the lighting, `post.js` glow and reflections,
-`subs.js` subtitles, `lineup.js` lining them up, `subsapp.js` their app, `friends.js` and `mylist.js` those two apps,
+`subs.js` subtitles, `lineup.js` lining them up, `subsapp.js` their app, `chat.js` the messages, `socials.js` and `mylist.js` those two apps,
 `items.js` everything you can throw, `people.js` the visitors, `looks.js` their outfits, `character.js` the Character app, `audio.js` the sound effects.

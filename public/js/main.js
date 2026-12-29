@@ -8,7 +8,8 @@ import { ITEMS, FLAVORS, Toss, makeItem, morsel, nameOf } from './items.js';
 import { shareFile, magnetFilm, reached, still, isFile, own, ownIds, fileName, sendSubs, stem, ACCEPT } from './films.js';
 import { Subtitles, isSubs, readSubs, labelOf } from './subs.js';
 import { subtitlesApp } from './subsapp.js';
-import { friendsApp } from './friends.js';
+import { socialsApp } from './socials.js';
+import { chat } from './chat.js';
 import { myList } from './mylist.js';
 import { Post, Mirror, polish } from './post.js';
 import { Beam } from './beam.js';
@@ -25,7 +26,7 @@ import * as sfx from './audio.js';
 const $ = id => document.getElementById(id);
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('rowsix.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('rowsix.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const EMOTES = ['👏', '😂', '😱', '😭', '❤️', '🤫'];
-const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T', 'chat'], ['1 to 6', 'react'], ['H', 'hold to honk, behind the wheel of a car'], ['G', 'ask somebody to take their hat off'], ['V', 'fill your view with the film'], ['Wheel', 'zoom'], ['C', 'mouse on the film, to skip an ad']];
+const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T or Enter', 'chat'], ['1 to 6', 'react'], ['H', 'hold to honk, behind the wheel of a car'], ['G', 'ask somebody to take their hat off'], ['V', 'fill your view with the film'], ['Wheel', 'zoom'], ['C', 'mouse on the film, to skip an ad']];
 
 /* ---------------------------------------------------------------- Scene */
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, alpha: true, powerPreference: 'high-performance' });
@@ -193,13 +194,13 @@ const receive = {
     rooms.starship.arrive(m.place || 0); Object.assign(shows, m.shows); if (shows[show?.room]) show.setState(shows[show.room]);
     if (connect.told) note('Connected again.'); connect.told = false;
     sendMove(true); if (me.held) send({ type: 'hold', item: me.held, flavor: me.flavor }); if (me.seat) send({ type: 'sit', seat: me.seat.id });
-    refreshRemote(); if (m.secrets) awards.merge(m.secrets); if (m.best) foyer.game.record = m.best;
+    talk.earlier(m.said || [], me.name); refreshRemote(); if (m.secrets) awards.merge(m.secrets); if (m.best) foyer.game.record = m.best;
   },
   score(m) { foyer.game.record = [m.n, m.name]; if (m.fresh && me.zone === 'lobby') { note(`New golden record on Popcorn Panic: ${m.n}`, m.name); sfx.play('award', .7); } },
   pong(m) { const rtt = (performance.now() - m.c) / 1000; if (rtt < bestRtt * 1.1) { bestRtt = Math.min(bestRtt, rtt); offset = m.now + rtt / 2 - Date.now() / 1000; } },
-  join(m) { people.set(m.player.id, new Person(m.player, scene)); note(`${m.player.name} walked in`); },
-  link(m) { lanUrl = m.url; online = m.online; if (!$('invite').hidden) fillInvite(); },
-  leave(m) { const p = people.get(m.id); if (p) { quiet(p.seat); note(`${p.name} went home`); p.remove(); people.delete(m.id); } },
+  join(m) { people.set(m.player.id, new Person(m.player, scene)); note(`${m.player.name} walked in`); talk.event(`${m.player.name} walked in`, now()); },
+  link(m) { lanUrl = m.url; online = m.online; if (!$('socials').hidden) fillInvite(); },
+  leave(m) { const p = people.get(m.id); if (p) { quiet(p.seat); note(`${p.name} went home`); talk.event(`${p.name} went home`, now()); p.remove(); people.delete(m.id); } },
   moves(m) { for (const [id, p, r, zone] of m.m) { const q = people.get(id); if (q) { q.to.set(...p); q.toYaw = r; q.zone = zone; } } },
   seat(m) {
     if (m.id !== myId) { const p = people.get(m.id); if (p) { if (p.seat !== m.seat) quiet(p.seat); p.seat = m.seat; if (m.seat) p.zone = m.seat.split(':')[0]; } return; }
@@ -211,7 +212,7 @@ const receive = {
   note(m) { if (m.room === me.zone) note(m.text); },
   rest(m) { note(`${VENUES[m.room].title} ${shows[m.room]?.t > 0 ? 'goes on' : 'starts'} at ${clockTime(m.until)}`, m.name); sfx.play('chime', .7); },
   chat(m) {
-    friends.heard(m.name, m.id === myId ? me.color : people.get(m.id)?.color || '#fff', m.text, m.id === myId); note(m.text, m.name); const by = people.get(m.id); by?.say(m.text); sfx.play('pop', .5);
+    talk.heard(m, m.id === myId); const by = people.get(m.id); by?.say(m.text); sfx.play('pop', .5);
     // You know what happens now.
     const zone = m.id === myId ? me.zone : by?.zone; if (!zone) return; if (isJockey(m.text) && zone === me.zone) { jockey(); awards.found('jockey'); } secrets.chat(m.text, zone, m.id);
   },
@@ -410,7 +411,7 @@ function look() {
   }
 }
 const actions = {
-  get name() { return me.name; }, invite: () => openPanel('invite'), sound: s => sfx.play(s), say: t => note(t),
+  get name() { return me.name; }, invite: () => { openPanel('socials'); $('i-copy').focus(); }, sound: s => sfx.play(s), say: t => note(t),
   prop: n => { runProp(n); send({ type: 'prop', name: n }); },
   give: (k, st) => {
     const f = st?.flavor || 0, again = me.held === k && me.flavor === f; sfx.play(ITEMS[k].get);
@@ -523,19 +524,21 @@ function showFree() { const free = mode === 'walk' && !locked; document.body.cla
 /* The tablet: Esc brings it up on its home screen. */
 /** One line typed at a machine in the room, in the place of the chat. */
 let asked = null;
-function ask(label, then) { asked = then; mode = 'chat'; keys.clear(); held.clear(); document.exitPointerLock?.(); $('chat').hidden = false; $('chat-text').placeholder = label; $('chat-text').value = ''; $('chat-text').focus(); }
-const APPS = ['home', 'youtube', 'movies', 'mylist', 'subtitles', 'remote', 'friends', 'character', 'awards', 'invite', 'settings'];
-let ducked = false, tube, friends, mine, subs, captions, wardrobe;
+function ask(label, then) { asked = then; $('chat').classList.add('asking'); $('chat-text').placeholder = label; $('chat-text').value = ''; openChat(); }
+/** The chat in the corner. It stays open after a message, so you can go back and forth while the film runs; Esc closes it. */
+function openChat() { mode = 'chat'; wanted++; winding = eating = false; showFree(); keys.clear(); held.clear(); document.exitPointerLock?.(); talk.open(); $('chat-text').focus(); }
+const APPS = ['home', 'youtube', 'movies', 'mylist', 'subtitles', 'remote', 'socials', 'character', 'awards', 'settings'];
+let ducked = false, tube, socials, talk, mine, subs, captions, wardrobe;
 function openPanel(id) {
   const fresh = $('tablet').hidden; if (fresh) sfx.play('pop', .4); tube.closePreview();
-  document.body.classList.remove('touch'); $('touch-done').hidden = true; $('chat').hidden = true; $('tablet').hidden = false; for (const a of APPS) $(a).hidden = a !== id;
+  document.body.classList.remove('touch'); $('touch-done').hidden = true; talk.close(); $('tablet').hidden = false; for (const a of APPS) $(a).hidden = a !== id;
   mode = 'panel'; wanted++; winding = eating = false; showFree(); keys.clear(); held.clear(); document.exitPointerLock?.(); $('t-home').disabled = id === 'home';
-  $('t-place').textContent = me.zone === 'lobby' ? 'Lobby' : VENUES[me.zone].title; tick(); refreshRemote(); if (id === 'invite') fillInvite(); if (id === 'youtube') tube.show(); if (id === 'friends') friends.show(); if (id === 'mylist') mine.show(); if (id === 'subtitles') captions?.show(); if (id === 'character') wardrobe.show(); if (id === 'awards') awards.show();
+  $('t-place').textContent = me.zone === 'lobby' ? 'Lobby' : VENUES[me.zone].title; tick(); refreshRemote(); if (id === 'youtube') tube.show(); if (id === 'socials') { fillInvite(); socials.show(); talk.show(); } if (id === 'mylist') mine.show(); if (id === 'subtitles') captions?.show(); if (id === 'character') wardrobe.show(); if (id === 'awards') awards.show();
 }
-function resume() { asked = null; $('chat-text').placeholder = 'Say something'; tube.closePreview(); $('tablet').hidden = true; for (const a of APPS) $(a).hidden = true; $('chat').hidden = true; mode = 'walk'; document.body.classList.remove('touch'); $('touch-done').hidden = true; document.activeElement?.blur?.(); grab(); }
+function resume() { if (asked) $('chat-text').value = ''; asked = null; $('chat-text').placeholder = 'Say something'; tube.closePreview(); $('tablet').hidden = true; for (const a of APPS) $(a).hidden = true; talk.close(); talk.back(); mode = 'walk'; document.body.classList.remove('touch'); $('touch-done').hidden = true; document.activeElement?.blur?.(); grab(); }
 /** What moves by itself on the tablet: the clock and the progress of the film. */
 function tick() {
-  if ($('tablet').hidden) return; friends.refresh(); refreshExtras(); $('t-time').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if ($('tablet').hidden) return; socials.refresh(); refreshExtras(); $('t-time').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const s = shows[me.zone], d = s ? length(s) : 0;
   for (const el of scrubs) {
     el.hidden = !d; if (d) ready(s.ids[s.index]); if (!d || el.held) continue; const at = clamp(place(s), 0, d), r = el.querySelector('input'); r.max = Math.floor(d); r.value = at; paint(el, at, d);
@@ -668,9 +671,8 @@ addEventListener('drop', e => { e.preventDefault(); document.body.classList.remo
 function fillInvite() {
   const localhost = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname), base = localhost ? lanUrl : location.origin;
   const isPublic = base?.startsWith('https:');
-  $('i-text').textContent = isPublic ? 'Send this link. It works anywhere, and everyone who opens it lands in this lobby.' : online ? 'Getting a public link. This takes a few seconds…' : base ? 'Send this link. It works for everyone on your own network, and they land in this lobby.' : 'Only this computer can reach RowSix right now. Close it and start “Open RowSix online” to get a link your friends can open anywhere.';
+  $('i-text').textContent = isPublic ? 'This link works anywhere, and whoever opens it lands in this lobby.' : online ? 'Getting a public link. This takes a few seconds…' : base ? 'This link works on your own network, and whoever opens it lands in this lobby.' : 'Only this computer can reach RowSix right now. Close it and start “Open RowSix online” to get a link your friends can open anywhere.';
   $('i-link').value = base ? base + (party === 'main' ? '/' : `/?party=${party}`) : ''; $('i-link').parentElement.hidden = !base;
-  $('i-party').textContent = `Here now: ${[me.name, ...[...people.values()].map(p => p.name)].join(', ')}`;
 }
 $('i-copy').onclick = async () => { try { await navigator.clipboard.writeText($('i-link').value); } catch { $('i-link').select(); document.execCommand('copy'); } $('i-copy').textContent = 'Copied'; setTimeout(() => { $('i-copy').textContent = 'Copy'; }, 1500); };
 $('tablet').onclick = e => {
@@ -696,11 +698,20 @@ function toast(icon, name, line) { if (icon) prizes.push([icon, name, line]); if
 awards = achievements($('awards'), { store, toast, send: ids => send({ type: 'secrets', ids }), all: () => { note('You found every secret. Go and have a look at the sign about throwing popcorn, at the back of the candy shop.'); sfx.music('win'); } });
 wardrobe = characterApp($('character'), { get: () => me.look, set: wearLook, name: () => me.name });
 mine = myList($('mylist'), { store, stamp, queue: (ids, when, t) => here() || void ctl('add', { ids, when, t }) });
-friends = friendsApp($('friends'), {
+socials = socialsApp($('socials'), {
   people: () => [...people.values()].map(p => ({ id: p.id, name: p.name, color: p.color, sits: !!p.seat, place: p.zone === 'lobby' ? p.seat ? 'On a sofa in the lobby' : 'In the lobby' : p.seat ? `${VENUES[p.zone].title}, ${p.zone === 'drivein' ? '' : 'seat '}${findSeat(p.seat)?.label}` : `Walking around in ${VENUES[p.zone].title}` })),
   rooms: () => ['lobby', ...Object.keys(VENUES)].map(id => { const s = shows[id], n = [...people.values()].filter(p => p.zone === id).length, on = !s ? '' : s.until ? `On at ${clockTime(s.until)}` : s.started ? names.get(s.ids[s.index]) || 'A film' : 'Not started'; return { id, title: s ? VENUES[id].title : 'Lobby', here: me.zone === id, on: [on, n && (n === 1 ? '1 friend' : `${n} friends`)].filter(Boolean).join(', ') || 'Nobody there' }; }),
-  join: joinFriend, enter: enterRoom, say: text => send({ type: 'chat', text }), changed: () => { $('unread').hidden = !friends.unread; $('unread').textContent = friends.unread; },
+  join: joinFriend, enter: enterRoom,
 });
+const TITLE = document.title;
+talk = chat({
+  corner: $('chat'), app: $('socials'), zone: () => me.zone, place: z => z === 'lobby' ? 'the lobby' : VENUES[z]?.title || '', time: at => clockTime(at), leave: () => resume(),
+  send: (text, room) => { send({ type: 'chat', text, room }); store.set('talked', true); $('chat').classList.add('knows'); },
+  seen: () => !document.hidden && ($('tablet').hidden || !$('socials').hidden),
+  changed: (n, m) => { $('unread').hidden = !n; $('unread').textContent = n; document.title = n ? `(${n}) ${TITLE}` : TITLE; const b = $('t-said'); b.hidden = !n; if (m) b.textContent = `${m.name}: ${m.text}`; },
+});
+$('chat').classList.toggle('knows', store.get('talked', false));
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; if ($('tablet').hidden) talk.back(); else if (!$('socials').hidden) talk.show(); });
 $('h-save').onclick = () => { const s = shows[me.zone], id = s?.ids[s.index]; if (id) title(id).then(t => { mine.toggle({ id, title: t }); refreshRemote(); }); };
 
 /* Subtitles, breaks and start times, in the Queue app. */
@@ -740,7 +751,8 @@ $('p-low').checked = low; $('p-low').onchange = e => { low = e.target.checked; s
 for (const b of document.querySelectorAll('.close')) b.onclick = resume;
 $('t-home').onclick = () => openPanel('home'); $('touch-done').onclick = resume;
 $('p-keys').replaceChildren(...KEYS.map(([k, t]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = t; d.append(a, b); return d; }));
-$('chat').onsubmit = e => { e.preventDefault(); const t = $('chat-text').value.trim(); const then = asked; $('chat-text').value = ''; resume(); if (then) then(t); else if (t) send({ type: 'chat', text: t }); };
+// Only what a machine asked for comes this way; chat.js sends the messages.
+$('chat').addEventListener('submit', () => { const then = asked, t = $('chat-text').value.trim(); if (then) { resume(); then(t); } });
 
 addEventListener('keydown', e => {
   if (mode === 'panel' || mode === 'chat') { if (e.key === 'Escape') { e.preventDefault(); if (!tube.closePreview()) resume(); } return; }
@@ -755,7 +767,7 @@ addEventListener('keydown', e => {
   else if (k === 'v') { if (me.zone === 'lobby') note('Walk into a room first.'); else setFill(!fill); }
   else if (k === 'h') honk();
   else if (k === 'g' || k === 'n') hatKey(k === 'g');
-  else if (k === 't') { e.preventDefault(); mode = 'chat'; keys.clear(); held.clear(); document.exitPointerLock?.(); $('chat').hidden = false; $('chat-text').focus(); }
+  else if (k === 't' || k === 'enter') { e.preventDefault(); openChat(); }
   else if (k === 'e' && me.held) { eating = true; bite(); }
   else if (k === 'x' && me.held) { hold(null); }
   else if (k === 'c') { if (me.zone === 'lobby' && !secrets.clip) return; mode = 'touch'; keys.clear(); held.clear(); document.exitPointerLock?.(); document.body.classList.add('touch'); $('touch-done').hidden = false; }

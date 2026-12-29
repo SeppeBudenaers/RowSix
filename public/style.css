@@ -24,11 +24,22 @@ body.drop::after { content: 'Drop the film here to share it'; position: fixed; i
 kbd { font: 700 .85em/1 Urbanist, sans-serif; padding: .36em .55em; border-radius: 5px; background: var(--ink); color: var(--night); text-shadow: none; }
 #venue { position: absolute; left: 0; right: 0; top: 16%; text-align: center; font: 800 clamp(34px, 6vw, 76px)/1.1 Urbanist, sans-serif; color: #fff; opacity: 0; transition: opacity .8s; }
 #venue.on { opacity: 1; }
-#notes { position: absolute; left: 24px; bottom: 72px; width: min(400px, 60vw); display: flex; flex-direction: column; gap: 6px; }
+/* The corner: what happens, and the chat. It keeps out of the subtitles: low on the left in a room, high on the left when the film fills the view. */
+#corner { position: absolute; left: 24px; bottom: 24px; width: min(420px, 60vw); display: flex; flex-direction: column; gap: 10px; } .fill #corner { bottom: auto; top: 24px; width: min(360px, 34vw); font-size: 16px; }
+#notes { display: flex; flex-direction: column; gap: 6px; }
 #notes p { animation: fade 9s forwards; overflow-wrap: anywhere; }
 #notes b { color: var(--gold); font-weight: 600; }
 @keyframes fade { 0% { opacity: 0; } 4%, 80% { opacity: 1; } 100% { opacity: 0; } }
-#chat { position: absolute; left: 24px; bottom: 24px; width: min(400px, 60vw); pointer-events: auto; }
+#chat { display: flex; flex-direction: column; gap: 8px; } #chat .log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; max-height: 32vh; overflow: hidden; }
+#chat li { flex: none; overflow-wrap: anywhere; } #chat li b { color: color-mix(in srgb, var(--c) 55%, #fff); font-weight: 700; margin-right: .5em; } #chat li small { color: var(--dim); margin-right: .6em; } #chat .event { color: var(--dim); font-size: 15px; }
+#chat:not(.open) li:not(.fresh), #chat:not(.open) li:nth-last-child(n+7), #chat:not(.open) .say, #chat:not(.open) .down { display: none; } #chat .going { opacity: 0; transition: opacity .9s; } #chat.open .going { opacity: 1; }
+.fill #chat:not(.open) li:nth-last-child(n+4) { display: none; }
+#chat .answer { display: none; font-size: 15px; color: var(--dim); } #chat:not(.open, .knows):has(.fresh:not(.mine)) .answer { display: block; }
+#chat.open { pointer-events: auto; padding: 12px; border-radius: 14px; background: #0b1440e0; text-shadow: none; } #chat.open .log { max-height: min(38vh, 340px); overflow-y: auto; scrollbar-color: #ffffff40 transparent; } #chat.asking .log, #chat.asking .down, #chat.asking .quick, #chat.asking .to { display: none; }
+#chat .foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; } #chat .foot span { font-size: 14px; color: var(--dim); white-space: nowrap; } #chat .foot kbd { margin-left: .5em; }
+.say { flex: none; display: grid; gap: 8px; } .say .line { flex-wrap: nowrap; } .say .line input { flex: 1; min-width: 0; } .say .line button { flex: none; } .say .to { justify-self: start; padding: 6px 11px; font-size: 14px; } .say .to[aria-pressed=true] { background: var(--gold); color: #0b1440; }
+.quick { display: flex; flex-wrap: wrap; gap: 2px; } .quick button { padding: 4px 5px; font-size: 20px; line-height: 1.1; background: none; } .quick button:hover { background: #ffffff24; }
+.down { align-self: center; flex: none; padding: 6px 14px; font-size: 14px; background: var(--gold); color: #0b1440; } #chat a, #socials .log a { color: #9cc4ff; }
 #keys { position: absolute; right: 24px; bottom: 24px; font-size: 15px; color: var(--ink); transition: opacity 1s; }
 #keys kbd { margin-left: 1em; margin-right: .3em; }
 .seated #keys.quiet, #keys.quiet { opacity: 0; }
@@ -104,7 +115,7 @@ dt { font-weight: 700; color: var(--gold); } dd { margin: 0; }
 
 #r-share { display: grid; gap: 4px; padding: 30px 20px; border: 2px dashed #ffffff55; background: #ffffff0f; border-radius: 14px; } #r-share b { font-size: 21px; } #r-share span { font-weight: 400; color: var(--dim); } #r-share:not(:disabled):hover { border-color: var(--gold); background: #ffb52a1c; }
 #m-send { display: grid; gap: 8px; } #m-name { font-weight: 700; overflow-wrap: anywhere; } #m-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; } #m-list li { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #ffffff12; border-radius: 10px; } #m-list span { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; } #m-list small { color: var(--dim); font-size: 15px; }
-#settings, #invite { max-width: 720px; width: 100%; align-self: center; }
+#settings { max-width: 720px; width: 100%; align-self: center; }
 .row { display: flex; gap: 8px; } .row button { flex: 1 1 auto; white-space: nowrap; padding-inline: 10px; } .row input { flex: 1 1 100%; } .row input + button { flex: none; }
 #r-now { overflow-wrap: anywhere; }
 #r-share-status { color: var(--dim); }
@@ -128,10 +139,12 @@ input[type=range], input[type=checkbox] { accent-color: var(--gold); }
 .lines { flex: 1 1 160px; min-height: 150px; overflow-y: auto; list-style: none; margin: 0; padding: 0; background: #0000002e; border-radius: 12px; scrollbar-color: #ffffff40 transparent; } .lines button { width: 100%; display: grid; grid-template-columns: 4.5em 1fr; gap: 10px; text-align: left; background: none; border-radius: 0; padding: 8px 14px; font-weight: 500; } .lines button:hover { background: #ffffff1f; } .lines time { color: var(--dim); font-variant-numeric: tabular-nums; } .lines .now button { background: #ffb52a1c; } .lines .on button { background: #ffb52a4d; font-weight: 700; }
  #m-find input, #m-magnet input { flex: 1; width: auto; min-width: 0; } #m-magnet small { color: var(--dim); font-size: 15px; } #m-magnet-say { color: var(--gold); margin: 6px 0 0; } #m-magnet-say:empty { display: none; } #m-find > span:first-child { min-width: 0; }
 .cards .row { margin-top: 5px; flex-wrap: wrap; } .cards .row button { padding: 7px 9px; font-size: 14px; } .thumb em { position: absolute; left: 0; bottom: 0; height: 5px; background: var(--gold); } #mylist .chips { padding-inline: 0; } #mylist .clear { margin-left: auto; }
-#friends { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 34px; overflow: hidden; } #friends > div { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 14px; scrollbar-color: #ffffff40 transparent; } #friends ul, #friends ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-#friends .who li, #friends .places li { display: flex; align-items: center; gap: 12px; padding: 9px 12px; background: #ffffff12; border-radius: 10px; } #friends li i { flex: none; width: 22px; height: 22px; border-radius: 50%; } #friends li > span { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; } #friends small { color: var(--dim); font-size: 15px; } #friends li button { flex: none; padding: 9px 13px; font-size: 15px; }
-#friends .log { flex: 1; min-height: 0; overflow: auto; align-content: start; scrollbar-color: #ffffff40 transparent; } #friends .log:empty, #friends .quiet[hidden] { display: none; } #friends .quiet { flex: 1; color: var(--dim); } .log b { padding-left: 9px; border-left: 4px solid var(--c); } .log time { margin-left: 8px; color: var(--dim); font-size: 14px; } .log p { overflow-wrap: anywhere; padding-left: 13px; } .say { display: flex; gap: 8px; } .say button { flex: none; }
-@media (max-width: 760px) { #friends { grid-template-columns: 1fr; overflow: auto; } #friends > div { overflow: visible; } }
+#socials { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 34px; overflow: hidden; } #socials > div { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 14px; scrollbar-color: #ffffff40 transparent; } #socials ul, #socials ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+#socials .who li, #socials .places li { display: flex; align-items: center; gap: 12px; padding: 9px 12px; background: #ffffff12; border-radius: 10px; } #socials li i { flex: none; width: 22px; height: 22px; border-radius: 50%; } #socials li > span { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; } #socials small { color: var(--dim); font-size: 15px; } #socials li button { flex: none; padding: 9px 13px; font-size: 15px; }
+#socials .log { flex: 1; min-height: 0; overflow: auto; align-content: start; gap: 2px; scrollbar-color: #ffffff40 transparent; } #socials .log:empty, #socials .log:not(:empty) ~ .quiet { display: none; } #socials .quiet { flex: 1; color: var(--dim); }
+#socials .log li { padding-left: 11px; border-left: 4px solid var(--c); } #socials .log .head { margin-top: 10px; } #socials .log .event { border: 0; padding: 0; margin-top: 10px; color: var(--dim); font-size: 15px; white-space: pre-wrap; } #socials .log small { margin-left: 8px; font-size: 14px; } #socials .log p { overflow-wrap: anywhere; } #socials .log .large { font-size: 34px; line-height: 1.25; }
+#socials .ask { display: grid; gap: 8px; } #socials .ask p { color: var(--dim); font-size: 15px; } #socials .count { font: 600 16px Urbanist, sans-serif; margin-left: 6px; } #t-said { max-width: 46%; padding: 4px 14px; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--gold); color: #0b1440; }
+@media (max-width: 760px) { #socials { grid-template-columns: 1fr; overflow: auto; } #socials > div { overflow: visible; } }
 @media (max-width: 560px) { #keys { display: none; } .row { flex-wrap: wrap; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 @media (max-width: 760px) { #h-now { grid-template-columns: 1fr; } #h-still { max-height: 20vh; } #home nav span { width: 64px; height: 64px; } #home nav svg { width: 40px; } #tablet { border-width: 8px; } #youtube form { flex-wrap: wrap; } #youtube input[type=search] { flex: 1 0 100%; } #youtube select { flex: 1; min-height: 42px; } #remote .row { flex-wrap: wrap; } }

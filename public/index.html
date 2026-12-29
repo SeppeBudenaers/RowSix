@@ -20,10 +20,10 @@
 <link rel="modulepreload" href="js/cars.js">
 <link rel="modulepreload" href="js/garage.js">
 <link rel="modulepreload" href="js/character.js">
+<link rel="modulepreload" href="js/chat.js">
 <link rel="modulepreload" href="js/closet.js">
 <link rel="modulepreload" href="js/eggs.js">
 <link rel="modulepreload" href="js/films.js">
-<link rel="modulepreload" href="js/friends.js">
 <link rel="modulepreload" href="js/grain.js">
 <link rel="modulepreload" href="js/items.js">
 <link rel="modulepreload" href="js/kit.js">
@@ -40,6 +40,7 @@
 <link rel="modulepreload" href="js/posters.js">
 <link rel="modulepreload" href="js/rooms.js">
 <link rel="modulepreload" href="js/secrets.js">
+<link rel="modulepreload" href="js/socials.js">
 <link rel="modulepreload" href="js/show.js">
 <link rel="modulepreload" href="js/starship.js">
 <link rel="modulepreload" href="js/subs.js">
@@ -56,8 +57,15 @@
   <p id="prompt" hidden></p>
   <p id="free" hidden></p>
   <p id="venue"></p>
-  <div id="notes" aria-live="polite"></div>
-  <form id="chat" hidden><input id="chat-text" maxlength="200" autocomplete="off" placeholder="Say something" aria-label="Message"></form>
+  <div id="corner">
+    <div id="notes" aria-live="polite"></div>
+    <div id="chat">
+      <ol class="log" aria-live="polite"></ol>
+      <button type="button" class="down" hidden>New messages</button>
+      <p class="answer"><kbd>T</kbd> answer</p>
+      <form class="say"><div class="quick" role="group" aria-label="Emoji"></div><div class="line"><input id="chat-text" maxlength="200" autocomplete="off" placeholder="Say something" aria-label="Message"></div><div class="foot"><button type="button" class="to"></button><span><kbd>Enter</kbd> send <kbd>Esc</kbd> close</span></div></form>
+    </div>
+  </div>
   <div id="award" role="status" hidden><i></i><span><small></small><b></b></span></div>
   <div id="speedo" hidden><b></b><span>MPH</span></div>
   <div id="ticket" hidden><b>RowSix</b><span id="ticket-room"></span><strong id="ticket-seat"></strong><small>Admit one</small></div>
@@ -77,7 +85,7 @@
 </section>
 
 <section id="tablet" hidden role="dialog" aria-label="Tablet">
-  <header><time id="t-time"></time><span id="t-place"></span></header>
+  <header><time id="t-time"></time><button type="button" id="t-said" data-app="socials" hidden></button><span id="t-place"></span></header>
 
   <div id="home" class="app" hidden>
     <div id="h-now"><img id="h-still" alt=""><div><p id="h-room"></p><h2 id="h-title"></h2><div class="scrub" hidden><output></output><div><input type="range" min="0" step="1" value="0" aria-label="Place in the film"><b hidden><i hidden></i><span></span></b></div><span></span></div><p id="h-next"></p>
@@ -89,10 +97,9 @@
       <button type="button" data-app="mylist"><span style="background:#b8327a"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M13 8h22a2 2 0 0 1 2 2v31L24 32 11 41V10a2 2 0 0 1 2-2z" fill="#fff"/></svg></span>My list</button>
       <button type="button" data-app="remote"><span style="background:#2f5bd8"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M9 13h30M9 23h18M9 33h18" stroke="#fff" stroke-width="4.500" stroke-linecap="round"/><path d="M32 21.500v13l10-6.500z" fill="#fff"/></svg></span>Queue</button>
       <button type="button" data-app="subtitles"><span style="background:#12899a"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="6" y="10" width="36" height="28" rx="5" fill="#fff"/><path d="M12 24h9m5 0h10M12 31h15m5 0h4" stroke="#12899a" stroke-width="3.600" stroke-linecap="round"/></svg></span>Subtitles</button>
-      <button type="button" data-app="friends"><span style="background:#7a4fd0"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M10 9h28a4 4 0 0 1 4 4v17a4 4 0 0 1-4 4H24l-10 8v-8h-4a4 4 0 0 1-4-4V13a4 4 0 0 1 4-4z" fill="#fff"/><path d="M14 18h20M14 25h13" stroke="#7a4fd0" stroke-width="3.400" stroke-linecap="round"/></svg></span>Friends<i id="unread" hidden></i></button>
+      <button type="button" data-app="socials"><span style="background:#7a4fd0"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M10 9h28a4 4 0 0 1 4 4v17a4 4 0 0 1-4 4H24l-10 8v-8h-4a4 4 0 0 1-4-4V13a4 4 0 0 1 4-4z" fill="#fff"/><path d="M14 18h20M14 25h13" stroke="#7a4fd0" stroke-width="3.400" stroke-linecap="round"/></svg></span>Socials<i id="unread" hidden></i></button>
       <button type="button" data-app="character"><span style="background:#0f8fa3"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M17 8 6 14l4 9 5-2v19h18V21l5 2 4-9-11-6c-1.500 3.500-4 5-7 5s-5.500-1.500-7-5z" fill="#fff"/><path d="m24 21 2.100 4.300 4.700.7-3.400 3.300.8 4.700-4.200-2.200-4.200 2.200.8-4.700-3.400-3.300 4.700-.7z" fill="#0f8fa3"/></svg></span>Character</button>
       <button type="button" data-app="awards"><span style="background:#c98a12"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 8h20v12a10 10 0 0 1-20 0z" fill="#fff"/><path d="M14 11H7c0 8 3 11 8 11M34 11h7c0 8-3 11-8 11" fill="none" stroke="#fff" stroke-width="3.500"/><path d="M22 29h4v6h6v5H16v-5h6z" fill="#fff"/></svg></span>Achievements</button>
-      <button type="button" data-app="invite"><span style="background:#1f9d61"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="19" cy="17" r="7" fill="#fff"/><path d="M6 39c0-9 5.500-13 13-13s13 4 13 13z" fill="#fff"/><path d="M37 14v12M31 20h12" stroke="#fff" stroke-width="4" stroke-linecap="round"/></svg></span>Invite</button>
       <button type="button" data-app="settings"><span style="background:#5c6478"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M10 15h28M10 33h28" stroke="#fff" stroke-width="4" stroke-linecap="round"/><circle cx="31" cy="15" r="6" fill="#fff" stroke="#5c6478" stroke-width="3"/><circle cx="17" cy="33" r="6" fill="#fff" stroke="#5c6478" stroke-width="3"/></svg></span>Settings</button>
     </nav>
   </div>
@@ -139,19 +146,23 @@
     </div>
   </div>
 
-  <div id="friends" class="app" hidden>
+  <div id="socials" class="app" hidden>
     <div>
-      <h2>Friends</h2>
+      <h2>Friends <small class="count"></small></h2>
       <ul class="who"></ul>
-      <p class="alone">Nobody else is here yet. <button type="button" data-app="invite">Invite friends</button></p>
+      <p class="alone">Nobody else is here yet. Send them the link.</p>
+      <div class="ask"><h3>Invite</h3>
+        <div class="row"><input id="i-link" readonly aria-label="Invitation link"><button type="button" class="main" id="i-copy">Copy</button></div>
+        <p id="i-text"></p></div>
       <h3>Rooms</h3>
       <ul class="places"></ul>
     </div>
-    <div>
+    <div class="talk">
       <h3>Messages</h3>
       <ol class="log" aria-live="polite"></ol>
-      <p class="quiet">Nothing said since you came in.</p>
-      <form class="say"><input maxlength="200" autocomplete="off" placeholder="Say something" aria-label="Message"><button class="main">Send</button></form>
+      <button type="button" class="down" hidden>New messages</button>
+      <p class="quiet">Nothing said yet. Outside the tablet, press T to talk.</p>
+      <form class="say"><div class="quick" role="group" aria-label="Emoji"></div><div class="line"><input maxlength="200" autocomplete="off" placeholder="Say something" aria-label="Message"><button class="main">Send</button></div><div class="foot"><button type="button" class="to"></button></div></form>
     </div>
   </div>
 
@@ -186,13 +197,6 @@
     <div class="bar"><i></i></div>
     <p class="finale" hidden>You found them all. The sign about throwing popcorn, at the back of the candy shop, is not only a sign.</p>
     <ul class="awards"></ul>
-  </div>
-
-  <div id="invite" class="app" hidden>
-    <h2>Invite friends</h2>
-    <p id="i-text"></p>
-    <div class="row"><input id="i-link" readonly aria-label="Invitation link"><button type="button" class="main" id="i-copy">Copy</button></div>
-    <p id="i-party"></p>
   </div>
 
   <div id="settings" class="app" hidden>
