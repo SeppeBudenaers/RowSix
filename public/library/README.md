@@ -91,9 +91,23 @@ What the Build tab draws is in `level.json` too, in every room:
 - `do1` to `do8`: `what:start:seconds:...`, where start is how many seconds after the beginning.
   With a thing: `hop:0:2:thing:height`, `spin:0:3:thing:turns`, `shake:0:2:thing:cm`, `move:0:8:thing:x:up:z:degrees` (slides there and comes back),
   `size:0:6:thing:times`, `hide:0:10:thing`, `show:0:15:thing` (such a thing is hidden until then; do not give it `gone`).
+  `fly:0:0:planet-sugar` flies Deck Nine to a planet of your own, or to one of its own seven stops (`0` Ringside to `6` Bathtub).
   For the room: `sound:0:0:boom`, `say:0:0:Text`, `dark:0:6:percent of light left`, `corn:0:5` (popcorn rain), `go:0:0:palace` (takes whoever did it there).
 - Sounds: bell chime ring coin award pop gulp quack giggle moan fright bot cheer clap creak door stone whoosh splash thud snap boom thunder power warp alarm horn.
 - Everything goes back by itself.
+
+### Planets and skies
+Also lines in `level.json` (the Sky tab in the editor). What you leave out is as it always was; every setting with its limits is in `public/js/heavens.js`.
+
+    {"id": "planet-sugar", "model": "planet", "zone": "starship", "at": [0, 0, 0], "turn": [0, 0, 0], "name": "Sugar Rush", "set": {"kind": "swirl", "c1": "ff5aa8", "c2": "fff2f8", "c3": "6ad8e8", "moons": 3, "float": "out:12:popcorn-box,disco-ball", "round": false, "code": "4242"}}
+    {"id": "sky-drivein", "model": "sky", "zone": "drivein", "at": [0, 0, 0], "turn": [0, 0, 0], "set": {"top": "1a1c3c", "glow": "e0704a", "stars": 0.4, "body": "planet-sugar", "size": 5}}
+
+- A planet: `kind` is `gas` `rock` `ocean` `ice` `lava` `sun` `swirl` or `picture:file.png`. `c1` `c2` `c3` colours (sea, land and beach for `ocean`), `size`, `x`, `y`,
+  `ring` and `ringc`, `moons` (0 to 4) and `moonc`, `air` (glow), `cloud`, `lights` (cities at night), `sky` (mist), `stars`, `line` (text under the name).
+  `round: false` keeps it off the star chart, `code` is for the star phone. `float`: `out` (outside the windows) or `in`, how many, which models. The id has at most 25 letters.
+- `{"id": "stops", "model": "stops", "zone": "starship", ..., "set": {"off": "1,4"}}` skips stops of the ship itself on the star chart.
+- A sky: only `sky-drivein` and `sky-lobby`. `top`, `glow` (horizon), `stars`, `clouds`, `cloudc`, `body` (`moon` `sun` `none` or a planet), `bodyc`, `size`, `round` and
+  `high` (where it hangs, in degrees), `aurora`, `auroc`, `shoot` (shooting stars), `light` and `lightc` (on the ground), `picture` (all around, twice as wide as high).
 
 `room` holds the size of Room 5 (`w`, `d`, `h`), the screen (`screen` is its width, `up` its height above the floor), the
 materials and the light. While the editor is open, let the editor write this file.

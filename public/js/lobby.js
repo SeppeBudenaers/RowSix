@@ -195,7 +195,9 @@ export function lobby() {
   room.lamps.push(lamp(-6.3, 6.8, Z + 17, 0xffcf94, 95, { cone: [40, 74], reach: 22 }), lamp(7.7, 6.8, Z + 17, 0xffcf94, 95, { cone: [40, 74], reach: 22 }));
   const paints = [0x20242b, 0x9aa0a6, 0x5a1016, 0x122a52, 0xd4d6d8]; for (let i = 0; i < 11; i++) { const x = -27 + i * 5.2 + rand(), z = Z + 21, p = mat(paints[i % 5], .25, .5); b.geo(p, cushion(1.8, .62, 4.3, .22, .02), x, .55, z).geo(mat(0x07090c, .06, .3), cushion(1.55, .56, 2.2, .22, .02), x, 1.08, z + .15); for (const s of [-1, 1]) for (const w of [-1.35, 1.35]) b.geo(dark, new THREE.CylinderGeometry(.32, .32, .2, 24), x + s * .82, .05, z + w, 0, 0, Math.PI / 2); for (const s of [-1, 1]) b.box(neon(0xff1a0a, i % 4 ? .5 : 4), .3, .08, .02, x + s * .6, .55, z - 2.16); }
   trees(outside, 46, i => ({ x: -50 + i * 2.2 + rand(), y: -.4, z: Z + 34 + rand() * 9, s: .8 + rand() * .6, ry: rand() * 6 })); b.flush();
-  room.piles = [pile, hop]; const sky = nightSky([.07, .045, .055], MOON); sky.scale.setScalar(.8); outside.add(sky);
+  // Only burns when somebody makes the sky outside brighter than it is at first. Its cone stays in front of the doors.
+  room.moonlight = [-16, 16].map(x => lamp(x, 30, Z + 45, 0x9db8ff, 0, { to: [x, 0, Z + 28], cone: [18, 25], reach: 70, kind: 'moon' }));
+  room.piles = [pile, hop]; const sky = room.sky = nightSky([.07, .045, .055], MOON); sky.scale.setScalar(.8); outside.add(sky);
 
   /* Keep the banner and door screens up to date with what is really playing. */
   const thumbs = new Map(); let boardKey = '';

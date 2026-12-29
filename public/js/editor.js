@@ -8,6 +8,7 @@ import { SHAPE } from './studio.js';
 import { PER } from './lamps.js';
 import { Mason } from './mason.js';
 import { Eggbook } from './eggbook.js';
+import { Skybook } from './skybook.js';
 import { PLATE, SLAB } from './plan.js';
 
 const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k !== null && k !== undefined)); return e; };
@@ -34,7 +35,7 @@ export class Editor {
     // Every pixel says where it is in the world and which way that surface faces, so any surface can be built on.
     this.feel = new THREE.ShaderMaterial({ side: THREE.DoubleSide, vertexShader: 'varying vec3 vW; void main(){ vec4 p = vec4(position,1.);\n#ifdef USE_INSTANCING\np = instanceMatrix*p;\n#endif\np = modelMatrix*p; vW = p.xyz; gl_Position = projectionMatrix*viewMatrix*p; }',
       fragmentShader: 'varying vec3 vW; void main(){ vec3 n = normalize(cross(dFdx(vW),dFdy(vW))); if (dot(n,cameraPosition-vW) < 0.) n = -n; n /= abs(n.x)+abs(n.y)+abs(n.z); vec2 o = n.z >= 0. ? n.xy : (1.-abs(n.yx))*vec2(n.x < 0. ? -1. : 1., n.y < 0. ? -1. : 1.); vec2 q = floor((o*.5+.5)*2047.+.5); gl_FragColor = vec4(vW, 1.+q.x+q.y*2048.); }' });
-    this.ray = new THREE.Raycaster(); this.ray.camera = this.camera; this.make = make; this.newId = newId; this.upto = null; this.mason = new Mason(this); this.book = new Eggbook(this); this.dom(); this.listen();
+    this.ray = new THREE.Raycaster(); this.ray.camera = this.camera; this.make = make; this.newId = newId; this.upto = null; this.mason = new Mason(this); this.book = new Eggbook(this); this.heaven = new Skybook(this); this.dom(); this.listen();
   }
   get overlay() { return [this.helper, this.hover, this.guide, this.mason.post, ...this.boxes]; }
   get room() { return this.rooms[this.zone]; }
@@ -56,7 +57,7 @@ export class Editor {
     this.on = true; this.root.hidden = false; document.body.classList.add('editing'); const c = this.camera; this.pos.copy(c.position); this.yaw = this.me.yaw; this.pitch = Math.max(-1.2, Math.min(1.2, this.me.pitch));
     if (this.me.zone !== this.zone || !this.shown) { this.zone = this.me.zone; } this.shown = true; this.changed();
   }
-  close() { if (!this.on) return; this.on = false; this.book.forget(); this.mason.stop(); this.cancel(); this.upto = null; this.tuck(); this.pick([]); this.root.hidden = true; document.body.classList.remove('editing'); this.hover.visible = false; this.halt(); this.peek(0); document.activeElement?.blur?.(); this.me.yaw = this.yaw; this.me.pitch = 0; }
+  close() { if (!this.on) return; this.on = false; this.book.forget(); this.mason.stop(); this.cancel(); this.upto = null; this.tuck(); this.pick([]); this.root.hidden = true; document.body.classList.remove('editing'); this.hover.visible = false; this.halt(); this.peek(0); this.heaven.look(); document.activeElement?.blur?.(); this.me.yaw = this.yaw; this.me.pitch = 0; }
   go(zone) { this.book.forget(); this.mason.drop(); this.cancel(); this.upto = null; this.tuck(); this.pick([]); this.enter(zone); this.zone = zone; const r = this.room, p = r.group.localToWorld(zone === 'lobby' ? V(0, 2.2, 7) : V(0, 1.9, -1.2)); this.pos.copy(p); this.yaw = zone === 'lobby' ? 0 : r.group.rotation.y; this.pitch = -.06; this.changed(); }
 
   /* ------------------------------------------------------------ The camera */
@@ -272,7 +273,7 @@ export class Editor {
     this.see = make('select', { title: 'What you see from above', onchange: e => { this.upto = e.target.value === '' ? null : +e.target.value; this.tuck(); e.target.blur(); } }); this.see.ariaLabel = 'What you see';
     const bar = make('header', {}, this.where, this.tools, grid, this.sticky, this.see, b('From above', 'Look down on the room, without its ceiling', e => { this.above(); e.currentTarget.blur(); }), make('div', { className: 'group' }, this.back, this.forth), this.state, b('Walk around', 'Leave the editor (L)', () => this.leave(), { className: 'main' }));
     const file = make('input', { type: 'file', multiple: true, hidden: true, accept: '.svg,.png,.jpg,.jpeg,.webp,.glb', onchange: e => { const f = [...e.target.files]; e.target.value = ''; this.bring(f); } });
-    this.tabs = make('div', { className: 'tabs' }, ...[['build', 'Build'], ['models', 'Models'], ['pictures', 'Pictures'], ['designs', 'Rooms'], ['eggs', 'Eggs']].map(([id, t]) => { const k = b(t, '', () => { this.book.forget(); this.tab = id; this.shelf(); }); k.dataset.tab = id; return k; }));
+    this.tabs = make('div', { className: 'tabs' }, ...[['build', 'Build'], ['models', 'Models'], ['pictures', 'Pictures'], ['designs', 'Rooms'], ['sky', 'Sky'], ['eggs', 'Eggs']].map(([id, t]) => { const k = b(t, '', () => { this.book.forget(); this.tab = id; this.shelf(); }); k.dataset.tab = id; return k; }));
     this.search = make('input', { type: 'search', placeholder: 'Search', oninput: e => { this.find = e.target.value.toLowerCase(); this.shelf(); } }); this.search.ariaLabel = 'Search the library'; this.shelves = make('div', { className: 'shelves' });
     const left = make('aside', { className: 'left' }, this.tabs, this.search, this.shelves, make('div', { className: 'add' }, b('Add your own files', '', () => file.click()), make('small', { textContent: 'SVG or another picture, or a 3D model as .glb. You can also drop them on the room.' }), file));
     this.names = make('ul', { className: 'names' }); this.panel = make('div', { className: 'panel' }); const right = make('aside', { className: 'right' }, make('h3', { textContent: 'In this room' }), this.names, this.panel);
@@ -363,13 +364,13 @@ export class Editor {
   /** The left side: what you can place. */
   shelf() {
     for (const t of this.tabs.children) t.setAttribute('aria-pressed', t.dataset.tab === this.tab); const has = t => t.toLowerCase().includes(this.find), out = [], top = this.shelves.scrollTop;
-    this.search.hidden = this.tab === 'build' || this.tab === 'eggs'; if (this.tab === 'build') out.push(...this.mason.shelf()); else if (this.tab === 'eggs') out.push(...this.book.shelf());
+    this.search.hidden = ['build', 'eggs', 'sky'].includes(this.tab); if (this.tab !== 'sky') this.heaven.look(); if (this.tab === 'build') out.push(...this.mason.shelf()); else if (this.tab === 'eggs') out.push(...this.book.shelf()); else if (this.tab === 'sky') out.push(...this.heaven.shelf());
     else if (this.tab === 'models') { const groups = new Map(); for (const id of Object.keys(this.level.lib.models)) { const m = this.level.model(id); if (!has(`${m.name} ${m.group}`) || /^drawn-/.test(id)) continue; if (!groups.has(m.group)) groups.set(m.group, []); groups.get(m.group).push([id, m]); }
       for (const [name, l] of [...groups].sort(([a], [c]) => a.localeCompare(c))) out.push(make('h3', { textContent: name }), make('div', { className: 'cards' }, ...l.sort((a, c) => a[1].name.localeCompare(c[1].name)).map(([id, m]) => { const pic = this.thumb(id); return make('button', { type: 'button', title: m.name, onclick: e => { e.currentTarget.blur(); this.take(id); } }, pic, make('span', { textContent: m.name })); })));
       for (const [zone, l] of this.level.offers()) { const f = l.filter(p => has(`${p.name} ${this.where.querySelector(`[value=${zone}]`).textContent}`)); if (f.length) out.push(make('h3', { textContent: 'From ' + (zone === 'lobby' ? 'the lobby' : this.HALLS[zone].title) }), make('div', { className: 'cards' }, ...f.map(p => make('button', { type: 'button', title: p.name, onclick: e => { e.currentTarget.blur(); this.take(p.id); } }, this.sketch(p.id, () => this.level.portrait(p)), make('span', { textContent: p.name }))))); } }
     else if (this.tab === 'pictures') out.push(make('div', { className: 'cards' }, ...this.level.lib.pictures.filter(has).map(n => make('button', { type: 'button', title: n, onclick: e => { e.currentTarget.blur(); this.use(n); } }, make('img', { src: this.url(n), alt: '', loading: 'lazy' }), make('span', { textContent: n.replace(/\.\w+$/, '').replace(/-/g, ' ') })))));
     else out.push(make('p', { className: 'quiet', textContent: 'A ready-made room to start from. It replaces what is in Room 5; you can undo it.' }), ...this.level.lib.designs.filter(has).map(n => make('button', { type: 'button', className: 'design', textContent: n.replace(/-/g, ' ').replace(/^./, c => c.toUpperCase()), onclick: () => this.design(n) })));
-    if (!out.some(e => e.className === 'cards' && e.children.length) && !['designs', 'build', 'eggs'].includes(this.tab)) out.push(make('p', { className: 'quiet', textContent: 'Nothing found.' })); this.shelves.replaceChildren(...out); this.shelves.scrollTop = top;
+    if (!out.some(e => e.className === 'cards' && e.children.length) && !['designs', 'build', 'eggs', 'sky'].includes(this.tab)) out.push(make('p', { className: 'quiet', textContent: 'Nothing found.' })); this.shelves.replaceChildren(...out); this.shelves.scrollTop = top;
   }
   url(name) { return `library/pictures/${encodeURIComponent(name)}?${this.level.lib.when[name] || 0}`; }
 

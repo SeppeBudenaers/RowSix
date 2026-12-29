@@ -4,7 +4,7 @@ import { WHEN, JOIN, ORDER, WHO, MISS, WHAT, SOUNDS, MOST, INPUTS, TAKEN, read, 
 const copy = v => JSON.parse(JSON.stringify(v));
 export class Eggbook {
   constructor(e) { this.e = e; this.open = null; this.asking = null; }
-  get level() { return this.e.level; }
+  get level() { return this.e.level; } get ship() { return this.e.rooms.starship; }
   has(id) { return !!id && this.level.things.get(id)?.zone === this.e.zone; }
   name(id) { const i = this.e.item(id); return i ? this.level.nameOf(i) : id; }
   /** Asks for a thing: the next one you click, in the room or in the list, is it. */
@@ -29,7 +29,7 @@ export class Eggbook {
     const mine = [...this.level.rules.values()].filter(r => r.zone === this.e.zone), r = mine.find(q => q.id === this.open), egg = id => mine.some(q => q.id === id);
     if (!r) {
       this.open = null; return [quiet('Your own Easter eggs in this room: when this happens, do that. Everybody in the room sees them, and everything goes back by itself.'), b('New Easter egg', () => this.add(), { className: 'main' }),
-        ...mine.map(q => { const k = missing(q, id => this.has(id), egg), l = make('button', { type: 'button', className: 'design egg', onclick: () => { this.open = q.id; this.e.shelf(); } }, make('b', { textContent: q.name }), make('small', { textContent: q.off ? 'Off' : k.length ? `Not ready: ${k[0]}` : q.ins.length > 1 ? `${q.ins.length} linked inputs` : WHEN[q.ins[0].what].name + (this.has(q.on) ? `: ${this.name(q.on)}` : q.ins[0].word ? `: ${q.ins[0].word}` : '') })); return l; })];
+        ...mine.map(q => { const k = missing(q, id => this.has(id), egg, id => id in this.ship.places()), l = make('button', { type: 'button', className: 'design egg', onclick: () => { this.open = q.id; this.e.shelf(); } }, make('b', { textContent: q.name }), make('small', { textContent: q.off ? 'Off' : k.length ? `Not ready: ${k[0]}` : q.ins.length > 1 ? `${q.ins.length} linked inputs` : WHEN[q.ins[0].what].name + (this.has(q.on) ? `: ${this.name(q.on)}` : q.ins[0].word ? `: ${q.ins[0].word}` : '') })); return l; })];
     }
     const i = this.level.items.get(r.id), pick = (label, value, all, done) => { const s = make('select', { onchange: () => done(s.value) }, ...Object.entries(all).map(([v, t]) => make('option', { value: v, textContent: t, selected: v === value }))); s.ariaLabel = label; return s; };
     const field = (label, value, done, more) => { const number = typeof value === 'number', f = make('input', { type: number ? 'number' : 'text', value, ...more, onchange: () => { if (!number) return done(f.value.trim()); let v = parseFloat(f.value); if (!Number.isFinite(v)) return this.e.shelf(); if (f.min !== '') v = Math.max(+f.min, v); if (f.max !== '') v = Math.min(+f.max, v); done(v); } }); f.ariaLabel = label; return make('label', {}, make('small', { textContent: label }), f); };
@@ -57,11 +57,12 @@ export class Eggbook {
       const k = WHAT[s.what], set = change => this.save(q => change(q.steps[n], q)), box = make('div', { className: 'hole' }, make('b', { textContent: n ? 'And' : 'Then do' }), b('Remove', () => this.save(q => { q.steps.splice(n, 1); }, 'Removed a step'), { ariaLabel: `Remove step ${n + 1}` }), ...wide(pick(`Step ${n + 1}`, s.what, Object.fromEntries(Object.entries(WHAT).map(([id, w]) => [id, w.name])), v => this.save(q => { q.steps[n] = { ...fresh(v, s.thing || r.on), at: s.at }; }, 'Changed a step'))));
       if (k.thing) box.append(...wide(thing(s.thing, tag('do' + n, v => set(q => { q.thing = v; })))));
       if (k.pick) box.append(...wide(pick(k.name, s.pick, k.pick, v => { if (s.what === 'sound') this.e.sfx?.play(v); set(q => { q.pick = v; }); })));
+      if (k.dest) box.append(...wide(pick('Planet', s.dest, { ...(this.ship.places()[s.dest] ? {} : { [s.dest]: 'It is gone. Choose another' }), ...this.ship.places() }, v => set(q => { q.dest = v; }))));
       if (k.text) box.append(...wide(field('Message', s.text, v => set(q => { q.text = v; }), { maxLength: 170 })));
       (k.n || []).forEach(([label, , min, max, step], a) => box.append(field(label, s.n[a], v => set(q => { q.n[a] = v; }), { min, max, step })));
       box.append(field('Starts after (s)', s.at, v => set(q => { q.at = v; }), { min: 0, max: 600, step: .5 })); if (k.long) box.append(field('Lasts (s)', s.long, v => set(q => { q.long = v; }), { min: .2, max: 600, step: .5 })); return box;
     });
-    const todo = missing(r, id => this.has(id), egg), on = make('input', { type: 'checkbox', checked: !r.off, onchange: () => this.save(q => { q.off = !on.checked; }, on.checked ? 'Turned an egg on' : 'Turned an egg off') });
+    const todo = missing(r, id => this.has(id), egg, id => id in this.ship.places()), on = make('input', { type: 'checkbox', checked: !r.off, onchange: () => this.save(q => { q.off = !on.checked; }, on.checked ? 'Turned an egg on' : 'Turned an egg off') });
     return [make('div', { className: 'row' }, b('All eggs', () => { this.forget(); this.open = null; this.e.shelf(); }), b('Try it', () => this.e.own.trial(r.id), { className: 'main', title: 'Only you see it', disabled: !r.steps.length })),
       make('input', { className: 'title', value: r.name, maxLength: 40, ariaLabel: 'Name', onchange: e => { const v = e.target.value.trim(), after = copy(i); if (v) after.name = v; else delete after.name; this.e.commit([{ before: copy(i), after }], null, false, 'Named an egg'); } }),
       ...(todo.length ? [make('p', { className: 'quiet', role: 'status', textContent: `Not ready: ${todo.join('; ')}.` })] : []), ...inputs, ...(r.ins.length < INPUTS && !WHEN[r.ins[0].what].alone ? [b('Link another input', () => this.save(q => { q.ins.push(newInput('press')); }, 'Linked an input'))] : []), ...chain, ...steps, ...(r.steps.length < MOST ? [b('Add something', () => this.save(q => { q.steps.push(fresh('sound')); }, 'Added a step'))] : []),

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { SHELL, SHY, LID, Builder, mat, mats, neon, glowMat, textTex, canvasTex, plane, halo, seatParts, strip, cushion, instanced, pieces, hung, movable, rand, luck } from './kit.js';
 import { lamp } from './lamps.js';
+import { GLOBE, globeUniforms, paintGlobe } from './globe.js';
 import { station } from './items.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MODELS } from './garage.js';
@@ -338,19 +339,39 @@ export function drivein() {
   return r;
 }
 
+const PLAIN = { size: 1, x: 0, y: 0, kind: 'gas', c1: '000000', c2: '000000', c3: '000000', ringc: '000000', moonc: '000000', air: '000000', sky: '000000', ring: false, moons: 0, cloud: 0, lights: false, stars: 1 };
 export function nightSky(glow = [.05, .028, .06], moon = V(-.55, .62, -.55)) {
   const m = new THREE.Mesh(new THREE.SphereGeometry(150, 40, 24), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, uniforms: { uT: { value: 0 }, uGlow: { value: V(...glow) }, uMoon: { value: moon.clone().normalize() } },
+    side: THREE.BackSide, depthWrite: false, uniforms: { uT: { value: 0 }, uGlow: { value: V(...glow) }, uMoon: { value: moon.clone().normalize() }, uTop: { value: V(.0025, .004, .014) }, uStars: { value: 1 }, uBody: { value: 1 }, uBodyC: { value: V(1.5, 1.45, 1.3) }, uSize: { value: 1 }, uClouds: { value: .7 }, uCloudC: { value: V(0, 0, 0) }, uCloudOwn: { value: 0 }, uAurora: { value: 0 }, uAuroraC: { value: V(0, 0, 0) }, uShoot: { value: 0 }, uPic: { value: null }, uPicOn: { value: 0 }, ...globeUniforms() },
     vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-    fragmentShader: `varying vec3 d; uniform float uT; uniform vec3 uGlow, uMoon; float h(vec3 p){ return fract(sin(dot(p,vec3(12.9,78.2,37.7)))*43758.5); }
+    fragmentShader: `varying vec3 d; uniform float uT, uStars, uSize, uClouds, uCloudOwn, uAurora, uShoot, uPicOn; uniform int uBody; uniform vec3 uGlow, uMoon, uTop, uBodyC, uCloudC, uAuroraC; uniform sampler2D uPic; float h(vec3 p){ return fract(sin(dot(p,vec3(12.9,78.2,37.7)))*43758.5); }
       float n(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f); return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z); }
-      void main(){ vec3 q = normalize(d); float y = max(q.y,0.); vec3 c = mix(uGlow,vec3(.0025,.004,.014),pow(y,.38));
-        for(int i=0;i<3;i++){ vec3 p = q*(70.+float(i)*60.), g = floor(p); float r = h(g); vec3 o = vec3(h(g+1.),h(g+2.),h(g+3.))*.6+.2; c += step(.965,r)*smoothstep(.17,0.,length(fract(p)-o))*(.25+3.*pow(h(g+4.),9.))*(.7+.3*sin(uT*(1.+r*3.)+r*400.))*smoothstep(.02,.25,y)*mix(vec3(1.,.85,.7),vec3(.75,.87,1.),h(g+6.)); }
-        vec3 m = uMoon; float a = distance(q,m), disc = smoothstep(.047,.044,a);
-        c = mix(c, vec3(1.5,1.45,1.3)*(.55+.6*n(q*46.)), disc)+vec3(.05,.055,.075)*exp(-a*7.);
-        float cl = n(q*vec3(3.,9.,3.)+vec3(uT*.01,0.,0.))*.6+n(q*vec3(7.,20.,7.))*.4; c = mix(c, uGlow*.55+vec3(.02)*exp(-a*3.), smoothstep(.5,.85,cl)*smoothstep(.75,.05,y)*.7);
+      float h(vec2 p){ return fract(sin(dot(p,vec2(41.3,289.1)))*45758.5); }
+      float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
+      float fb(vec2 p){ return n(p)*.5+n(p*2.1)*.25+n(p*4.3)*.125+n(p*8.7)*.06; }
+      float day(vec3 N){ return smoothstep(-.12,.6,dot(N,normalize(vec3(-.65,.35,.5)))); }
+      ${GLOBE}
+      void main(){ vec3 q = normalize(d); float y = max(q.y,0.); vec3 c = mix(uGlow,uTop,pow(y,.38));
+        if (uPicOn > .5) c = texture2D(uPic,vec2(atan(q.x,-q.z)/6.2832+.5,asin(clamp(q.y,-1.,1.))/3.1416+.5)).rgb;
+        for(int i=0;i<3;i++){ vec3 p = q*(70.+float(i)*60.), g = floor(p); float r = h(g); vec3 o = vec3(h(g+1.),h(g+2.),h(g+3.))*.6+.2; c += min(uStars,1.5)*step(.965-.02*max(uStars-1.,0.),r)*smoothstep(.17,0.,length(fract(p)-o))*(.25+3.*pow(h(g+4.),9.))*(.7+.3*sin(uT*(1.+r*3.)+r*400.))*smoothstep(.02,.25,y)*mix(vec3(1.,.85,.7),vec3(.75,.87,1.),h(g+6.)); }
+        if (uAurora > 0.) { float az = atan(q.x,-q.z), f = az*3.+n(vec2(az*4.,uT*.05))*2.4, ray = .35+.65*n(vec2(az*46.+uT*.25,uT*.1)), base = .2+.1*sin(f)+.06*sin(f*2.3+uT*.07), v = smoothstep(base,base+.03,y)*exp(-(y-base)*5.5); c += mix(uAuroraC,vec3(.55,.2,.9),smoothstep(.0,.45,y-base))*v*ray*uAurora*1.1*smoothstep(-.6,.5,sin(az*2.+uT*.02)); }
+        if (uShoot > 0.) for(int i=0;i<3;i++){ float s = uT/(9.-6.*uShoot)+float(i)*.37, k = floor(s), f = fract(s)*6.; if (f < 1.) { float az = h(vec2(k,float(i)+.3))*6.283, e = .35+.75*h(vec2(k,float(i)+5.)); vec3 a = vec3(cos(az)*cos(e),sin(e),sin(az)*cos(e)), w = normalize(cross(a,vec3(0.,1.,0.))+vec3(0.,-.55,0.)); vec3 r = q-a; float t = dot(r,w), side = length(r-w*t); c += vec3(1.3,1.35,1.5)*smoothstep(.0028,.0,side)*smoothstep(f*.5-.16,f*.5,t)*step(t,f*.5)*sin(f*3.1416); } }
+        vec3 m = uMoon; float a = distance(q,m);
+        if (uBody == 1) { float disc = smoothstep(.047*uSize,.044*uSize,a); c = mix(c, uBodyC*(.55+.6*n(q*46./max(uSize*.5,1.))), disc)+vec3(.05,.055,.075)*exp(-a*7./uSize); }
+        else if (uBody == 2) { c += uBodyC*(smoothstep(.05*uSize,.04*uSize,a)*5.+exp(-a*9./uSize)*.55+exp(-a*2.2)*.12); }
+        else if (uBody == 3 && dot(q,m) > 0.) { vec3 r = normalize(cross(vec3(0.,1.,0.),-m)), v = cross(r,m); c = globe(vec2(dot(q,-r),dot(q,-v))*vec2(-1.,-1.),.1*uSize,c); }
+        float cl = n(q*vec3(3.,9.,3.)+vec3(uT*.01,0.,0.))*.6+n(q*vec3(7.,20.,7.))*.4, more = max(uClouds-.7,0.); vec3 cc = mix(uGlow*.55,uCloudC,uCloudOwn)+(uBody == 1 ? vec3(.02)*exp(-a*3.) : vec3(0.)); c = mix(c, cc, smoothstep(.5-more,.85-more,cl)*smoothstep(.75+more*4.,.05,y)*uClouds);
         gl_FragColor = vec4(c,1.); }`,
-  })); m.renderOrder = -10; return m;
+  })); m.renderOrder = -10; const u = m.material.uniforms; paintGlobe(u, PLAIN); m.userData.first = { glow: u.uGlow.value.clone(), moon: u.uMoon.value.clone() }; m.userData.glow = u.uGlow.value.clone(); return m;
+}
+/** Gives a sky what somebody chose for it; `set` has only what differs. `globe` is one of your planets, when that hangs there. */
+export function dressSky(mesh, full, set, globe, print) {
+  const u = mesh.material.uniforms, first = mesh.userData.first, color = (v, hex) => { const c = new THREE.Color(parseInt(hex, 16)); return v.set(c.r, c.g, c.b); };
+  if (set.glow) color(u.uGlow.value, set.glow); else u.uGlow.value.copy(first.glow); mesh.userData.glow.copy(u.uGlow.value); if (set.top) color(u.uTop.value, set.top); else u.uTop.value.set(.0025, .004, .014);
+  if (set.round === undefined && set.high === undefined) u.uMoon.value.copy(first.moon); else { const a = full.round * Math.PI / 180, e = full.high * Math.PI / 180; u.uMoon.value.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)); }
+  u.uStars.value = full.stars; u.uClouds.value = full.clouds; u.uCloudOwn.value = +!!full.cloudc; if (full.cloudc) color(u.uCloudC.value, full.cloudc); u.uSize.value = full.size; if (set.bodyc) color(u.uBodyC.value, set.bodyc).multiplyScalar(1.5); else u.uBodyC.value.set(1.5, 1.45, 1.3);
+  u.uAurora.value = full.aurora; color(u.uAuroraC.value, full.auroc); u.uShoot.value = full.shoot; u.uBody.value = globe ? 3 : { moon: 1, sun: 2 }[full.body] || 0; if (globe) paintGlobe(u, globe, print);
+  if (full.picture !== (mesh.userData.pic || '')) { u.uPic.value?.dispose(); u.uPic.value = full.picture ? print(full.picture).t : null; u.uPicOn.value = +!!full.picture; mesh.userData.pic = full.picture; } return u.uMoon.value;
 }
 
 /** Conifers from crossed sprays of needles. */

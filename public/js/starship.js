@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { SHELL, SHY, LID, mat, mats, neon, textTex, canvasTex, plane, strip, GLOW } from './kit.js';
 import { lamp } from './lamps.js';
+import { STOPS, planet, stops } from './heavens.js';
+import { GLOBE, globeUniforms, paintGlobe } from './globe.js';
 import { room, ramp, doorWall, seating, booth, DOOR } from './rooms.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -19,7 +21,7 @@ export const PLACES = [
 const ROUND = PLACES.length - 1;
 
 const space = () => new THREE.ShaderMaterial({
-  uniforms: { uT: { value: 0 }, uWarp: { value: 0 }, uPlace: { value: 0 } },
+  uniforms: { uT: { value: 0 }, uWarp: { value: 0 }, uPlace: { value: 0 }, ...globeUniforms() },
   vertexShader: 'varying vec3 vP, vC; void main(){ vP = position; vC = (inverse(modelMatrix)*vec4(cameraPosition,1.)).xyz; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
   // Drawn as if far behind the glass, so it slides past correctly when you walk.
   fragmentShader: `varying vec3 vP, vC; uniform float uT, uWarp; uniform int uPlace; float h(vec2 p){ return fract(sin(dot(p,vec2(41.3,289.1)))*45758.5); }
@@ -28,15 +30,17 @@ const space = () => new THREE.ShaderMaterial({
     const vec3 SUN = vec3(-.65,.35,.5);
     vec3 ball(vec2 u, float R){ return vec3(u,sqrt(max(R*R-dot(u,u),0.)))/R; }
     float day(vec3 N){ return smoothstep(-.12,.6,dot(N,normalize(SUN))); }
+    ${GLOBE}
     void main(){ vec3 d = normalize(vP-vC); vec2 p = vP.xy*.12+d.xy/max(-d.z,.12)*1.1; vec3 c = vec3(.001,.002,.006);
-      vec3 tintA = uPlace==1 ? vec3(.14,.05,.015) : uPlace==3 ? vec3(.07,.03,.02) : uPlace==5 ? vec3(.16,.05,.04) : uPlace==2 ? vec3(.02,.04,.12) : vec3(.05,.015,.12);
+      vec3 tintA = uPlace==1 ? vec3(.14,.05,.015) : uPlace==3 ? vec3(.07,.03,.02) : uPlace==5 ? vec3(.16,.05,.04) : uPlace==2 ? vec3(.02,.04,.12) : uPlace==7 ? gSky : vec3(.05,.015,.12);
       float neb = fb(p*1.3+vec2(uT*.004,0.)); c += (tintA*smoothstep(.35,.8,neb)+vec3(.0,.04,.08)*smoothstep(.45,.9,fb(p*1.9+7.)))*(1.-uWarp*.7);
       vec2 u = p-vec2(-1.15-uWarp*7.,.12); float l = length(u);
       vec2 sp = p; if (uPlace==3 && l > .02) sp += u/l*(-.09/(l+.05)); // the hole bends the stars behind it
       for(int i=0;i<4;i++){ float k = float(i)+1.; vec2 q = vec2((sp.x+uT*(.004+uWarp*1.7)*k)/(1.+uWarp*16.),sp.y)*(7.+k*7.), g = floor(q), f = fract(q)-.5; float s = h(g+k*17.); vec2 o = (vec2(h(g+3.),h(g+9.))-.5)*.7; float e = length(f-o);
-        c += step(.7,s)*smoothstep(.05+.03*s,.0,e)*mix(vec3(1.,.8,.6),vec3(.6,.8,1.),h(g+5.))*(1.+8.*pow(s,14.))*(1.+uWarp*3.); }
+        c += (uPlace==7 ? gStars : 1.)*step(uPlace==7 ? .7-.12*max(gStars-1.,0.) : .7,s)*smoothstep(.05+.03*s,.0,e)*mix(vec3(1.,.8,.6),vec3(.6,.8,1.),h(g+5.))*(1.+8.*pow(s,14.))*(1.+uWarp*3.); }
       float R = .52;
-      if (uPlace==0) {
+      if (uPlace==7) c = globe(p-gAt+vec2(uWarp*7.,0.),gR,c);
+      else if (uPlace==0) {
         if (l < R) { vec3 N = ball(u,R); float a = day(N), band = fb(vec2(N.y*7.+fb(N.xy*4.+uT*.01)*1.4,2.)); vec3 g = mix(vec3(.42,.16,.06),vec3(.95,.66,.38),band)*(.75+.5*fb(vec2(N.x*3.,N.y*22.))); c = g*a*1.5+vec3(.4,.6,1.)*pow(1.-N.z,3.)*a*.8; }
         else c += vec3(1.,.5,.25)*exp(-(l-R)*26.)*.35*smoothstep(-.6,.5,dot(u/l,vec2(-.88,.47)));
         float ring = length(vec2(u.x*.94+u.y*.34,(u.y*.94-u.x*.34)*5.)); if (ring > .68 && ring < 1.02 && (u.y*.94-u.x*.34 < 0. || l > R)) c = mix(c, vec3(.8,.62,.45)*(.3+.7*n(vec2(ring*60.,1.))), .75*smoothstep(.68,.7,ring)*smoothstep(1.02,1.,ring)*step(.35,n(vec2(ring*24.,4.))));
@@ -114,7 +118,7 @@ export function starship() {
   b.box(dark, W, .3, D, 0, top, -D / 2); lid();
 
   // Sides: windows, a sill to lean on, screens above, and a rail and a line of light that follow the floor.
-  const view = space(), glass = new THREE.MeshStandardMaterial({ color: 0x88aacc, roughness: .04, metalness: .2, transparent: true, opacity: .08, depthWrite: false });
+  const panes = [], view = space(), glass = new THREE.MeshStandardMaterial({ color: 0x88aacc, roughness: .04, metalness: .2, transparent: true, opacity: .08, depthWrite: false });
   const NOTICES = [['OXYGEN', '21%', 'Popcorn smell: 79%'], ["DON'T PANIC", '42', 'Always know where your towel is'], ['DECKS ON THIS SHIP', '9', 'We checked. Twice.'], ['SHIELDS', '100%', 'Against spoilers'], ['ALL FINE', 'OK', 'The fire is part of the show'],
     ['REPLICATOR', 'TEA', 'Earl Grey. Hot.'], ['RED SHIRTS LEFT', '3', 'It was 7 this morning'], ['DAYS WITHOUT INCIDENT', '0', 'Who pressed the button?'], ['IN SPACE', '0 dB', 'No one can hear you chew'], ['CARGO', '40 crates', 'Purple stuff. Do not lick.']];
   const atlas = canvasTex(2048, 2048, (g, w) => NOTICES.forEach(([a, big, c], i) => {
@@ -126,7 +130,7 @@ export function starship() {
     const X = s * W / 2;
     b.solid(Math.min(X, X + s * .3), Math.max(X, X + s * .3), -D, 0); // all the way up: nobody jumps out of the window
     const side = s < 0 ? 'left' : 'right', wall = piece.open('wall-' + side, `Wall with windows, ${side}`, X + s * .15, -D / 2, 0, SHELL); b.solid(X + s * .15 - .15, X + s * .15 + .15, -D, 0, low, top); b.box(hull, .3, 3.7, D, X + s * .15, low, -D / 2).box(hull, .3, 3.7, D, X + s * .15, 3.9, -D / 2).box(rubber, .3, 2.6, 2, X + s * .15, 1.3, -26);
-    group.add(plane(view, 25, 2.6, X + s * .25, 2.6, -12.5, -s * Math.PI / 2)); b.geo(glass, new THREE.PlaneGeometry(25, 2.6), X - s * .01, 2.6, -12.5, 0, -s * Math.PI / 2);
+    { const p = plane(view, 25, 2.6, X + s * .25, 2.6, -12.5, -s * Math.PI / 2); group.add(p); panes.push(p); } b.geo(glass, new THREE.PlaneGeometry(25, 2.6), X - s * .01, 2.6, -12.5, 0, -s * Math.PI / 2);
     b.box(white, .34, .1, 24.7, X - s * .17, 1.2, -12.65, { round: .03 }).box(white, .2, .12, 24.7, X - s * .1, 3.88, -12.65, { round: .03 }).box(amber, .02, .025, 24.6, X - s * .325, 1.175, -12.65);
     strip(b, white, path(.92), X - s * .14, .07, .07); strip(b, rubber, path(.16), X - s * .03, .06, .32); strip(b, cyan, path(.34), X - s * .05, .03, .025);
     for (let i = 0; i < 4; i++) r.lamps.push(lamp(s * 7.55, .9 - i * .55, -4 - i * 5.6, 0xffa04a, 1.5, { reach: 4, kind: 'accent' })); wall();
@@ -153,6 +157,9 @@ export function starship() {
   for (let i = 0; i < 8; i++) { const z = -6.2 - i * 1.85, y = slope(z); for (const s of [-1, 1]) { for (let k = 0; k < 8; k++) spots.push({ x: s * (1.45 + k * .68), y, z, row: i, col: s < 0 ? 8 - k : 9 + k }); } }
   spots.sort((a, c) => a.row - c.row || a.col - c.col); seating(r, piece, 'pod', spots, m, .68, (row, s, y, z) => b.solid(s < 0 ? -6.7 : 1.05, s < 0 ? -1.05 : 6.7, z - .3, z + .42, y, y + 1.2));
 
+  /* Your own planets have a name instead of a number. */
+  const planets = new Map(); let off = new Set(); const called = k => typeof k === 'number' ? PLACES[k] : planets.has(k) ? [planets.get(k).name, planets.get(k).line] : PLACES[0], tour = () => { const l = [...PLACES.keys()].filter(k => k !== ROUND && !off.has(k)); for (const p of planets.values()) if (p.round) l.push(p.id); return l.length ? l : [0]; }, after = k => { const l = tour(); return l[(l.indexOf(k) + 1) % l.length]; };
+
   /* The helm: stands free, turned towards the door, with room to walk up to it. You look over it at the screen. */
   const hx = -3.5, hz = -3.1, turn = .5, helmed = piece.open('helm', 'Helm with the red button', hx, hz, turn, { on: 'floor' }), helm = new THREE.Group(); helm.position.set(hx, 0, hz); helm.rotation.y = turn; group.add(helm);
   const q = new b.constructor(helm), tilt = .4, desk = (x, u, up = 0) => [x, .96 + Math.sin(tilt) * u + Math.cos(tilt) * up, .1 - Math.cos(tilt) * u + Math.sin(tilt) * up]; // a point on the sloping top: u away from you
@@ -171,7 +178,7 @@ export function starship() {
   const nav = document.createElement('canvas'); nav.width = 1024; nav.height = 300; const ng = nav.getContext('2d'), nt = new THREE.CanvasTexture(nav); nt.colorSpace = THREE.SRGBColorSpace; const nm = new THREE.MeshBasicMaterial({ map: nt }); nm.color.setScalar(1.4); { const p = plane(nm, 1.02, .299, 0, 1.262, -.143, 0, 0); p.rotation.x = -.087; helm.add(p); }
   const gauges = canvasTex(512, 300, (g, w, h) => { g.fillStyle = '#04121c'; g.fillRect(0, 0, w, h); g.strokeStyle = '#7ce8ff'; g.lineWidth = 6; for (let i = 0; i < 2; i++) { g.beginPath(); g.arc(140 + i * 232, 140, 88, 2.4, 7.0); g.stroke(); g.strokeStyle = '#ffb45e'; g.beginPath(); g.moveTo(140 + i * 232, 140); g.lineTo(140 + i * 232 + 60, 90 + i * 70); g.stroke(); g.strokeStyle = '#7ce8ff'; } g.fillStyle = '#e8f6ff'; g.font = '600 34px Urbanist'; g.textAlign = 'center'; g.fillText('fuel: popcorn', w / 2, 276); }), gm = new THREE.MeshBasicMaterial({ map: gauges }); gm.color.setScalar(1.3);
   for (const s of [-1, 1]) { const p = plane(gm, .5, .293, s * .82, 1.262, -.143); p.rotation.x = -.087; helm.add(p); } q.flush(); b.solid(hx - 1.05, hx + 1.05, hz - .62, hz + .5, 0, 1.4); r.lamps.push(lamp(hx + .35, 1.7, hz + .7, 0x9fe6ff, 1.8, { reach: 4 }));
-  r.interact.push({ x: hx + Math.sin(turn) * at0.z, y: at0.y, z: hz + Math.cos(turn) * at0.z, reach: 2.6, label: () => alarm > 0 || warp > 0 ? null : next === ROUND ? `Start the hyperdrive to ${PLACES[ROUND][0]}` : 'Definitely do not press', act: c => c.prop('jump:' + next) });
+  r.interact.push({ x: hx + Math.sin(turn) * at0.z, y: at0.y, z: hz + Math.cos(turn) * at0.z, reach: 2.6, label: () => alarm > 0 || warp > 0 ? null : next === ROUND || planets.get(next)?.code ? `Start the hyperdrive to ${called(next)[0]}` : 'Definitely do not press', act: c => c.prop('jump:' + next) });
   helmed();
 
   /* The star chart: a table with the next stop floating above it. */
@@ -180,7 +187,7 @@ export function starship() {
   const holoMat = (color, more) => new THREE.MeshBasicMaterial({ color, ...GLOW, ...more }), globe = new THREE.Mesh(new THREE.SphereGeometry(.3, 28, 18), holoMat(0x42e8ff, { wireframe: true, opacity: .35 })), core = new THREE.Mesh(new THREE.SphereGeometry(.285, 32, 20), holoMat(0x1b7fae, { opacity: .3 })), belt = new THREE.Mesh(new THREE.RingGeometry(.4, .56, 72, 2), holoMat(0xffb45e, { opacity: .4, side: THREE.DoubleSide })), twin = new THREE.Mesh(new THREE.SphereGeometry(.13, 20, 14), globe.material), pip = new THREE.Mesh(new THREE.ConeGeometry(.018, .07, 8), holoMat(0xffffff, { opacity: .9 }));
   belt.rotation.x = -1.25; twin.position.set(.42, .12, 0); const beamUp = new THREE.Mesh(new THREE.CylinderGeometry(.46, .3, .5, 40, 1, true), holoMat(0x2fbfff, { opacity: .05, side: THREE.DoubleSide })); beamUp.position.y = -.4; course.add(globe, core, belt, twin, pip, beamUp); r.lamps.push(lamp(cx, 1.6, cz, 0x40dfff, 2.5, { reach: 5, kind: 'accent' }));
   const tagC = document.createElement('canvas'); tagC.width = 1024; tagC.height = 256; const tg = tagC.getContext('2d'), tt = new THREE.CanvasTexture(tagC); tt.colorSpace = THREE.SRGBColorSpace; const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: tt, ...GLOW })); tag.scale.set(1.5, .375, 1); tag.position.y = .62; course.add(tag);
-  r.interact.push({ x: cx, y: 1.35, z: cz, reach: 2.6, label: () => alarm > 0 || warp > 0 ? null : 'Choose the next stop', act: c => { let k = (next + 1) % ROUND; if (k === place) k = (k + 1) % ROUND; c.prop('course:' + k); } });
+  r.interact.push({ x: cx, y: 1.35, z: cz, reach: 2.6, label: () => alarm > 0 || warp > 0 ? null : 'Choose the next stop', act: c => { let k = after(next); if (k === place) k = after(k); c.prop('course:' + k); } });
   charted();
 
   /* The ship itself, by the door: one red eye and strong opinions. */
@@ -211,19 +218,34 @@ export function starship() {
   let mine = false; const press2 = (k, c) => { mine = true; c.prop('key:' + k); mine = false; };
   r.props.key = (play, v) => {
     const i = v === 'star' ? 9 : v === 'hash' ? 11 : KEYS.indexOf(v); if (i < 0) return; idle = 20; caps[i].userData.push = 1; play('key:' + KEYS[i]); if (alarm > 0 || warp > 0) return; if (answer) { answer = ''; dialled = ''; } if (i === 9 || i === 11) dialled = ''; else dialled += KEYS[i];
-    if (dialled.length === 4) { const known = r.enter?.(dialled, mine); if (dialled === r.code) { next = ROUND; paint(); answer = [PLACES[ROUND][0], 'Course set. Now press the red button', '#ffc21a']; hold = 1e9; setTimeout(() => play('award'), 250); } else if (known) { answer = ['OK', 'The ship knows that one', '#7dffb0']; hold = 3; } else { answer = ['NO STAR', 'Nothing there. Try another', '#ff6a5a']; hold = 3; setTimeout(() => play('hal'), 250); } dialled = ''; } dial();
+    if (dialled.length === 4) { const known = r.enter?.(dialled, mine), own = [...planets.values()].find(p => p.code === dialled); if (own) { next = own.id; paint(); answer = [own.name.toUpperCase(), 'Course set. Now press the red button', '#ffc21a']; hold = 1e9; setTimeout(() => play('award'), 250); } else if (dialled === r.code) { next = ROUND; paint(); answer = [PLACES[ROUND][0], 'Course set. Now press the red button', '#ffc21a']; hold = 1e9; setTimeout(() => play('award'), 250); } else if (known) { answer = ['OK', 'The ship knows that one', '#7dffb0']; hold = 3; } else { answer = ['NO STAR', 'Nothing there. Try another', '#ff6a5a']; hold = 3; setTimeout(() => play('hal'), 250); } dialled = ''; } dial();
   };
   r.interact.push({ x: PX, y: 1.25, z: PZ + .05, box: [.7, 1, .5], reach: 2.3, station: finger, pad: true, label: () => alarm > 0 || warp > 0 ? null : over < 0 ? 'Look at a key to press it' : `Press ${KEYS[over]}`, act: c => { if (over >= 0) press2({ '*': 'star', '#': 'hash' }[KEYS[over]] || KEYS[over], c); }, type: press2 }); phoned();
 
   let alarm = 0, press = 0, warp = 0, place = 0, next = 1, goal = 0, push = 0;
   const paint = () => {
-    ng.fillStyle = '#04121c'; ng.fillRect(0, 0, 1024, 300); ng.fillStyle = '#7ce8ff'; ng.font = '400 34px Michroma'; ng.fillText(warp > 0 || alarm > 0 ? 'HOLD ON TO YOUR POPCORN' : 'YOU ARE HERE', 40, 66, 940); ng.fillStyle = '#fff'; ng.font = '400 82px Michroma'; ng.fillText(warp > 0 || alarm > 0 ? '…' : PLACES[place][0], 40, 164, 940); ng.fillStyle = '#ffb45e'; ng.font = '600 42px Urbanist'; ng.fillText(`Next stop: ${PLACES[next][0]}`, 40, 244, 940); nt.needsUpdate = true;
-    tg.clearRect(0, 0, 1024, 256); tg.textAlign = 'center'; tg.fillStyle = '#bff3ff'; tg.font = '400 74px Michroma'; tg.fillText(PLACES[next][0], 512, 110, 980); tg.fillStyle = '#ffcf94'; tg.font = '600 46px Urbanist'; tg.fillText(PLACES[next][1], 512, 188, 980); tt.needsUpdate = true;
-    belt.visible = next === 0 || next === 3; twin.visible = next === 1 || next === 5; globe.scale.setScalar(next === 3 ? .55 : 1); core.scale.copy(globe.scale); core.material.color.setHex([0xb0702e, 0xd06a1c, 0x1b6fd0, 0x05070a, 0x8a94a0, 0xff7a20, 0xffc21a][next]);
+    ng.fillStyle = '#04121c'; ng.fillRect(0, 0, 1024, 300); ng.fillStyle = '#7ce8ff'; ng.font = '400 34px Michroma'; ng.fillText(warp > 0 || alarm > 0 ? 'HOLD ON TO YOUR POPCORN' : 'YOU ARE HERE', 40, 66, 940); ng.fillStyle = '#fff'; ng.font = '400 82px Michroma'; ng.fillText(warp > 0 || alarm > 0 ? '…' : called(place)[0], 40, 164, 940); ng.fillStyle = '#ffb45e'; ng.font = '600 42px Urbanist'; ng.fillText(`Next stop: ${called(next)[0]}`, 40, 244, 940); nt.needsUpdate = true;
+    tg.clearRect(0, 0, 1024, 256); tg.textAlign = 'center'; tg.fillStyle = '#bff3ff'; tg.font = '400 74px Michroma'; tg.fillText(called(next)[0], 512, 110, 980); tg.fillStyle = '#ffcf94'; tg.font = '600 46px Urbanist'; tg.fillText(called(next)[1], 512, 188, 980); tt.needsUpdate = true;
+    const own = planets.get(next); belt.visible = own ? own.ring : next === 0 || next === 3; twin.visible = own ? own.moons > 0 : next === 1 || next === 5; globe.scale.setScalar(next === 3 ? .55 : 1); core.scale.copy(globe.scale); core.material.color.setHex([0xb0702e, 0xd06a1c, 0x1b6fd0, 0x05070a, 0x8a94a0, 0xff7a20, 0xffc21a][next] ?? parseInt(own?.c1 || 'b0702e', 16));
   };
-  const index = v => +v === ROUND ? ROUND : (Math.floor(+v) % ROUND + ROUND) % ROUND || 0;
-  r.arrive = v => { place = goal = index(v); next = (place + 1) % ROUND; r.place = place; view.uniforms.uPlace.value = place; paint(); };
-  r.props.jump = (play, v) => { if (alarm > 0 || warp > 0) return; goal = index(v); alarm = 3.2; press = 1; play('alarm'); paint(); setTimeout(() => { warp = 7; play('warp'); }, 2600); };
+  const index = v => /[a-z]/.test(v) ? String(v) : +v === ROUND ? ROUND : (Math.floor(+v) % ROUND + ROUND) % ROUND || 0;
+  /** What the windows show: where the ship is, or the planet somebody is making in the editor. */
+  const show = () => { const k = r.look ?? place, own = planets.get(k); r.drift?.(own); view.uniforms.uPlace.value = own ? 7 : typeof k === 'number' ? k : 0; if (own) paintGlobe(view.uniforms, own, r.print); };
+  r.arrive = v => { place = goal = index(v); next = after(place); r.place = place; show(); paint(); };
+  r.busy = () => group.visible && (alarm > 0 || warp > 0); r.bound = () => String(goal); r.warping = () => view.uniforms.uWarp.value > .3; r.planets = planets; r.called = k => called(k)[0]; r.tour = tour; r.off = () => off;
+  /** Every place an egg can fly to: { key: name }. */
+  r.places = () => Object.fromEntries([...STOPS.map((n, k) => [k, n]), ...[...planets.values()].map(p => [p.id, p.name])]);
+  /** With something floating outside, the stars are drawn first and let it through; a screen nobody sees keeps the lobby out of that view. */
+  const blinds = [-1, 1].map(s => { const p = plane(new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }), 60, 60, s * (W / 2 + 30.3), 0, 0); p.renderOrder = -9; p.visible = false; p.castShadow = p.receiveShadow = false; group.add(p); return p; });
+  r.open = on => { view.depthWrite = !on; for (const p of panes) p.renderOrder = on ? -10 : 0; for (const p of blinds) p.visible = on; };
+  r.preview = k => { if (r.look !== k) { r.look = k; show(); } };
+  /** A line of the level about space: a planet, or which of the ship's own stops are in the round. `item` is null when it is gone. */
+  r.dress = (id, item) => { if (item?.model === 'planet') planets.set(id, planet(item)); else if (item?.model === 'stops') off = stops(item); else if (planets.has(id)) planets.delete(id); else if (id === 'stops') off = new Set(); if (typeof next !== 'number' && !planets.has(next)) next = after(place); show(); paint(); };
+  const land = () => { r.place = place = goal; show(); if (next === place || place === ROUND || !tour().includes(next)) next = after(place); };
+  r.props.jump = (play, v) => {
+    // Whoever is not on board has nothing to see: for them it is there at once.
+    if (!group.visible) { goal = index(v); alarm = warp = 0; land(); paint(); return; } if (alarm > 0 || warp > 0) return; goal = index(v); alarm = 3.2; press = 1; play('alarm'); paint(); setTimeout(() => { if (alarm > 0) { warp = 7; play('warp'); } }, 2600);
+  };
   r.props.course = (play, v) => { next = index(v); play('chart'); paint(); };
   r.arrive(0);
   // Where you stand as these two see it, wherever they were moved to.
@@ -231,8 +253,8 @@ export function starship() {
   r.update = (dt, t, c) => {
     const before = warp; alarm = Math.max(0, alarm - dt); warp = Math.max(0, warp - dt); press *= 1 - Math.min(1, dt * 4); push += ((warp > 1 ? 1 : 0) - push) * Math.min(1, dt * 3);
     const u = view.uniforms; u.uT.value = t; u.uWarp.value += ((warp > 0 ? 1 : 0) - u.uWarp.value) * Math.min(1, dt * 1.5);
-    if (before > 3 && warp <= 3 && before !== warp) { r.place = place = goal; u.uPlace.value = place; if (next === place || place === ROUND) next = (place + 1) % ROUND; r.landed?.(place); } if (before > 0 && warp === 0) paint();
-    const by = c.cam && from(pad, c.cam), close = by && Math.hypot(by.x - PX, by.z - PZ) < 2.6; if (dialled && (idle -= dt) < 0) { dialled = ''; dial(); } if (answer && (hold -= dt) < 0 || answer && hold > 1e6 && next !== ROUND) { answer = ''; dial(); } caps.forEach((m, i) => { const u = m.userData; u.push = Math.max(0, u.push - dt * 5); m.position.z = .03 - .024 * Math.sin(u.push * Math.PI); capMats[i].emissiveIntensity = u.push ? 2.6 : i === over && close ? 1.6 : .75; });
+    if (before > 3 && warp <= 3 && before !== warp) { land(); r.landed?.(place); } if (before > 0 && warp === 0) paint();
+    const by = c.cam && from(pad, c.cam), close = by && Math.hypot(by.x - PX, by.z - PZ) < 2.6; if (dialled && (idle -= dt) < 0) { dialled = ''; dial(); } if (answer && (hold -= dt) < 0 || answer && hold > 1e6 && next !== ROUND && !planets.get(next)?.code) { answer = ''; dial(); } caps.forEach((m, i) => { const u = m.userData; u.push = Math.max(0, u.push - dt * 5); m.position.z = .03 - .024 * Math.sin(u.push * Math.PI); capMats[i].emissiveIntensity = u.push ? 2.6 : i === over && close ? 1.6 : .75; });
     button.position.copy(at0).addScaledVector(into, press * .04); lever.rotation.x = .55 - push * 1.0; globe.rotation.set(.3, t * .3, 0); belt.rotation.z = t * .1; pip.position.set(Math.cos(t * .8) * .42, Math.sin(t * .8) * .16, Math.sin(t * .8) * .42); pip.rotation.set(0, -t * .8, Math.PI / 2 * -1);
     blink = Math.max(0, blink - dt * .4); eye.material.uniforms.k.value = .8 + .12 * Math.sin(t * 1.3) + blink * (.6 + .5 * Math.sin(t * 23));
     cheer = Math.max(0, cheer - dt); const e = c.cam && from(bot, c.cam), see = e && Math.hypot(e.x - 3.1, e.z + .95) < 7 ? Math.atan2(-(e.x - 3.1), -(e.z + .95)) : Math.sin(t * .4) * .8; head.rotation.y += Math.atan2(Math.sin(see - head.rotation.y - bot.rotation.y), Math.cos(see - head.rotation.y - bot.rotation.y)) * Math.min(1, dt * 4); head.rotation.z = Math.sin(t * .7) * .07 + Math.sin(cheer * 14) * cheer * .12; bot.position.y = Math.abs(Math.sin(cheer * 9)) * .05 * Math.min(1, cheer); bot.rotation.y = cheer > 0 ? cheer / 1.6 * Math.PI * 2 : 0;

@@ -58,8 +58,8 @@ const cells = new Map(), NONE = [];
 const rooms = {}, people = new Map(), shows = {}, interactables = [], colliders = [], beams = {}, slides = {};
 let mode = 'start', socket, myId = null, offset = 0, bestRtt = Infinity, lanUrl = null, online = false, show, foyer, secrets, awards, editor = null, house = 1, fade = 1, volume = store.get('volume', 80), speed = store.get('speed', 100), low = store.get('low', false), locked = false, gameLock = false;
 const now = () => Date.now() / 1000 + offset;
-const level = new Level(rooms, { changed: zone => { if (!built) return; layout(); resettle(zone); }, say: t => note(t) }); let built = false;
-const homemade = rules({ level, me, sfx, note, now: () => now(), near: p => near(p), toss: () => toss, send: m => send(m), id: () => myId, rooms, present: () => mode !== 'edit' && mode !== 'start' && !secrets?.below.on, walking: () => mode === 'walk' && !secrets?.below.on && !secrets?.below.falling, editing: () => mode === 'edit', go: zone => { if (me.seat) stand(); enterRoom(zone); sfx.play('door'); } });
+const level = new Level(rooms, { changed: zone => { if (!built) return; layout(); resettle(zone); }, say: t => note(t), sky: zone => { if (!built) return; clearTimeout(late[zone]); late[zone] = setTimeout(() => { photograph(rooms[zone]); zoneShown = null; }, 500); } }); const late = {}; let built = false;
+const homemade = rules({ level, me, sfx, note, now: () => now(), near: p => near(p), toss: () => toss, send: m => send(m), id: () => myId, rooms, present: () => mode !== 'edit' && mode !== 'start' && !secrets?.below.on, walking: () => mode === 'walk' && !secrets?.below.on && !secrets?.below.falling, editing: () => mode === 'edit', go: zone => { if (me.seat) stand(); enterRoom(zone); sfx.play('door'); }, ship: to => { if (rooms.starship.busy()) return; runProp('jump:' + to); send({ type: 'ship', place: to }); } });
 
 function build() {
   foyer = rooms.lobby = lobby(); scene.add(foyer.group);
@@ -286,7 +286,7 @@ const refresh = () => refreshing ??= level.again().then(other => { if (other) re
 /** The level editor, for whoever sits at the computer that runs RowSix. It is only fetched when you open it. */
 async function edit() {
   if (!level.can) return note(level.ok ? 'The level editor opens on the computer that runs RowSix: use the address with localhost there.' : 'Restart RowSix once to use the level editor.');
-  if (!editor) { const { Editor } = await import('./editor.js'); editor = new Editor({ level, own: homemade, sfx, rooms, scene, camera, renderer, me, note, send, reshape, peek: n => { if (n !== undefined) { ahead = n ? ahead + n : 0; repark(); } return ahead; }, HALLS, view: $('view'), enter: zone => { me.zone = zone; const r = rooms[zone], p = r.group.localToWorld(new THREE.Vector3(0, 0, zone === 'lobby' ? 6 : -1.7)); if (me.seat) stand(); me.pos.set(p.x, floorAt(p.x, p.z, zone), p.z); me.y = me.pos.y; sendMove(true); }, leave: resume, floor: (x, z, zone) => floorAt(x, z, zone) }); }
+  if (!editor) { const { Editor } = await import('./editor.js'); editor = new Editor({ level, own: homemade, fly2: id => actions.prop('jump:' + id), sfx, rooms, scene, camera, renderer, me, note, send, reshape, peek: n => { if (n !== undefined) { ahead = n ? ahead + n : 0; repark(); } return ahead; }, HALLS, view: $('view'), enter: zone => { me.zone = zone; const r = rooms[zone], p = r.group.localToWorld(new THREE.Vector3(0, 0, zone === 'lobby' ? 6 : -1.7)); if (me.seat) stand(); me.pos.set(p.x, floorAt(p.x, p.z, zone), p.z); me.y = me.pos.y; sendMove(true); }, leave: resume, floor: (x, z, zone) => floorAt(x, z, zone) }); }
   if (me.seat) stand(); if (fill) setFill(false); hold(null); shut(); mode = 'edit'; wanted++; keys.clear(); held.clear(); letLoose(); showFree(); editor.open();
 }
 let lastMove = '', lastMoveAt = 0;
@@ -1024,7 +1024,7 @@ function frame() {
   foyer.outside.visible = me.zone === 'lobby'; lampUniforms.uOutside.value = +foyer.outside.visible; light(dt);
   // Marquees and doors belong to the lobby but the doors are also seen from inside.
   const ctx = { house, show: false, cam: null, steer: gameLock ? +keys.has('r') - +keys.has('l') : 0, sound: s => sfx.play(s), say: note, lock: actions.lock, score: actions.score };
-  foyer.update(dt, t, ctx); level.update(dt, [me.pos, ...[...people.values()].map(p => p.pos)]); secrets.update(dt, t); homemade.update(); post.finalMat.uniforms.uExposure.value *= secrets.dim * secrets.below.dim * homemade.dim;
+  foyer.update(dt, t, ctx); level.update(dt, [me.pos, ...[...people.values()].map(p => p.pos)], mode !== 'edit' && !!shows.starship?.playing && !!shows.starship.started); secrets.update(dt, t); homemade.update(); post.finalMat.uniforms.uExposure.value *= secrets.dim * secrets.below.dim * homemade.dim;
   for (const name of Object.keys(HALLS)) {
     const r = rooms[name], st = shows[name]; if (!r.group.visible) continue;
     drawSlide(name, t); r.group.worldToLocal(camLocal.copy(camera.position));

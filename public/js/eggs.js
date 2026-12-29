@@ -157,7 +157,7 @@ export function eggs(w) {
   /* ---------------------------------------------------------------- The night courier: popcorn, delivered by cargo bike, over the trees */
   const ride0 = document.createElement('canvas'); ride0.width = 1024; ride0.height = 512; const bg = ride0.getContext('2d'), bt = new THREE.CanvasTexture(ride0); bt.colorSpace = THREE.SRGBColorSpace;
   const moon = secret(foyer.outside, plane(new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, map: canvasTex(512, 512, g => { const h = g.createRadialGradient(256, 256, 150, 256, 256, 256); h.addColorStop(0, 'rgba(255,236,190,.55)'); h.addColorStop(1, 'rgba(255,236,190,0)'); g.fillStyle = h; g.fillRect(0, 0, 512, 512); g.fillStyle = '#fff3d2'; g.beginPath(); g.arc(256, 256, 176, 0, 7); g.fill(); g.fillStyle = 'rgba(190,165,120,.28)'; for (const [x, y, r] of [[200, 190, 38], [300, 250, 54], [215, 320, 30], [330, 160, 20], [270, 370, 22]]) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); } }) }), 1, 1, 0, 0, 0)), bike = secret(foyer.outside, plane(new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, map: bt }), 15, 7.5, 0, 0, 0));
-  moon.material.color.setScalar(1.5); moon.renderOrder = -6; bike.renderOrder = -5; const side = V(0, 1, 0).cross(MOON).normalize(), kernels = Array.from({ length: 14 }, (_, i) => [luck(i, 1), luck(i, 2), luck(i, 3)]);
+  moon.material.color.setScalar(1.5); moon.renderOrder = -6; bike.renderOrder = -5; const side = V(0, 0, 0), kernels = Array.from({ length: 14 }, (_, i) => [luck(i, 1), luck(i, 2), luck(i, 3)]);
   /** The courier faces right, which is also the way it goes. */
   function drawRide(t) {
     const g = bg, turn = t * 5, l = (n, ...p) => { g.lineWidth = n; g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); }, wheel = (x, y, r) => { g.lineWidth = 11; g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke(); g.lineWidth = 3; for (let i = 0; i < 4; i++) { const c = Math.cos(turn + i * Math.PI / 4) * r, s = Math.sin(turn + i * Math.PI / 4) * r; l(3, [x - c, y - s], [x + c, y + s]); } };
@@ -174,6 +174,7 @@ export function eggs(w) {
   function ride(dt) {
     const t = here('lobby') ? round('bike') : -1; moon.visible = bike.visible = t >= 0; if (t < 0) { ride.seen = 0; ride.rang = false; return; } if (!ride.rang) { ride.rang = true; sfx.play('bell', .8); }
     // The moon comes closer for the occasion.
+    side.set(0, 1, 0).cross(MOON).normalize();
     const near = ease(clamp(Math.min(t / 3, (LONG.bike - t) / 3))); moon.position.copy(MOON).multiplyScalar(116); moon.lookAt(camera.position); moon.scale.setScalar(13 + near * 17); moon.material.opacity = near;
     const k = clamp((t - 3) / 16) * 2 - 1, p = MOON.clone().multiplyScalar(110).addScaledVector(side, -k * 36); p.y += 1.5 - k * k * 7 + Math.sin(t * 2) * .3; bike.position.copy(p); bike.lookAt(camera.position); bike.rotateZ(-k * .2); if (t - (ride.drew || 0) > 1 / 24 || t < ride.drew) { ride.drew = t; drawRide(t); }
     if (Math.abs(k) < .75 && sees(bike.getWorldPosition(V(0, 0, 0)), 400, .86)) { ride.seen = (ride.seen || 0) + dt; if (ride.seen > .8) w.found('bike'); }
@@ -225,7 +226,7 @@ export function eggs(w) {
     const pennants = [0xd8443c, 0xf6e7c1, 0x3a86a8].map(() => []); for (const x of [-15.3, 15.3]) for (let i = 0; i < 56; i++) { const t = i / 55; pennants[i % 3].push({ x, y: 4 - Math.abs(Math.sin(t * Math.PI * 3)) * .7, z: -5 - t * 36, ry: Math.PI / 2 }); } /* along the fences, never in front of the film */ pennants.forEach((l, i) => flags.inner.add(instanced(new THREE.ConeGeometry(.17, .42, 3).rotateX(Math.PI).scale(1, 1, .08), mat([0xd8443c, 0xf6e7c1, 0x3a86a8][i], .8, 0, { side: THREE.DoubleSide }), l, false)));
     for (const [id, name, o, on] of [['clock-tower', '1955: the clock tower', town, 'floor'], ['banner-1955', '1955: the banner', banner, 'air'], ['pennants', '1955: the pennants', flags, 'air']]) movable(D, 'drivein-' + id, name, o.pivot, { egg: true, on, about: 'Only there for the minute after somebody reached 88 in the Overtime.' });
   }
-  let mph = 0, flash = 0, sky = null, tower = 0, back = false; const speedo = document.getElementById('speedo'), digits = speedo.querySelector('b');
+  let mph = 0, flash = 0, tower = 0, back = false; const speedo = document.getElementById('speedo'), digits = speedo.querySelector('b');
   const machine = E.machine = overtime(D, { now: () => w.now() + E.skew, luck, eye: camera.position, editing: w.editing, ghost, seated: f => (me.seat && f(me.seat.id)) || [...people.values()].some(p => p.seat && f(p.seat)) });
   D.props.flux = (play, i) => {
     machine.go(i); const old = left('year'); start('year'); if (!here('drivein')) return; flash = 1.4; sfx.play('boom'); w.kick(); w.found('flux'); if (!old) { w.note('That is not the car park you parked in. The sign says 1955.'); if (!w.playing()) setTimeout(() => { if (here('drivein')) sfx.music('slow'); }, 1800); }
@@ -234,7 +235,7 @@ export function eggs(w) {
     const car = me.seat?.flux, gas = car && w.walking() && w.keys.has('f') && !left('year'); mph = clamp(mph + dt * (gas ? 11.5 : -34), 0, 88); sfx.engine(mph > 1 ? mph / 88 : 0); speedo.hidden = mph < 1; if (mph >= 1) { const s = String(Math.floor(mph)); if (digits.textContent !== s) digits.textContent = s; }
     if (mph > 30) { const k = (mph - 30) / 58 * .006; camera.position.x += (Math.random() - .5) * k; camera.position.y += (Math.random() - .5) * k; } if (mph >= 88) { mph = 0; w.prop('flux:' + machine.spot); }
     machine.update(dt, t, mph, came => { if (!here('drivein') || !w.walking()) return; if (w.playing()) return sfx.play('chime', .5); flash = Math.max(flash, .5); sfx.play('thunder', .5); w.note(came ? 'That car was not there a moment ago.' : 'The strange car is gone. Or it has not been here yet.'); });
-    const l = left('year'), on = l > 0; year.visible = on || w.editing(); if (back !== on) { back = on; const G = D.sky.material.uniforms.uGlow.value; sky ??= G.clone(); if (on) G.set(.62, .24, .13); else { G.copy(sky); if (here('drivein')) { flash = 1; sfx.music(null); sfx.play('thunder'); w.note('And back again. Nobody will believe you.'); } } }
+    const l = left('year'), on = l > 0; year.visible = on || w.editing(); if (back !== on) { back = on; const G = D.sky.material.uniforms.uGlow.value; if (on) G.set(.62, .24, .13); else { G.copy(D.sky.userData.glow); if (here('drivein')) { flash = 1; sfx.music(null); sfx.play('thunder'); w.note('And back again. Nobody will believe you.'); } } }
     if (on && !here('drivein') && drive.was) sfx.music(null); drive.was = here('drivein'); if (on && here('drivein')) { tower -= dt; if (tower < 0) { tower = 9 + Math.random() * 9; flash = Math.max(flash, .22); sfx.play('thunder', .5); } }
   }
 

@@ -2,6 +2,7 @@
 import fs from 'fs';
 import { expand, defaults } from '../js/recipe.js';
 import { read, step, input, missing } from '../js/rulebook.js';
+import { wrong } from '../js/heavens.js';
 
 const here = new URL('.', import.meta.url), list = d => fs.existsSync(new URL(d, here)) ? fs.readdirSync(new URL(d, here)) : [], load = f => JSON.parse(fs.readFileSync(new URL(f, here), 'utf8'));
 const pictures = new Set(list('pictures/')), names = new Set(), models = {}; let bad = 0, items = 0;
@@ -28,8 +29,9 @@ for (const f of ['level.json', ...list('designs/').map(f => 'designs/' + f)]) {
       if (i.set?.models !== undefined) for (const k of String(i.set.models).split(',')) if (!/^fixed-drivein-car-\d+$/.test(i.id) && !/^fixed-drivein-car-\d+$/.test(i.model) || !CARS.includes(k)) say(`${f}: ${i.id} cannot have ${k}; a parking place takes ${CARS.join(', ')}`);
       if (i.model === 'rule') {
         const all = load(f).items, near = k => all.some(q => q.id === k && q.zone === i.zone && q.model !== 'rule'); for (const [k, v] of Object.entries(i.set || {})) if (/^do/.test(k) && !step(v) || /^in\d/.test(k) && !input(v)) say(`${f}: ${i.id}: ${k} starts with something that does not exist: ${v}`);
-        for (const m of missing(read(i), k => k.startsWith('fixed-') || near(k), k => all.some(q => q.id === k && q.model === 'rule' && q.zone === i.zone))) say(`${f}: ${i.id}: ${m}`); continue;
+        for (const m of missing(read(i), k => k.startsWith('fixed-') || near(k), k => all.some(q => q.id === k && q.model === 'rule' && q.zone === i.zone), k => /^[0-6]$/.test(k) || all.some(q => q.id === k && q.model === 'planet'))) say(`${f}: ${i.id}: ${m}`); continue;
       }
+      if (['planet', 'sky', 'stops'].includes(i.model)) { const all = load(f).items; for (const m of wrong(i, { models: m => names.has(m), pictures: p => pictures.has(p), codes: all.filter(q => q.model === 'planet' && q.id !== i.id).map(q => q.set?.code).filter(Boolean) })) say(`${f}: ${i.id}: ${m}`); if (i.model === 'sky' && i.set?.body && !['moon', 'sun', 'none'].includes(i.set.body) && !all.some(q => q.id === i.set.body && q.model === 'planet')) say(`${f}: ${i.id}: there is no planet ${i.set.body}`); continue; }
       if (i.id.startsWith('fixed-')) continue;
       if (/^fixed-/.test(i.model)) continue;
       if (!names.has(i.model)) say(`${f}: ${i.id} uses ${i.model}, which is not in models`);

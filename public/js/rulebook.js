@@ -31,6 +31,7 @@ export const WHAT = {
   dark: { name: 'The light goes down', long: 6, n: [['Light left (%)', 15, 0, 100, 5]] },
   corn: { name: 'It rains popcorn', long: 5 },
   go: { name: 'Takes that person to another room', pick: ROOMS },
+  fly: { name: 'Deck Nine flies to a planet', dest: true },
 };
 export const MOST = 8, INPUTS = 6, ID = 40, STAR = 'fixed-starship-phone', TAKEN = ['t', 'enter', 'l', 'escape', 'tab'];
 const num = (v, d, lo = -1e9, hi = 1e9) => { const n = parseFloat(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
@@ -38,9 +39,9 @@ const num = (v, d, lo = -1e9, hi = 1e9) => { const n = parseFloat(v); return Num
 /** "hop:0:2:my-chair:0.4" is what it does, after how many seconds, for how many, and then what it needs. */
 export function step(s) {
   const [what, at, long, ...rest] = String(s).split(':'), k = WHAT[what]; if (!k) return null; const out = { what, at: num(at, 0, 0, 600), long: k.long ? num(long, k.long, .2, 600) : 0 };
-  if (k.thing) out.thing = rest.shift() || ''; if (k.pick) out.pick = Object.hasOwn(k.pick, rest[0]) ? rest[0] : Object.keys(k.pick)[0]; if (k.text) out.text = rest.join(':'); if (k.n) out.n = k.n.map(([, d, lo, hi], i) => num(rest[i], d, lo, hi)); return out;
+  if (k.thing) out.thing = rest.shift() || ''; if (k.pick) out.pick = Object.hasOwn(k.pick, rest[0]) ? rest[0] : Object.keys(k.pick)[0]; if (k.dest) out.dest = /^[a-z0-9-]{1,25}$/.test(rest[0] || '') ? rest[0] : '0'; if (k.text) out.text = rest.join(':'); if (k.n) out.n = k.n.map(([, d, lo, hi], i) => num(rest[i], d, lo, hi)); return out;
 }
-export const line = s => { const k = WHAT[s.what]; return [s.what, s.at || 0, k.long ? s.long : 0, ...(k.thing ? [s.thing || ''] : []), ...(k.pick ? [s.pick] : []), ...(k.text ? [s.text || ''] : []), ...(k.n ? s.n : [])].join(':').slice(0, 200); };
+export const line = s => { const k = WHAT[s.what]; return [s.what, s.at || 0, k.long ? s.long : 0, ...(k.thing ? [s.thing || ''] : []), ...(k.pick ? [s.pick] : []), ...(k.dest ? [s.dest] : []), ...(k.text ? [s.text || ''] : []), ...(k.n ? s.n : [])].join(':').slice(0, 200); };
 /** A new step with its normal numbers. */
 export const fresh = (what, thing = '') => step([what, 0, '', ...(WHAT[what].thing ? [thing] : [])].join(':'));
 
@@ -74,13 +75,13 @@ export function write(i, r) {
 const plain = s => ` ${s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
 /** Whether one of the words (split by commas) is said, as a whole word. */
 export const said = (words, text) => { const t = plain(text); return words.split(',').map(plain).some(w => w.trim() && t.includes(w)); };
-/** What still has to be filled in, in words. `has(id)` says whether a thing is there, `egg(id)` whether an egg is. */
-export function missing(r, has, egg) {
+/** What still has to be filled in, in words. `has(id)` says whether a thing is there, `egg(id)` whether an egg is, `planet(id)` whether Deck Nine can fly there. */
+export function missing(r, has, egg, planet = () => true) {
   const out = []; r.ins.forEach((k, n) => {
     const w = WHEN[k.what], at = r.ins.length > 1 ? `input ${n + 1}: ` : ''; if ((w.thing || k.thing) && !has(k.thing)) out.push(at + (k.thing ? `${k.thing} is not in this room` : 'choose the thing')); if (w.alone && r.ins.length > 1) out.push(`${at}this one cannot be linked to others`);
     if (k.what === 'code' && !(k.thing === STAR ? /^\d{4}$/ : /^\d{1,10}$/).test(k.code)) out.push(at + (k.thing === STAR ? 'the star phone takes 4 numbers' : 'fill in a code of 1 to 10 numbers')); if (k.what === 'keys' && !k.keys.trim()) out.push(at + 'record the keys');
     const no = k.what === 'keys' && k.keys.split(/[ +]/).find(q => TAKEN.includes(q)); if (no) out.push(`${at}the key ${no} already does something else`); if (k.what === 'say' && !plain(k.word).trim()) out.push(at + 'fill in the word'); if (k.what === 'after' && (!egg(k.after) || k.after === r.id)) out.push('choose the other Easter egg');
     if (r.who === 'one' && r.ins.length > 1 && (k.join === 'with' || k.people > 1)) out.push(at + 'one person does it all, so nobody can do it together');
   });
-  if (!r.steps.length) out.push('nothing happens yet'); r.steps.forEach((s, k) => { if (WHAT[s.what].thing && !has(s.thing)) out.push(`step ${k + 1}: ${s.thing ? s.thing + ' is not in this room' : 'choose the thing'}`); if (WHAT[s.what].text && !s.text.trim()) out.push(`step ${k + 1}: fill in the message`); }); return out;
+  if (!r.steps.length) out.push('nothing happens yet'); r.steps.forEach((s, k) => { if (WHAT[s.what].thing && !has(s.thing)) out.push(`step ${k + 1}: ${s.thing ? s.thing + ' is not in this room' : 'choose the thing'}`); if (WHAT[s.what].dest && !planet(s.dest)) out.push(`step ${k + 1}: that planet is gone, choose another`); if (WHAT[s.what].text && !s.text.trim()) out.push(`step ${k + 1}: fill in the message`); }); return out;
 }

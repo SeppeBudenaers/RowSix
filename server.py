@@ -243,6 +243,13 @@ class Party:
         self.host = None if self.open else next((m for m in there if m.token == self.owner), there[0] if there else None)
         return self.host is not old
 
+    def fly(self, to):
+        """Where Deck Nine goes: a number of its own list, or the id of a planet from the level editor."""
+        if re.fullmatch(r"\d", to):
+            self.place = int(to)
+        elif re.fullmatch(r"[a-z0-9-]{1,25}", to):
+            self.place = to
+
     def tell_egg(self, message, to):
         if to is None:
             self.send(message)
@@ -1289,8 +1296,8 @@ def handle(party, member, msg, browser=""):
     elif kind == "prop":
         # Doors, horns, the red button, picking things up: everyone sees it happen.
         name = str(msg.get("name", ""))[:32]
-        if re.match(r"^jump:[0-9]$", name):
-            party.place = int(name[5])
+        if name.startswith("jump:"):
+            party.fly(name[5:])
         if name == "dance":
             if time.time() < party.danced + DANCE_REST:
                 return
@@ -1300,6 +1307,9 @@ def handle(party, member, msg, browser=""):
                 if not party.open and show.interrupt():
                     party.send_show(room)
         party.send({"type": "prop", "name": name}, skip=member)
+    elif kind == "ship":
+        # An Easter egg flew it: everybody saw that by themselves.
+        party.fly(str(msg.get("place", "")))
     elif kind == "ballot":
         vote = party.votes.get(msg.get("key")) if isinstance(msg.get("key"), str) else None
         if vote and member in vote.voters() and isinstance(msg.get("yes"), bool):

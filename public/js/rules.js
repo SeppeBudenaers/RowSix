@@ -72,7 +72,9 @@ export function rules(w) {
   }
   /** One time only: the moment a step begins. */
   function once(l, s) {
-    const here = l.r.zone === me.zone; if (s.what === 'go') { if (l.trial) w.note('This is where you would go to another room.'); else if (l.mine && here && s.pick !== me.zone) w.go(s.pick); return; } if (!here) return;
+    const here = l.r.zone === me.zone; if (s.what === 'go') { if (l.trial) w.note('This is where you would go to another room.'); else if (l.mine && here && s.pick !== me.zone) w.go(s.pick); return; }
+    // The ship flies for everybody, wherever they are; each of us tells the server where it went, for whoever comes in later.
+    if (s.what === 'fly') { const S = w.rooms.starship; if (l.trial) return w.note(`This is where the ship would fly to ${S.called(/^\d$/.test(s.dest) ? +s.dest : s.dest)}.`); if (S.bound() === s.dest) return; w.ship(s.dest); return; } if (!here) return;
     if (s.what === 'say') w.note(s.text); if (s.what === 'sound') { const b = l.r.on && box(l.r.on); w.sfx.play(s.pick, b && !l.trial ? Math.max(.3, w.near(b.at)) : .9); }
   }
   R.update = () => {
@@ -81,7 +83,7 @@ export function rules(w) {
     for (const l of [...live.values()]) {
       const { r } = l, T = now - l.from; if (level.rules.get(r.id) !== r) { live.delete(r.id); continue; }
       for (const s of r.steps) if (T >= s.at) {
-        if (!l.done.has(s)) { l.done.add(s); if (T - s.at < 4) once(l, s); } const t = T - s.at, [n, up, z, turn] = s.n || []; if (t >= s.long) continue;
+        if (!l.done.has(s)) { l.done.add(s); if (T - s.at < 4 || s.what === 'fly') once(l, s); } const t = T - s.at, [n, up, z, turn] = s.n || []; if (t >= s.long) continue;
         if (s.what === 'show') shown.add(s.thing); else if (s.what === 'hide') hidden.add(s.thing);
         else if (s.what === 'hop') { const hops = Math.max(1, Math.round(s.long / .55)); pose(s.thing).d[1] += n * 4 * (q => q * (1 - q))(t / s.long * hops % 1); }
         else if (s.what === 'spin') pose(s.thing).turn += 360 * n * ease(t / s.long);

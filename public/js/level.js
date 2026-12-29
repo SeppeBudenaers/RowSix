@@ -7,6 +7,9 @@ import { expand, defaults } from './recipe.js';
 import { offer } from './items.js';
 import { PLATE, STAIRS, holes, fitting, outline, cuts, within, openings } from './plan.js';
 import { read } from './rulebook.js';
+import { SKIES, floats, planet, sky } from './heavens.js';
+import { dressSky } from './rooms.js';
+import { MOON } from './lobby.js';
 import { dialer } from './dial.js';
 
 const RAD = Math.PI / 180, V = (...p) => new THREE.Vector3(...p);
@@ -151,12 +154,13 @@ export const matrixOf = i => new THREE.Matrix4().compose(V(...i.at), new THREE.Q
 
 export class Level {
   /** `changed(zone)` is called when walls, seats or lamps may have moved. */
-  constructor(rooms, { changed, say }) { this.rooms = rooms; this.changed = changed; this.say = say; this.things = new Map(); this.lib = { models: {}, pictures: [], designs: [], when: {}, items: [], room: {} }; this.items = new Map(); this.fixed = new Map(); this.rules = new Map(); this.veil = new Set(); this.shifts = new Map(); this.can = false; this.ok = false; }
+  constructor(rooms, { changed, say, sky }) { this.rooms = rooms; this.changed = changed; this.say = say; this.skied = sky; this.things = new Map(); this.lib = { models: {}, pictures: [], designs: [], when: {}, items: [], room: {} }; this.items = new Map(); this.fixed = new Map(); this.rules = new Map(); this.veil = new Set(); this.shifts = new Map(); this.can = false; this.ok = false; }
   async read() { const a = await fetch('api/library'); if (!a.ok) throw new Error('RowSix has to be restarted once for the level editor'); const l = await a.json(); this.ok = true; this.can = l.edit; const old = this.lib; this.lib = l; for (const p of l.problems) console.warn('Library:', p); return old; }
   /** After the rooms are built: remembers what is always there, and places the level. */
   open() {
+    this.rooms.starship.print = this.rooms.starship.print || (name => this.poster(name)); this.rooms.starship.drift = p => this.drift(p); for (const l of this.rooms.drivein.lamps) if (l.kind === 'moon') l.first = [l.power, l.c.getHex()];
     for (const r of Object.values(this.rooms)) { const mine = k => new Set((r.pieces || []).flatMap(p => p[k])), rest = (l, k) => { const m = mine(k); return m.size ? l.filter(x => !m.has(x)) : l; }; r.always = { lamps: rest(r.lamps, 'lamps'), seats: rest(r.seats, 'seats'), interact: rest(r.interact, 'interact'), colliders: rest(r.colliders, 'solids') }; r.always.stations = r.stations || []; r.placed = { floors: [] }; for (const p of r.pieces || []) { p.zone = r.name; for (const s of p.seats) s.yaw ??= r.rot || 0; for (const s of p.seats) s.was ??= { x: s.x, y: s.y, z: s.z, yaw: s.yaw, exit: s.exit }; p.home = { at: p.at, turn: p.turn }; p.undo = matrixOf(p).invert(); this.fixed.set(p.id, p); this.things.set(p.id, { fixed: true, floors: [], spins: [], ...p }); } }
-    for (const i of this.lib.items) this.put(i, true); for (const r of Object.values(this.rooms)) this.settle(r.name);
+    for (const i of this.lib.items) this.put(i, true); for (const r of Object.values(this.rooms)) this.settle(r.name); this.ready = true;
   }
   /** The piece of the building behind an id, also behind a copy that has settings of its own. */
   piece(id) { return this.fixed.get(id) || this.things.get(id)?.own; }
@@ -179,13 +183,14 @@ export class Level {
     map.delete(f.group); return Object.assign(t, { group, stations, interact, lamps: f.lamps, solids: f.solids, seats: f.seats, pairs: [...map].map(([a, b]) => [a, b, b.parent === group]) });
   }
   model(id) { const m = this.lib.models[id]; return m?.file ? { name: id.replace(/-/g, ' '), group: 'Your models', on: 'floor', ...m, options: { solid: { name: 'You bump into it', is: true } }, parts: [] } : m; }
-  nameOf(i) { return i.name || i.model === 'rule' && 'Easter egg' || (this.fixed.get(i.id) || this.fixed.get(i.model))?.name || this.model(i.model)?.name || i.model; }
+  nameOf(i) { return i.name || ({ rule: 'Easter egg', planet: 'planet', stops: 'star chart', sky: 'sky' })[i.model] || (this.fixed.get(i.id) || this.fixed.get(i.model))?.name || this.model(i.model)?.name || i.model; }
   /** Where a thing stands when no Easter egg is at it, and whether it is there: an egg can hide it for a while. */
   place(id) { return this.items.get(id) || this.fixed.get(id)?.home; }
   visible(id) { return !this.items.get(id)?.gone && !this.veil.has(id); }
   /** Places a thing, or changes it. The shapes are only made again if they have to be. */
   put(item, quiet) {
     const t = this.things.get(item.id), r = this.rooms[item.zone]; if (!r) return; if (item.model === 'rule') { const same = this.rules.has(item.id) && JSON.stringify(this.items.get(item.id)) === JSON.stringify(item); this.items.set(item.id, item); if (!same) this.rules.set(item.id, read(item)); return; }
+    if (AIR.has(item.model)) { const same = JSON.stringify(this.items.get(item.id)) === JSON.stringify(item); this.items.set(item.id, item); if (!same) this.dress(item, item, quiet); return; }
     if (t?.fixed) { this.items.set(item.id, item); this.fixed.get(item.id).tune?.(item.set); this.move(t, item); t.group.visible = this.visible(item.id); if (!quiet) this.settle(item.zone); return; }
     const key = this.keyOf(item); let zone = null;
     if (t && t.key === key) this.move(t, item); else {
@@ -198,6 +203,30 @@ export class Level {
     }
     this.items.set(item.id, item); if (!quiet) { this.settle(item.zone); if (zone && zone !== item.zone) this.settle(zone); }
   }
+  /** A picture for a sky or a planet, twice as wide as it is high. */
+  poster(name) { return print(name, this.lib.when[name] || 0, 2, 1); }
+  /** What has no place in a room: a planet, the stops of the ship, or a sky. `now` is null when it is taken away. */
+  dress(i, now, quiet) {
+    if (i.model !== 'sky') { this.rooms.starship.dress(i.id, now); if (i.model === 'planet') for (const s of [...this.items.values()]) if (s.model === 'sky' && s.set?.body === i.id) this.dress(s, s, quiet); return; }
+    const r = this.rooms[i.zone]; if (!r.sky) return; const set = now?.set || {}, k = sky(now || { zone: i.zone }), p = this.items.get(k.body), at = dressSky(r.sky, k, set, p?.model === 'planet' ? planet(p) : null, n => this.poster(n)); let l = r.moonlight;
+    if (i.zone === 'lobby') { MOON.copy(at); const rest = r.always.lamps.filter(q => !l.includes(q)); r.always.lamps = k.light > 1 ? [...rest, ...l] : rest; for (const q of l) q.power = (k.light - 1) * 420; } else { l = r.always.lamps.filter(q => q.first); for (const q of l) q.power = q.first[0] * k.light; }
+    for (const q of l) q.c.setHex(set.lightc ? parseInt(k.lightc, 16) : q.first?.[1] ?? 0x9db8ff); r.lampKey = null; r.lamps = [...r.always.lamps]; if (!quiet || this.ready) this.settle(i.zone); this.skied?.(i.zone);
+  }
+  /** What floats around Deck Nine at one of your planets: models from the library, outside the windows or between the seats. */
+  drift(p) {
+    const S = this.rooms.starship, want = p?.float || '', key = want + JSON.stringify(floats(want).list.map(m => this.stamp({ model: m }))); if (this.adrift?.key === key) return;
+    if (this.adrift) { for (const g of this.adrift.built) discard(g); S.mats = S.mats.filter(m => !this.adrift.shine.includes(m)); for (const m of this.adrift.shine) m.dispose(); this.adrift.group.removeFromParent(); this.adrift = null; S.open(false); } const { where, n, list } = floats(want), known = list.filter(m => this.lib.models[m]); if (!known.length) return;
+    const group = new THREE.Group(), built = [], shine = [], bits = [], out = where === 'out', rough = k => { const q = Math.sin(k * 127.1 + 3.7) * 43758.5; return q - Math.floor(q); };
+    this.adrift = { key, group, built, shine, bits, out }; S.group.add(group); S.open(out);
+    const spread = (g, m) => {
+      g.traverse(o => { if (o.material) for (const k of [o.material].flat()) belongs(k, S); o.castShadow = false; });
+      // The lamps on board hardly reach outside, so it shines a little by itself.
+      if (out) { const own = new Map(), lit = m => { if (!m.isMeshStandardMaterial) return m; if (!own.has(m)) { const c = m.clone(); if (!c.emissiveMap && !c.emissive.getHex()) { c.emissive.copy(c.color).multiplyScalar(.3); c.emissiveMap = c.map; } c.userData = {}; own.set(m, c); belongs(c, S); } return own.get(m); }; g.traverse(o => { if (o.material) o.material = Array.isArray(o.material) ? o.material.map(lit) : lit(o.material); }); shine.push(...own.values()); }
+      const box = new THREE.Box3().setFromObject(g), size = box.getSize(V()), most = Math.max(size.x, size.y, size.z, .01), k = Math.min(out ? 2.6 : .9, Math.max(out ? 1.3 : .3, most)) / most, mid = box.getCenter(V());
+      for (let i = m; i < n; i += known.length) { const c = i < known.length ? g : g.clone(true), h = new THREE.Group(), s = i % 2 ? 1 : -1; c.position.copy(mid).multiplyScalar(-k); c.scale.setScalar(k); h.add(c); group.add(h); const far = rough(i); bits.push({ h, i, at: out ? V(s * (S.W / 2 + 2.6 + far * 6), 2.7 + (rough(i + 50) - .5) * (2.2 + far * 3), -2 - 22 * ((i + rough(i + 9)) / n)) : V((rough(i + 20) - .5) * 11, 1.4 + rough(i + 30) * 2.6, -2.5 - 19 * ((i + rough(i + 9)) / n)) }); }
+    };
+    known.forEach((m, k) => { const home = this.adrift, l = this.lib.models[m]; if (l.file) sculpture(l.file, this.lib.when[l.file], 'starship').then(({ group: g }) => { if (this.adrift === home) spread(g, k); }, () => {}); else try { const g = build(l, {}, 'starship', this.lib).group; built.push(g); spread(g, k); } catch (e) { console.warn(m, e.message); } });
+  }
   /** The settings of a thing, and for a floor also the openings of the stairs that come up through it. */
   whole(i) { if (i.model !== PLATE) return i.set; const s = [...this.items.values()].filter(k => k.model === STAIRS && k.zone === i.zone && !k.gone); return { ...i.set, cuts: openings(i, s) }; }
   keyOf(i) { return JSON.stringify([i.model, i.zone, this.whole(i), this.stamp(i)]); }
@@ -205,7 +234,7 @@ export class Level {
   stamp(i) { const m = this.lib.models[i.model], set = { ...(m && !m.file ? defaults(m) : {}), ...i.set }; return [m?.file ? this.lib.when[m.file] : this.lib.when[i.model + '.json'], ...Object.values(set).map(v => this.lib.when[v]).filter(Boolean)]; }
   move(t, i) { t.group.position.set(...i.at); t.group.rotation.set(...i.turn.map(v => v * RAD), 'YXZ'); t.group.scale.set(...(i.size || [1, 1, 1])); t.group.updateMatrix(); }
   drop(t) { t.own?.end(); if (t.twin) t.group.removeFromParent(); else discard(t.group); this.things.delete(t.id); }
-  remove(id, quiet) { const t = this.things.get(id), i = this.items.get(id); this.items.delete(id); this.rules.delete(id); if (!t) return; if (t.fixed) { const f = this.fixed.get(id); f.tune?.(); this.move(t, f.home); t.group.visible = this.visible(id); } else this.drop(t); if (!quiet) this.settle(t.zone || i.zone); }
+  remove(id, quiet) { const t = this.things.get(id), i = this.items.get(id); this.items.delete(id); this.rules.delete(id); if (AIR.has(i?.model)) return this.dress(i, null, quiet); if (!t) return; if (t.fixed) { const f = this.fixed.get(id); f.tune?.(); this.move(t, f.home); t.group.visible = this.visible(id); } else this.drop(t); if (!quiet) this.settle(t.zone || i.zone); }
   /** The files changed: shows the level as it is there now. */
   async again() { const was = this.lib; await this.read(); const now = new Set(this.lib.items.map(i => i.id)); for (const id of [...this.items.keys()]) if (!now.has(id)) this.remove(id, true); for (const i of this.lib.items) this.put(i, true); for (const r of Object.values(this.rooms)) this.settle(r.name); return JSON.stringify(was.room) !== JSON.stringify(this.lib.room); }
 
@@ -244,7 +273,8 @@ export class Level {
   /** The underside of the lowest drawn floor above a spot, or `high`. */
   over(r, x, z, y, high) { let least = high; for (const { inv, c, top, low } of r.placed?.floors || []) if (c.p && low > y - .05 && low < least) { P.set(x, top, z).applyMatrix4(inv); if (within(c.p, P.x, P.z) && !c.gone.some(q => within(q, P.x, P.z))) least = low; } return least; }
   /** `people` are the places where somebody stands: a drawn door opens for them. */
-  update(dt, people = []) {
+  update(dt, people = [], film = false) {
+    const D = this.adrift, S = this.rooms.starship; if (D && S.group.visible) { this.clock = (this.clock || 0) + dt; const t = this.clock; D.group.visible = !S.warping(); for (const { h, i, at } of D.bits) { h.visible = D.out || !film || Math.abs(at.x) > 4; h.position.set(at.x + Math.sin(t * .21 + i) * .5, at.y + Math.sin(t * .33 + i * 2) * .3 + (D.out ? 0 : S.floor(at.x, at.z)), at.z + Math.cos(t * .17 + i * 3) * .8); h.rotation.set(Math.sin(t * .13 + i) * .8 + i, t * (.1 + i % 3 * .05) + i, Math.cos(t * .11 + i) * .6); } }
     for (const t of this.things.values()) {
       if (!t.spins?.length && !t.leaves?.length && !t.pairs || !this.rooms[t.zone].group.visible) continue;
       for (const [a, c, first] of t.pairs || []) { c.position.copy(a.position); c.quaternion.copy(a.quaternion); c.scale.copy(a.scale); if (!first) c.visible = a.visible; if (a.isInstancedMesh) c.count = a.count; }
@@ -253,4 +283,5 @@ export class Level {
     }
   }
 }
+const AIR = new Set(['planet', 'stops', 'sky']);
 const LOST = { name: 'Missing', parts: [['box', 'paint:ff2fd0', .4, .4, .4, 0, 0, 0]] };
