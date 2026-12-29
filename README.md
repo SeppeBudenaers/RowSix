@@ -25,7 +25,7 @@ Add `?party=some-name` to the address for a separate cinema with its own program
 | W A S D | walk (the same positions work on AZERTY) |
 | Shift, Space | run, jump |
 | F | use, sit down, stand up, pick up something you threw |
-| Esc | your tablet: YouTube, Movies, Queue, Invite, Settings |
+| Esc | your tablet: YouTube, Movies, My list, Queue, Friends, Invite, Settings |
 | R | the queue: pause, skip, volume |
 | Click | throw what you hold; keep the button down to throw harder |
 | Right click | toss a handful of popcorn |
@@ -33,6 +33,7 @@ Add `?party=some-name` to the address for a separate cinema with its own program
 | X | put away what you hold |
 | T | chat |
 | 1 to 6 | react |
+| V | fill your view with the film; V again to go back |
 | Mouse wheel | zoom |
 | C | free the mouse to click the YouTube player, for instance to skip an ad; C again to go back |
 
@@ -60,6 +61,29 @@ A small picture shows what is on at that moment.
 Added videos play after the current one, in the order people added them, and before the rest
 of the programme. Anyone in the room can move a video up, remove it or skip to it. A link to a
 video inside a playlist adds just that video; a link to the playlist itself adds all of it.
+
+RowSix remembers every queue and where each film was, also after everybody left or RowSix was
+closed. Shared films are the exception. *Back to the house programme* in Queue starts afresh. The
+queues are kept in `.queues-6066.json` next to `server.py`, and forgotten after 60 days without use.
+
+**Breaks and start times:** in Queue, take a break of 5, 10 or 15 minutes or set a time to start.
+The screen counts down, everybody gets a call one minute before, and the film goes on by itself.
+If the room is empty by then, it waits for the first person to walk in.
+
+## Friends and your own list
+
+- **Friends** shows who is where and takes you to them: in the closest free seat, or beside them.
+  It also takes you straight to any room, and keeps the messages since you came in.
+- **My list** has the YouTube films you saved and what you watched, with *Go on at* to continue where
+  you stopped. It stays in your own browser.
+
+## Subtitles
+
+Choose them in Queue; everybody picks their own language and size.
+
+- For your own film, choose or drop the `.srt` or `.vtt` file together with it, or use *Add subtitles*
+  in Movies. `Film.nl.srt` is listed as Dutch. *Earlier* and *Later* shift them for you alone.
+- For YouTube, the captions the video has itself are listed once it plays.
 
 ## Films from your own computer
 
@@ -96,4 +120,5 @@ the window. It joins the queue like any other video.
 `server.py` serves the page and keeps everyone in sync. In `public/js`: `main.js` ties it
 together, `lobby.js` and `rooms.js` build the spaces, `beam.js` is the projector light,
 `show.js` the screen, `films.js` films from your own computer, `lamps.js` the lighting, `post.js` glow and reflections,
+`subs.js` subtitles, `friends.js` and `mylist.js` those two apps,
 `items.js` everything you can throw, `people.js` the visitors, `audio.js` the sound effects.

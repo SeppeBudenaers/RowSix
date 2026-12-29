@@ -43,11 +43,13 @@
 
   <div id="home" class="app" hidden>
     <div id="h-now"><img id="h-still" alt=""><div><p id="h-room"></p><h2 id="h-title"></h2><div class="scrub" hidden><output></output><div><input type="range" min="0" step="1" value="0" aria-label="Place in the film"><b hidden><i hidden></i><span></span></b></div><span></span></div><p id="h-next"></p>
-      <div class="row"><button type="button" class="main" data-op="toggle" id="h-toggle">Play</button><button type="button" data-op="next">Next</button></div></div></div>
+      <div class="row"><button type="button" class="main" data-op="toggle" id="h-toggle">Play</button><button type="button" data-op="next">Next</button><button type="button" id="h-save">Save</button></div></div></div>
     <nav>
       <button type="button" data-app="youtube"><span style="background:#e6212a"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="7" y="12" width="34" height="24" rx="7" fill="#fff"/><path d="M20.500 18v12l10.500-6z" fill="#e6212a"/></svg></span>YouTube</button>
       <button type="button" data-app="movies"><span style="background:#f29a0c"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 20h32v18a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2z" fill="#fff"/><path d="M7.500 12.500 38 7l1.400 7.200L8.900 19.800z" fill="#fff"/><path d="m14 11.400 4 6.600m4-8 4 6.600m4-8 4 6.600" stroke="#f29a0c" stroke-width="3.400"/></svg></span>Movies</button>
+      <button type="button" data-app="mylist"><span style="background:#b8327a"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M13 8h22a2 2 0 0 1 2 2v31L24 32 11 41V10a2 2 0 0 1 2-2z" fill="#fff"/></svg></span>My list</button>
       <button type="button" data-app="remote"><span style="background:#2f5bd8"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M9 13h30M9 23h18M9 33h18" stroke="#fff" stroke-width="4.500" stroke-linecap="round"/><path d="M32 21.500v13l10-6.500z" fill="#fff"/></svg></span>Queue</button>
+      <button type="button" data-app="friends"><span style="background:#7a4fd0"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M10 9h28a4 4 0 0 1 4 4v17a4 4 0 0 1-4 4H24l-10 8v-8h-4a4 4 0 0 1-4-4V13a4 4 0 0 1 4-4z" fill="#fff"/><path d="M14 18h20M14 25h13" stroke="#7a4fd0" stroke-width="3.400" stroke-linecap="round"/></svg></span>Friends<i id="unread" hidden></i></button>
       <button type="button" data-app="invite"><span style="background:#1f9d61"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="19" cy="17" r="7" fill="#fff"/><path d="M6 39c0-9 5.500-13 13-13s13 4 13 13z" fill="#fff"/><path d="M37 14v12M31 20h12" stroke="#fff" stroke-width="4" stroke-linecap="round"/></svg></span>Invite</button>
       <button type="button" data-app="settings"><span style="background:#5c6478"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M10 15h28M10 33h28" stroke="#fff" stroke-width="4" stroke-linecap="round"/><circle cx="31" cy="15" r="6" fill="#fff" stroke="#5c6478" stroke-width="3"/><circle cx="17" cy="33" r="6" fill="#fff" stroke="#5c6478" stroke-width="3"/></svg></span>Settings</button>
     </nav>
@@ -62,12 +64,36 @@
 
   <div id="movies" class="app" hidden>
     <h2>Movies</h2>
-    <button type="button" id="r-share"><b>Choose films on this computer</b><span>or drop them here. MP4 works best; WebM and many MKV files too.</span></button>
+    <button type="button" id="r-share"><b>Choose films on this computer</b><span>or drop them here. MP4 works best; WebM and many MKV files too. Take the .srt or .vtt file along for subtitles.</span></button>
     <input type="file" id="r-file" hidden multiple>
+    <input type="file" id="m-subs" accept=".srt,.vtt" hidden multiple>
     <div id="m-send" hidden><p id="m-name"></p><div class="bar"><i></i></div></div>
     <p id="r-share-status" role="status"></p>
     <h3 id="m-count"></h3>
     <ul id="m-list"></ul>
+  </div>
+
+  <div id="mylist" class="app" hidden>
+    <h2>My list</h2>
+    <div class="chips"><button type="button" data-tab="saved">Saved</button><button type="button" data-tab="seen">Watched</button><button type="button" class="clear">Clear watched</button></div>
+    <ul class="cards"></ul>
+    <p class="end"></p>
+  </div>
+
+  <div id="friends" class="app" hidden>
+    <div>
+      <h2>Friends</h2>
+      <ul class="who"></ul>
+      <p class="alone">Nobody else is here yet. <button type="button" data-app="invite">Invite friends</button></p>
+      <h3>Rooms</h3>
+      <ul class="places"></ul>
+    </div>
+    <div>
+      <h3>Messages</h3>
+      <ol class="log" aria-live="polite"></ol>
+      <p class="quiet">Nothing said since you came in.</p>
+      <form class="say"><input maxlength="200" autocomplete="off" placeholder="Say something" aria-label="Message"><button class="main">Send</button></form>
+    </div>
   </div>
 
   <div id="remote" class="app" hidden>
@@ -80,9 +106,12 @@
       <button type="button" data-op="nudge">On 5 s</button><button type="button" data-op="forward">On 30 s</button><button type="button" data-op="next">Next</button>
     </div>
     <label class="slide">Film volume <input class="volume" type="range" min="0" max="100"></label>
+    <div class="line" id="s-row"><span>Subtitles</span><select id="s-track" aria-label="Subtitles"></select><select id="s-size" aria-label="Size of the subtitles"><option value="small">Small</option><option value="normal">Normal</option><option value="large">Large</option></select><span id="s-shift"><button type="button" data-shift="0.25">Earlier</button><button type="button" data-shift="-0.25">Later</button><output></output></span></div>
+    <div class="line" id="b-row"><span>Break</span><button type="button" data-rest="300">5 min</button><button type="button" data-rest="600">10 min</button><button type="button" data-rest="900">15 min</button><span>or start at</span><input type="time" id="b-at" aria-label="Start time"><button type="button" id="b-go">Set</button></div>
+    <div class="line" id="b-on" hidden><span id="b-text"></span><button type="button" data-rest="0">Cancel</button></div>
     <h3 id="r-count"></h3>
     <ol id="r-queue"></ol>
-    <div class="row"><button type="button" data-app="youtube">Find videos on YouTube</button><button type="button" data-app="movies">Share a film</button></div>
+    <div class="row"><button type="button" data-app="youtube">Find videos on YouTube</button><button type="button" data-app="movies">Share a film</button><button type="button" id="r-reset">Back to the house programme</button></div>
   </div>
 
   <div id="invite" class="app" hidden>
@@ -102,7 +131,7 @@
     <dl id="p-keys"></dl>
   </div>
 
-  <footer><button type="button" id="t-home">Home</button><button type="button" class="close">Back to the cinema</button></footer>
+  <footer><button type="button" id="t-home">Home</button><button type="button" id="t-full">Full screen</button><button type="button" class="close">Back to the cinema</button></footer>
 </section>
 <button id="touch-done" hidden>Back to my seat</button>
 <script type="module" src="js/main.js"></script>

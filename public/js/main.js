@@ -4,7 +4,10 @@ import { clamp, damp } from './kit.js';
 import { DOOR, imax, palace, starship, drivein } from './rooms.js';
 import { LOBBY, SHOP, VENUES, lobby } from './lobby.js';
 import { ITEMS, FLAVORS, Toss, makeItem, morsel, nameOf } from './items.js';
-import { shareFile, still, isFile, ACCEPT } from './films.js';
+import { shareFile, still, isFile, own, ownIds, fileName, sendSubs, stem, ACCEPT } from './films.js';
+import { Subtitles, isSubs, readSubs, labelOf } from './subs.js';
+import { friendsApp } from './friends.js';
+import { myList } from './mylist.js';
 import { Post, Mirror, polish } from './post.js';
 import { Beam } from './beam.js';
 import { Person } from './people.js';
@@ -17,7 +20,7 @@ const $ = id => document.getElementById(id);
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('rowsix.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('rowsix.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const EMOTES = ['👏', '😂', '😱', '😭', '❤️', '🤫'];
 const COLORS = ['#c8374a', '#e8a33c', '#3f9d6b', '#2f86b8', '#7b55b5', '#d9d0bd'];
-const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['R', 'queue'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T', 'chat'], ['1 to 6', 'react'], ['Wheel', 'zoom'], ['C', 'mouse on the film, to skip an ad']];
+const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['R', 'queue'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T', 'chat'], ['1 to 6', 'react'], ['V', 'fill your view with the film'], ['Wheel', 'zoom'], ['C', 'mouse on the film, to skip an ad']];
 
 /* ---------------------------------------------------------------- Scene */
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, alpha: true, powerPreference: 'high-performance' });
@@ -101,7 +104,8 @@ function drawSlide(name, time) {
   const pos = st ? st.t + (st.playing ? now() - st.stamp : 0) : 0;
   let want = 'idle';
   if (st?.started) {
-    if (active && show.stuck === st.rev) want = 'stuck';
+    if (st.until) want = 'break';
+    else if (active && show.stuck === st.rev) want = 'stuck';
     else if (st.waiting) want = 'arrive';
     else if (pos < 0) want = 'count';
     else if (st.playing && (!active || !show.ready || (show.player.getPlayerState() !== 1 && pos < 7))) want = 'wait';
@@ -110,7 +114,7 @@ function drawSlide(name, time) {
   s.mesh.material.opacity = damp(s.mesh.material.opacity, want === 'film' ? 0 : 1, 7, 1 / 60);
   s.mesh.visible = s.mesh.material.opacity > .01;
   s.want = want;
-  const tick = want === 'count' ? want + Math.floor(time * 24) : want === 'wait' || want === 'arrive' ? want + Math.floor(time * 3) + '/' + coming.get(st.ids[st.index])?.eta : want;
+  const tick = want === 'count' ? want + Math.floor(time * 24) : want === 'break' ? want + Math.ceil(st.until - now()) + names.get(st.ids[st.index]) : want === 'wait' || want === 'arrive' ? want + Math.floor(time * 3) + '/' + coming.get(st.ids[st.index])?.eta : want;
   if (want === 'film' || tick === s.last) return;
   s.last = tick;
   if (want === 'count') {
@@ -127,6 +131,11 @@ function drawSlide(name, time) {
       g.fillStyle = '#fff'; g.font = '800 62px Urbanist'; g.fillText(all ? 'One moment' + '.'.repeat(Math.floor(time * 3) % 4) : eta > 90 ? `Starts in about ${Math.round(eta / 60)} minutes` : eta > 2 ? `Starts in about ${eta} seconds` : (eta >= 0 && eta !== null ? 'Almost there' : 'The film is coming in') + '.'.repeat(Math.floor(time * 3) % 4), W / 2, 270);
       g.fillStyle = '#aab4dc'; g.font = '600 34px Urbanist'; g.fillText(all ? 'Going on as soon as everybody is ready.' : c?.slow ? 'It comes in slower than it plays, so expect pauses.' : 'The rest of the film comes in while you watch.', W / 2, 350); }
     else if (want === 'wait') { g.fillStyle = '#030303'; g.fillRect(0, 0, W, H); g.fillStyle = '#7d808a'; g.font = '600 30px Urbanist'; g.fillText('One moment' + '.'.repeat(Math.floor(time * 3) % 4), W / 2, H / 2); }
+    else if (want === 'break') {
+      const fresh = st.t <= 0; grad.addColorStop(0, '#0b1030'); grad.addColorStop(1, '#04050e'); g.fillStyle = grad; g.fillRect(0, 0, W, H);
+      g.fillStyle = '#aab4dc'; g.font = '700 40px Urbanist'; g.fillText(fresh ? 'The film starts in' : 'Break. The film goes on in', W / 2, 130); g.fillStyle = '#ffb52a'; g.font = '900 210px Urbanist'; g.fillText(stamp(Math.max(0, Math.ceil(st.until - now()))), W / 2, 290);
+      g.fillStyle = '#fff'; g.font = '700 38px Urbanist'; g.fillText(names.get(st.ids[st.index]) || '', W / 2, 450, 920);
+    }
     else if (want === 'pause') {
       grad.addColorStop(0, '#1a34b4'); grad.addColorStop(1, '#0a1550'); g.fillStyle = grad; g.fillRect(0, 0, W, H); g.fillStyle = '#fff'; g.font = '900 190px Urbanist'; g.fillText('Pauze', W / 2, 262);
       g.fillStyle = '#ffb52a'; g.font = '700 40px Urbanist'; g.fillText('Time for popcorn. Press R to go on.', W / 2, 408);
@@ -179,7 +188,8 @@ const receive = {
   show(m) { shows[m.room] = m.state; if (show?.room === m.room) show.setState(m.state); refreshRemote(); },
   queued(m) { if (m.room === me.zone) (m.title ? Promise.resolve(m.title) : title(m.id)).then(t => note(`added ${t}${m.count > 1 ? ` and ${m.count - 1} more` : ''}`, m.name)); },
   note(m) { if (m.room === me.zone) note(m.text); },
-  chat(m) { note(m.text, m.name); people.get(m.id)?.say(m.text); sfx.play('pop', .5); },
+  rest(m) { note(`${VENUES[m.room].title} ${shows[m.room]?.t > 0 ? 'goes on' : 'starts'} at ${clockTime(m.until)}`, m.name); sfx.play('chime', .7); },
+  chat(m) { friends.heard(m.name, m.id === myId ? me.color : people.get(m.id)?.color || '#fff', m.text, m.id === myId); note(m.text, m.name); people.get(m.id)?.say(m.text); sfx.play('pop', .5); },
   emote(m) { const p = people.get(m.id); if (p) react(p, m.n); },
   throw(m) { launch(m.item, new THREE.Vector3(...m.p), new THREE.Vector3(...m.v), new THREE.Vector3(...m.w), `${m.id}-${m.n}`, m.id, m.load, m.flavor); const p = people.get(m.id); if (p) p.fling = 1; },
   hold(m) { people.get(m.id)?.hold(m.item, m.flavor); },
@@ -189,6 +199,17 @@ const receive = {
   prop(m) { runProp(m.name); },
 };
 let lastMove = '', lastMoveAt = 0;
+/* Going somewhere from the tablet, without the walk. */
+function arrive(zone, x, z, yaw) {
+  if (me.seat) stand(true), send({ type: 'stand' }); gameLock = false; me.zone = zone; me.vx = me.vz = me.vy = 0; me.pos.set(x, floorAt(x, z, zone), z); collide(me.pos); me.pos.y = me.y = floorAt(me.pos.x, me.pos.z, zone); if (yaw !== undefined) { me.yaw = yaw; me.pitch = 0; } sendMove(true); resume();
+}
+function enterRoom(id) { if (id === 'lobby') return arrive(id, 0, 6.2, 0); const r = rooms[id], p = r.group.localToWorld(new THREE.Vector3(0, 0, -1.7)); arrive(id, p.x, p.z, r.rot); }
+/** Next to somebody: in the free seat closest to theirs, or beside them. */
+function joinFriend(id) {
+  const p = people.get(id); if (!p) return; const theirs = p.seat && findSeat(p.seat);
+  if (theirs) { const busy = takenSeats(), free = rooms[p.zone].seats.filter(s => !s.taken && !busy.has(s.id)).sort((a, b) => a.world.distanceTo(theirs.world) - b.world.distanceTo(theirs.world))[0]; if (free) { gameLock = false; send({ type: 'sit', seat: free.id }); return resume(); } }
+  const x = p.to.x + Math.cos(p.toYaw) * .9, z = p.to.z - Math.sin(p.toYaw) * .9, ok = inside(p.zone, x, z, -.4); arrive(p.zone, ok ? x : p.to.x, ok ? z : p.to.z, p.toYaw);
+}
 function sendMove(force) {
   const t = performance.now(); if (!force && t - lastMoveAt < 80) return;
   const m = JSON.stringify({ type: 'move', p: [+me.pos.x.toFixed(2), +me.pos.y.toFixed(2), +me.pos.z.toFixed(2)], r: +me.yaw.toFixed(2), zone: me.zone });
@@ -269,10 +290,12 @@ function stand(quiet) {
   if (!quiet) send({ type: 'stand' }); sfx.play('sit');
 }
 
-let target = null;
+let target = null, fill = false;
+/** The film from edge to edge, as if there were nobody in front of you. */
+function setFill(on) { fill = on && me.zone !== 'lobby'; document.body.classList.toggle('fill', fill); if (fill) helpKeys([['V', 'back to the room'], ['R', 'queue']], 5000); }
 const dir = new THREE.Vector3(), to = new THREE.Vector3(), aim = new THREE.Vector3();
 function look() {
-  const last = target?.key; target = null; if (mode !== 'walk' || me.seat) return;
+  const last = target?.key; target = null; if (mode !== 'walk' || me.seat || fill) return;
   camera.getWorldDirection(dir); let best = .8;
   const test = (key, at, reach, label, act, bonus = 0, half, station) => {
     // For anything with a size, take the point of it closest to where you look.
@@ -400,18 +423,18 @@ async function grab(clicked) {
 /** The mouse is loose while you walk: the pointer shows, and a click takes it back. */
 function showFree() { const free = mode === 'walk' && !locked; document.body.classList.toggle('free', free); $('free').textContent = refusals > 1 ? 'Drag to look around' : 'Click to look around'; $('free').hidden = !free; }
 /* The tablet: Esc brings it up on its home screen, R straight on the queue. */
-const APPS = ['home', 'youtube', 'movies', 'remote', 'invite', 'settings'];
-let ducked = false, tube;
+const APPS = ['home', 'youtube', 'movies', 'mylist', 'friends', 'remote', 'invite', 'settings'];
+let ducked = false, tube, friends, mine, subs;
 function openPanel(id) {
   const fresh = $('tablet').hidden; if (fresh) sfx.play('pop', .4); tube.closePreview();
   document.body.classList.remove('touch'); $('touch-done').hidden = true; $('chat').hidden = true; $('tablet').hidden = false; for (const a of APPS) $(a).hidden = a !== id;
   mode = 'panel'; wanted++; winding = eating = false; showFree(); keys.clear(); held.clear(); document.exitPointerLock?.(); $('t-home').disabled = id === 'home';
-  $('t-place').textContent = me.zone === 'lobby' ? 'Lobby' : VENUES[me.zone].title; tick(); refreshRemote(); if (id === 'invite') fillInvite(); if (id === 'youtube') tube.show();
+  $('t-place').textContent = me.zone === 'lobby' ? 'Lobby' : VENUES[me.zone].title; tick(); refreshRemote(); if (id === 'invite') fillInvite(); if (id === 'youtube') tube.show(); if (id === 'friends') friends.show(); if (id === 'mylist') mine.show();
 }
 function resume() { tube.closePreview(); $('tablet').hidden = true; for (const a of APPS) $(a).hidden = true; $('chat').hidden = true; mode = 'walk'; document.body.classList.remove('touch'); $('touch-done').hidden = true; document.activeElement?.blur?.(); grab(); }
 /** What moves by itself on the tablet: the clock and the progress of the film. */
 function tick() {
-  if ($('tablet').hidden) return; $('t-time').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if ($('tablet').hidden) return; friends.refresh(); refreshExtras(); $('t-time').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const s = shows[me.zone], d = s ? length(s) : 0;
   for (const el of scrubs) {
     el.hidden = !d; if (d) ready(s.ids[s.index]); if (!d || el.held) continue; const at = clamp(place(s), 0, d), r = el.querySelector('input'); r.max = Math.floor(d); r.value = at; paint(el, at, d);
@@ -451,7 +474,7 @@ function refreshRemote() {
   if ($('tablet').hidden) return; const s = shows[me.zone]; refreshHome(s); refreshMovies(s); if ($('remote').hidden) return;
   $('remote').classList.toggle('lobby', !s); if (!s) { $('r-room').textContent = 'Queue'; $('r-now').textContent = 'Every room has its own queue. Walk into a room to see what is on.'; return; }
   $('r-room').textContent = VENUES[me.zone].title; $('r-toggle').textContent = s.playing || s.waiting ? 'Pause' : 'Play';
-  title(s.ids[s.index]).then(t => { $('r-now').textContent = (s.started ? s.waiting ? 'Coming in: ' : s.playing ? 'Now showing: ' : 'Paused: ' : 'Up first: ') + t; });
+  title(s.ids[s.index]).then(t => { $('r-now').textContent = (s.started ? s.until ? `On at ${clockTime(s.until)}: ` : s.waiting ? 'Coming in: ' : s.playing ? 'Now showing: ' : 'Paused: ' : 'Up first: ') + t; });
   for (const li of $('r-queue').children) { const d = arriving.get(li.dataset.id), el = li.querySelector('.coming'); if (el) el.textContent = d === undefined || d >= 100 ? '' : `${d}% in`; }
   const list = $('r-queue'), k = [me.zone, s.index, ...s.ids, ...s.by].join();
   const left = s.ids.length - s.index - 1; $('r-count').textContent = left ? `Up next: ${left} ${left === 1 ? 'video' : 'videos'}` : 'Nothing queued after this one';
@@ -475,7 +498,8 @@ function refreshRemote() {
   }
 }
 function refreshHome(s) {
-  $('h-room').textContent = s ? s.waiting ? 'The film is coming in' : s.started ? s.playing ? 'Now showing' : 'Paused' : 'Up first' : 'RowSix'; $('h-now').classList.toggle('lobby', !s);
+  const film = s?.ids[s.index]; $('h-save').hidden = !film || isFile(film); $('h-save').textContent = mine.has(film) ? 'Saved' : 'Save';
+  $('h-room').textContent = s ? s.until ? `On at ${clockTime(s.until)}` : s.waiting ? 'The film is coming in' : s.started ? s.playing ? 'Now showing' : 'Paused' : 'Up first' : 'RowSix'; $('h-now').classList.toggle('lobby', !s);
   $('h-toggle').textContent = s?.playing || s?.waiting ? 'Pause' : 'Play'; if (!s) { $('h-title').textContent = 'Welcome to the cinema'; $('h-next').textContent = 'Walk into a room to choose what is on. You can already look around on YouTube.'; $('h-still').removeAttribute('src'); return; }
   const id = s.ids[s.index], next = s.ids[s.index + 1], src = still(id); if ($('h-still').getAttribute('src') !== src) $('h-still').src = src; title(id).then(t => { if (shows[me.zone]?.ids[shows[me.zone].index] === id) $('h-title').textContent = t; });
   if (next) title(next).then(t => { const q = shows[me.zone]; if (q?.ids[q.index + 1] === next) $('h-next').textContent = 'Next: ' + t; }); else $('h-next').textContent = 'Nothing queued after this one';
@@ -486,7 +510,8 @@ function refreshMovies(s) {
   $('m-count').textContent = !s ? 'Walk into a room to share a film there.' : list.length ? 'Shared in this room' : 'No films shared in this room yet';
   $('m-list').replaceChildren(...list.map(({ id, i }) => {
     const li = document.createElement('li'), text = document.createElement('span'), b = document.createElement('b'), small = document.createElement('small'), d = arriving.get(id), on = i === s.index; title(id).then(t => { b.textContent = t; });
-    small.textContent = [s.by[i] && `Added by ${s.by[i]}`, on ? 'on now' : i < s.index ? 'already shown' : 'in the queue', d < 100 && `${d}% in`].filter(Boolean).join(', '); text.append(b, small); li.append(text);
+    small.textContent = [s.by[i] && `Added by ${s.by[i]}`, s.subs?.[id] && `subtitles: ${s.subs[id].join(', ')}`, on ? 'on now' : i < s.index ? 'already shown' : 'in the queue', d < 100 && `${d}% in`].filter(Boolean).join(', '); text.append(b, small); li.append(text);
+    if (own(id)) { const k = document.createElement('button'); k.type = 'button'; k.textContent = 'Add subtitles'; k.onclick = () => { bring.to = id; $('m-subs').click(); }; li.append(k); }
     if (!on) for (const [label, act] of [['Play now', () => ctl('jump', { index: i })], ['Remove', () => ctl('remove', { index: i, id })]]) { const k = document.createElement('button'); k.type = 'button'; k.textContent = label; k.onclick = act; li.append(k); }
     return li;
   }));
@@ -494,8 +519,21 @@ function refreshMovies(s) {
 
 /* A film from your own computer: button in the remote, or drop the file on the window. */
 const asks = new Map(), arriving = new Map(), coming = new Map(), waiting = []; let sharing = null, askNo = 0;
-$('r-file').accept = ACCEPT; $('r-share').onclick = () => $('r-file').click(); $('r-file').onchange = e => { const f = [...e.target.files]; e.target.value = ''; for (const k of f) shareFilm(k); };
+$('r-file').accept = ACCEPT; $('r-share').onclick = () => $('r-file').click(); $('r-file').onchange = e => { const f = [...e.target.files]; e.target.value = ''; bring(f); };
 const span = s => s < 90 ? 'about a minute' : s < 5400 ? `about ${Math.round(s / 60)} minutes` : `about ${(s / 3600).toFixed(1)} hours`;
+/** Films, and subtitles for them: those that come along, or for a film you are already sharing. */
+const along = new Map();
+async function addSubs(file, id, film = fileName(id)) { try { const label = labelOf(file, film); await sendSubs(id, label, await readSubs(file)); note(`Subtitles added: ${label}.`); } catch (e) { note(e.message); } }
+function bring(files) {
+  const films = files.filter(f => !isSubs(f)), fits = (f, name) => stem(f).toLowerCase().startsWith(name.toLowerCase()), s = shows[me.zone];
+  for (const f of files.filter(isSubs)) {
+    const film = films.find(k => fits(f, stem(k))) || (films.length === 1 && films[0]); if (film) { along.set(film, [...(along.get(film) || []), f]); continue; }
+    const ids = ownIds().filter(id => s?.ids.includes(id)), id = ids.find(k => fits(f, fileName(k))) || (own(s?.ids[s.index]) && s.ids[s.index]) || (ids.length === 1 && ids[0]);
+    if (id) addSubs(f, id); else note('Subtitles need a film. Choose them together with your film; only whoever shares a film can add them.');
+  }
+  for (const f of films) shareFilm(f);
+}
+$('m-subs').onchange = e => { const f = [...e.target.files], id = bring.to; e.target.value = ''; for (const k of f) addSubs(k, id); };
 /** One film at a time; more of them line up. */
 async function shareFilm(file, zone = me.zone) {
   const say = t => { $('r-share-status').textContent = t + (waiting.length ? ` ${waiting.length} more to go.` : ''); };
@@ -504,14 +542,14 @@ async function shareFilm(file, zone = me.zone) {
   sharing = file; $('m-send').hidden = false; $('m-name').textContent = file.name; const fill = $('m-send').querySelector('i'); fill.style.width = 0;
   try {
     await shareFile(file, info => new Promise((ok, no) => { const ref = ++askNo; asks.set(ref, { ok, no }); send({ type: 'share', ref, ...info }); setTimeout(() => { if (asks.delete(ref)) no(new Error('RowSix did not answer. Try again.')); }, 10000); }),
-      id => { if (me.zone !== zone) note(`Go back to ${VENUES[zone].title} to add the film there.`); send({ type: 'ctl', room: zone, op: 'add', ids: [id] }); },
+      id => { if (me.zone !== zone) note(`Go back to ${VENUES[zone].title} to add the film there.`); send({ type: 'ctl', room: zone, op: 'add', ids: [id] }); for (const f of along.get(file) || []) addSubs(f, id, stem(file)); along.delete(file); },
       s => { if (s.done) fill.style.width = s.done * 100 + '%'; say(s.stage === 'check' ? 'Checking whether browsers can play it…' : s.stage === 'removed' ? 'The film was taken out of the queue, so sharing stopped.' : s.stage === 'done' ? `Everything is in.${s.silent ? ' No sound was found in it, so it may play silently.' : ''}`
         : `${Math.floor(s.done * 100)}% shared. ${s.soon < 20 ? 'You can start watching now.' : `Start in ${span(s.soon)} to watch without a break.`} Keep RowSix open until it is all in.${s.silent ? ' No sound was found in it, so it may play silently.' : ''}`); });
   } catch (e) { say(`${file.name}: ${e.message}`); if ($('movies').hidden) note(e.message); } finally { sharing = null; $('m-send').hidden = true; const n = waiting.shift(); if (n) shareFilm(...n); }
 }
 addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); document.body.classList.add('drop'); } });
 addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
-addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('drop'); const files = [...e.dataTransfer.files]; if (!files.length || mode === 'start') return; if (me.zone !== 'lobby') openPanel('movies'); for (const f of files) shareFilm(f); });
+addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('drop'); const files = [...e.dataTransfer.files]; if (!files.length || mode === 'start') return; if (me.zone !== 'lobby') openPanel('movies'); bring(files); });
 
 function fillInvite() {
   const localhost = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname), base = localhost ? lanUrl : location.origin;
@@ -531,8 +569,43 @@ $('tablet').onclick = e => {
 for (const v of document.querySelectorAll('.volume')) { v.value = volume; v.oninput = () => { volume = +v.value; store.set('volume', volume); for (const o of document.querySelectorAll('.volume')) o.value = volume; }; }
 tube = youtubeApp($('youtube'), {
   playing: () => { const s = shows[me.zone], id = s?.ids[s.index]; return id && !isFile(id) ? id : null; }, duck: v => { ducked = v; },
-  queue: (ids, when) => here() || void ctl('add', { ids, when }), replace: (ids, index) => here() || void ctl('load', { ids, index }),
+  saved: id => mine.has(id), save: v => mine.toggle(v), queue: (ids, when) => here() || void ctl('add', { ids, when }), replace: (ids, index) => here() || void ctl('load', { ids, index }),
 });
+mine = myList($('mylist'), { store, stamp, queue: (ids, when, t) => here() || void ctl('add', { ids, when, t }) });
+friends = friendsApp($('friends'), {
+  people: () => [...people.values()].map(p => ({ id: p.id, name: p.name, color: p.color, sits: !!p.seat, place: p.zone === 'lobby' ? 'In the lobby' : p.seat ? `${VENUES[p.zone].title}, ${p.zone === 'drivein' ? '' : 'seat '}${findSeat(p.seat)?.label}` : `Walking around in ${VENUES[p.zone].title}` })),
+  rooms: () => ['lobby', ...Object.keys(VENUES)].map(id => { const s = shows[id], n = [...people.values()].filter(p => p.zone === id).length, on = !s ? '' : s.until ? `On at ${clockTime(s.until)}` : s.started ? names.get(s.ids[s.index]) || 'A film' : 'Not started'; return { id, title: s ? VENUES[id].title : 'Lobby', here: me.zone === id, on: [on, n && (n === 1 ? '1 friend' : `${n} friends`)].filter(Boolean).join(', ') || 'Nobody there' }; }),
+  join: joinFriend, enter: enterRoom, say: text => send({ type: 'chat', text }), changed: () => { $('unread').hidden = !friends.unread; $('unread').textContent = friends.unread; },
+});
+$('h-save').onclick = () => { const s = shows[me.zone], id = s?.ids[s.index]; if (id) title(id).then(t => { mine.toggle({ id, title: t }); refreshRemote(); }); };
+
+/* Subtitles, breaks and start times, in the Queue app. */
+const clockTime = t => new Date((t - offset) * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+let trackKey = '';
+function refreshExtras() {
+  if ($('remote').hidden || !subs) return; const s = shows[me.zone]; $('s-row').hidden = !s || !subs.options.length; $('b-row').hidden = !s || !!s.until; $('b-on').hidden = !s?.until;
+  if (s?.until) $('b-text').textContent = `${s.t > 0 ? 'Goes on' : 'Starts'} at ${clockTime(s.until)}, in ${stamp(Math.max(0, s.until - now()))}`;
+  const k = subs.options.join('\n') + '\n\n' + subs.chosen; if (k !== trackKey) { trackKey = k; $('s-track').replaceChildren(new Option('Off', ''), ...subs.options.map(o => new Option(o, o))); $('s-track').value = subs.chosen; }
+  $('s-size').value = subs.size; $('s-shift').hidden = !isFile(s?.ids[s.index]) || !subs.chosen; $('s-shift').querySelector('output').textContent = subs.shift ? `${Math.abs(subs.shift)} s ${subs.shift > 0 ? 'earlier' : 'later'}` : '';
+}
+$('s-track').onchange = e => { subs.choose(e.target.value); refreshExtras(); }; $('s-size').onchange = e => subs.resize(e.target.value);
+for (const b of document.querySelectorAll('[data-shift]')) b.onclick = () => { subs.shift += +b.dataset.shift; refreshExtras(); };
+for (const b of document.querySelectorAll('[data-rest]')) b.onclick = () => ctl('rest', { seconds: +b.dataset.rest });
+$('b-go').onclick = () => {
+  const [h, m] = $('b-at').value.split(':').map(Number); if (!(m >= 0)) return $('b-at').focus(); const at = new Date(); at.setHours(h, m, 0, 0); if (at <= new Date()) at.setDate(at.getDate() + 1);
+  ctl('rest', { seconds: (at - new Date()) / 1000 });
+};
+$('r-reset').onclick = e => { const b = e.target, old = 'Back to the house programme'; clearTimeout(b.timer); if (b.sure) { b.sure = false; b.textContent = old; ctl('reset'); return; } b.sure = true; b.textContent = 'Press again to clear the queue'; b.timer = setTimeout(() => { b.sure = false; b.textContent = old; }, 3000); };
+// Full screen keeps Esc for the tablet where the browser allows it; holding Esc always leaves.
+$('t-full').onclick = async () => { try { if (document.fullscreenElement) await document.exitFullscreen(); else { await document.documentElement.requestFullscreen(); await navigator.keyboard?.lock?.(['Escape']); } } catch { note('This browser does not allow full screen here.'); } };
+document.addEventListener('fullscreenchange', () => { $('t-full').textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen'; });
+/** Once a second: a call a minute before a film starts, and what you have watched. */
+const called = {}; let watchedFor = 0, watchedId = null;
+setInterval(() => {
+  for (const [room, s] of Object.entries(shows)) { const left = s.until ? s.until - now() : 0; if (left > 0 && left <= 60 && called[room] !== s.until) { called[room] = s.until; if (left > 45) { note(`${VENUES[room].title} ${s.t > 0 ? 'goes on' : 'starts'} in one minute.`); sfx.play('chime', .7); } } }
+  const s = shows[me.zone], id = s?.ids[s.index]; if (id !== watchedId) { watchedId = id; watchedFor = 0; }
+  if (s?.playing && !isFile(id) && length(s) && show.player.getPlayerState?.() === 1 && ++watchedFor >= 20 && watchedFor % 5 === 0) { const at = place(s), d = length(s); title(id).then(t => mine.watched(id, t, Math.min(at, d), d)); }
+}, 1000);
 $('p-speed').value = speed; $('p-speed').oninput = e => { speed = +e.target.value; store.set('speed', speed); };
 $('p-fx').value = store.get('fx', 60); $('p-fx').oninput = e => { store.set('fx', +e.target.value); sfx.setLevel(e.target.value / 100); };
 $('p-low').checked = low; $('p-low').onchange = e => { low = e.target.checked; store.set('low', low); quality(); };
@@ -547,9 +620,10 @@ addEventListener('keydown', e => {
   if (mode === 'touch') { if (e.key === 'Escape' || e.key.toLowerCase() === 'c') { e.preventDefault(); resume(); } return; }
   if (mode !== 'walk' || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase(), a = MOVE[e.code] || LETTER[k];
-  if (a) { e.preventDefault(); held.set(e.code, a); keys.add(a); return; }
+  if (a) { e.preventDefault(); if (fill && !me.seat) setFill(false); held.set(e.code, a); keys.add(a); return; }
   if (e.repeat) return;
-  if (k === 'f') { if (gameLock) { foyer.game.on = 0; gameLock = false; } else if (me.seat) stand(); else target?.act(); }
+  if (k === 'f') { if (gameLock) { foyer.game.on = 0; gameLock = false; } else if (fill) setFill(false); else if (me.seat) stand(); else target?.act(); }
+  else if (k === 'v') { if (me.zone === 'lobby') note('Walk into a room first.'); else setFill(!fill); }
   else if (k === 'r') openPanel('remote');
   else if (k === 't') { e.preventDefault(); mode = 'chat'; keys.clear(); held.clear(); document.exitPointerLock?.(); $('chat').hidden = false; $('chat-text').focus(); }
   else if (k === 'e' && me.held) { eating = true; bite(); }
@@ -573,7 +647,7 @@ addEventListener('mouseup', e => {
   if (drag !== null && drag < 4 && mode === 'walk' && !locked) { if (refusals > 1) throwHeld(); else grab(true); } drag = null;
 });
 addEventListener('mousemove', e => {
-  if (mode !== 'walk' || (!locked && drag === null) || (locked && performance.now() - lockedAt < 60)) return; if (drag !== null) drag += Math.abs(e.movementX) + Math.abs(e.movementY);
+  if (mode !== 'walk' || fill || (!locked && drag === null) || (locked && performance.now() - lockedAt < 60)) return; if (drag !== null) drag += Math.abs(e.movementX) + Math.abs(e.movementY);
   const k = .0021 * speed / 100 * me.fov / 68; me.yaw -= clamp(e.movementX, -250, 250) * k; me.pitch = clamp(me.pitch - clamp(e.movementY, -250, 250) * k, -1.45, 1.45);
 });
 $('view').addEventListener('contextmenu', e => e.preventDefault());
@@ -636,16 +710,21 @@ function frame() {
   if (mode === 'start') { camera.position.set(Math.sin(t * .09) * 2.4, 1.75, 6.4); camera.rotation.set(.1, .1 + Math.sin(t * .09) * .22, 0); } else {
     me.eye = damp(me.eye ?? eye, eye, me.seat ? 7 : 14, dt); const step = me.y ?? me.pos.y; me.y = me.vy || Math.abs(step - me.pos.y) > 1 ? me.pos.y : damp(step, me.pos.y, 13, dt); camera.position.set(me.pos.x, me.y + me.eye, me.pos.z); camera.rotation.set(me.pitch, me.yaw, 0);
   }
-  if (camera.fov !== me.fov) { camera.fov = Math.abs(camera.fov - me.fov) < .05 ? me.fov : damp(camera.fov, me.fov, 10, dt); camera.updateProjectionMatrix(); }
+  if (fill && me.zone === 'lobby') setFill(false);
+  const wide = fill ? 50 : me.fov; let close = .08;
+  if (camera.fov !== wide) { camera.fov = fill || Math.abs(camera.fov - wide) < .05 ? wide : damp(camera.fov, wide, 10, dt); camera.updateProjectionMatrix(); }
+  if (fill) { const r = rooms[me.zone], s = r.screen, half = Math.tan(camera.fov * Math.PI / 360), d = Math.max(s.h / 2 / half, s.w / 2 / half / camera.aspect); camera.position.copy(r.group.localToWorld(lp.set(0, s.y, s.z + d))); camera.rotation.set(0, r.rot, 0); close = d - .3; }
+  // Whatever stands between you and the film is cut away.
+  if (camera.near !== close) { camera.near = close; camera.updateProjectionMatrix(); }
   camera.updateMatrixWorld();
   look(); prompt('F', mode !== 'walk' ? null : gameLock ? null : me.seat ? (elapsed - (me.satAt ??= elapsed) < 6 ? 'Stand up' : null) : target?.label); if (!me.seat) me.satAt = undefined;
-  moveHand(dt); for (const r of [foyer, rooms.drivein]) if (r.group.visible) for (const st of r.stations) st.update(dt, t, target?.station === st);
+  moveHand(dt); if (fill) hand.visible = false; for (const r of [foyer, rooms.drivein]) if (r.group.visible) for (const st of r.stations) st.update(dt, t, target?.station === st);
   $('dot').classList.toggle('on', !!target);
 
   // Doors stay open while somebody stands in them.
   const all = [me.pos, ...[...people.values()].map(p => p.pos)];
   for (const d of Object.values(foyer.doors)) if (d.open > .3 && all.some(p => Math.hypot(p.x - d.x, p.z - d.z) < 1.5)) d.until = Math.max(d.until, performance.now() + 700);
-  drawn = performance.now(); chooseFilm(); show.sync(); show.paint(t);
+  drawn = performance.now(); chooseFilm(); show.sync(); show.paint(t); subs.update(drawn);
 
   for (const [name, r] of Object.entries(rooms)) {
     const door = foyer.doors[name], out = name !== 'lobby';
@@ -662,7 +741,7 @@ function frame() {
     r.update(dt, t, { house: name === me.zone ? house : st?.playing ? 0 : 1, show: !!st?.started, cam: camLocal });
     const crowd = [...people.values()].filter(p => p.zone === name && !p.seat).map(p => ({ ...r.group.worldToLocal(p.pos.clone()), height: 1.7 }));
     if (me.zone === name && !me.seat) crowd.push({ ...r.group.worldToLocal(me.pos.clone()), height: 1.7 });
-    beams[name].update(t, dt, slides[name].want === 'idle' || slides[name].want === 'stuck' ? .3 : st?.playing ? 1 : .35, show.film, show.brightness, camLocal, crowd);
+    beams[name].update(t, dt, slides[name].want === 'idle' || slides[name].want === 'stuck' ? .3 : st?.playing ? 1 : .35, show.film, show.brightness, camLocal, crowd); if (fill) for (const m of [beams[name].mesh, beams[name].dust, beams[name].flare]) m.visible = false;
   }
   for (const p of people.values()) p.update(dt, t, p.seat ? findSeat(p.seat) : null, rooms[p.zone]?.group.visible ?? false, p.zone === me.zone && house < .5);
   toss.update(dt); sendMove(); if (frames % 40 === 0) board();
@@ -674,9 +753,9 @@ function frame() {
   if (wet) {
     const r = rooms[me.zone], g = r.ghost, film = g && slides[me.zone].want === 'film'; r.floorMesh ??= r.group.children.filter(m => m.material === wet); for (const m of r.floorMesh) m.visible = false; hand.visible = false;
     if (film) { g.visible = true; g.material.uniforms.t.value = show.film; g.material.uniforms.k.value = 1.6; }
-    mirror.render(renderer, scene, camera); for (const m of r.floorMesh) m.visible = true; hand.visible = true; if (g) g.visible = false;
+    mirror.render(renderer, scene, camera); for (const m of r.floorMesh) m.visible = true; hand.visible = !fill; if (g) g.visible = false;
   }
-  post.render(scene, camera, t, show.film, me.zone !== 'lobby' && slides[me.zone].want === 'film' ? .5 : 0);
+  post.render(scene, camera, t, show.film, me.zone !== 'lobby' && !fill && slides[me.zone].want === 'film' ? .5 : 0);
   show.render(!!filmRoom && rooms[filmRoom].group.visible);
   // Lower the resolution in steps while this computer cannot keep up, and raise it again once if there is room. Long gaps are the browser pausing the page.
   if (document.visibilityState === 'visible' && mode === 'walk' && dt < .1) {
@@ -708,6 +787,7 @@ async function start() {
   for (const g of hand.userData.grip) g.castShadow = false;
   show = new Show($('film'), camera, { now, notice: note, ended: (room, rev) => { if (room === me.zone) send({ type: 'ctl', room, op: 'ended', rev }); },
     loaded: (room, rev) => { if (room === me.zone) send({ type: 'ctl', room, op: 'loaded', rev }); } });
+  subs = new Subtitles(show, store);
   // A tab in the background draws nothing, but must keep up with the film.
   setInterval(() => { if (mode !== 'start' && performance.now() - drawn > 400) { chooseFilm(); show.sync(); } }, 500);
   quality();
