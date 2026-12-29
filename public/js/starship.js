@@ -208,11 +208,12 @@ export function starship() {
   b.solid(PX - .35, PX + .35, PZ - .3, PZ + .3, 0, 1.6); r.lamps.push(lamp(PX + .5, 1.9, PZ + .7, 0x9fe6ff, 1.6, { reach: 3 }));
   /** Finds the key you look at. */
   const ray = new THREE.Ray(), back = new THREE.Matrix4(), hit = new THREE.Vector3(), front = new THREE.Plane(new THREE.Vector3(0, 0, 1), -.055), finger = { point(eye, dir) { ray.set(eye, dir).applyMatrix4(back.copy(face.matrixWorld).invert()); over = -1; if (ray.direction.z < 0 && ray.intersectPlane(front, hit)) over = KEYS.findIndex((_, i) => { const [x, y] = keyAt(i); return Math.abs(hit.x - x) < .08 && Math.abs(hit.y - y) < .071; }); } };
+  let mine = false; const press2 = (k, c) => { mine = true; c.prop('key:' + k); mine = false; };
   r.props.key = (play, v) => {
     const i = v === 'star' ? 9 : v === 'hash' ? 11 : KEYS.indexOf(v); if (i < 0) return; idle = 20; caps[i].userData.push = 1; play('key:' + KEYS[i]); if (alarm > 0 || warp > 0) return; if (answer) { answer = ''; dialled = ''; } if (i === 9 || i === 11) dialled = ''; else dialled += KEYS[i];
-    if (dialled.length === 4) { if (dialled === r.code) { next = ROUND; paint(); answer = [PLACES[ROUND][0], 'Course set. Now press the red button', '#ffc21a']; hold = 1e9; setTimeout(() => play('award'), 250); } else { answer = ['NO STAR', 'Nothing there. Try another', '#ff6a5a']; hold = 3; setTimeout(() => play('hal'), 250); } dialled = ''; } dial();
+    if (dialled.length === 4) { const known = r.enter?.(dialled, mine); if (dialled === r.code) { next = ROUND; paint(); answer = [PLACES[ROUND][0], 'Course set. Now press the red button', '#ffc21a']; hold = 1e9; setTimeout(() => play('award'), 250); } else if (known) { answer = ['OK', 'The ship knows that one', '#7dffb0']; hold = 3; } else { answer = ['NO STAR', 'Nothing there. Try another', '#ff6a5a']; hold = 3; setTimeout(() => play('hal'), 250); } dialled = ''; } dial();
   };
-  r.interact.push({ x: PX, y: 1.25, z: PZ + .05, box: [.7, 1, .5], reach: 2.3, station: finger, pad: true, label: () => alarm > 0 || warp > 0 ? null : over < 0 ? 'Look at a key to press it' : `Press ${KEYS[over]}`, act: c => { if (over >= 0) c.prop('key:' + ({ '*': 'star', '#': 'hash' }[KEYS[over]] || KEYS[over])); }, type: (k, c) => c.prop('key:' + k) }); phoned();
+  r.interact.push({ x: PX, y: 1.25, z: PZ + .05, box: [.7, 1, .5], reach: 2.3, station: finger, pad: true, label: () => alarm > 0 || warp > 0 ? null : over < 0 ? 'Look at a key to press it' : `Press ${KEYS[over]}`, act: c => { if (over >= 0) press2({ '*': 'star', '#': 'hash' }[KEYS[over]] || KEYS[over], c); }, type: press2 }); phoned();
 
   let alarm = 0, press = 0, warp = 0, place = 0, next = 1, goal = 0, push = 0;
   const paint = () => {

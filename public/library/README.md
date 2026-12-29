@@ -76,16 +76,24 @@ What the Build tab draws is in `level.json` too, in every room:
 ### Your own Easter eggs
 "When this happens, do that" is one line in `level.json` too (the Eggs tab in the editor). Things are named by their id and stand in the same room:
 
-    {"id": "egg-chair", "model": "rule", "zone": "lobby", "at": [0, 0, 0], "turn": [0, 0, 0], "name": "Chair with hiccups", "set": {"when": "press", "on": "my-chair", "label": "Tickle it", "rest": 5, "do1": "hop:0:2:my-chair:0.4", "do2": "sound:0:0:giggle", "do3": "say:2:0:Hihihi!"}}
+    {"id": "egg-chair", "model": "rule", "zone": "lobby", "at": [0, 0, 0], "turn": [0, 0, 0], "name": "Chair with hiccups", "set": {"in1": "press:then:0:1:1.5:my-chair:Tickle it", "rest": 5, "do1": "hop:0:2:my-chair:0.4", "do2": "sound:0:0:giggle", "do3": "say:2:0:Hihihi!"}}
 
-- `when`: `press` (F, with `label`), `near` (within `reach` metres), `sit` (all three need `on`, a thing), `say` (a `word` in the chat, several with commas),
-  `time` (about every `every` minutes) or `after` (the id of another egg that just ended). `rest`: seconds before it works again. `off`: true turns it off.
+- `in1` to `in6` are the inputs: `kind:join:within:people:leeway:...`. `within`: seconds since the step before, 0 is no limit. `people`: how many must do it.
+  `leeway`: how many seconds apart still counts as together. `join`: `then` (a new step), `with` (together with the one before, by somebody else) or
+  `also` (together, the same person may). Then what it needs:
+  `press:then:0:1:1.5:thing:What F says`, `code:then:0:1:1.5:thing:4821` (thing: `fixed-phone` in the lobby, `fixed-starship-phone` with 4 numbers, or a `keypad`),
+  `keys:then:0:1:1.5:thing or nothing:arrowup arrowup b a` (`g+h` is held down together), `sit:then:0:1:1.5:thing`, `near:then:0:1:1.5:thing:metres`,
+  `hold:then:0:1:1.5:popcorn` (soda shake nachos sweets worm), `say:then:0:1:1.5:word, other word`. Only alone: `time:then:0:1:1.5:minutes`, `after:then:0:1:1.5:id of an egg`.
+- `chain`: `row` or `any` (order), `all` or `one` (who may help), `start` or `stay` (after a mistake): `"row:all:start"`. `good` and `wrong`: what you notice after a right
+  step or a mistake, `sound:1 for light:text`. `rest`: seconds before it works again. `off`: true turns it off. An older egg with `when` still works.
+- The code on the matrix phone, then two people who press together within 1.5 seconds: `"in1": "code:then:0:1:1.5:fixed-phone:4821", "in2":
+  "press:then:60:1:1.5:red-button:Press", "in3": "press:with:0:1:1.5:blue-button:Press"`.
 - `do1` to `do8`: `what:start:seconds:...`, where start is how many seconds after the beginning.
   With a thing: `hop:0:2:thing:height`, `spin:0:3:thing:turns`, `shake:0:2:thing:cm`, `move:0:8:thing:x:up:z:degrees` (slides there and comes back),
   `size:0:6:thing:times`, `hide:0:10:thing`, `show:0:15:thing` (such a thing is hidden until then; do not give it `gone`).
   For the room: `sound:0:0:boom`, `say:0:0:Text`, `dark:0:6:percent of light left`, `corn:0:5` (popcorn rain), `go:0:0:palace` (takes whoever did it there).
 - Sounds: bell chime ring coin award pop gulp quack giggle moan fright bot cheer clap creak door stone whoosh splash thud snap boom thunder power warp alarm horn.
-- Everything goes back by itself. The id has 26 letters at most.
+- Everything goes back by itself.
 
 `room` holds the size of Room 5 (`w`, `d`, `h`), the screen (`screen` is its width, `up` its height above the floor), the
 materials and the light. While the editor is open, let the editor write this file.
@@ -131,6 +139,7 @@ Sizes are metres. x is right, y up, z to the front. Anything in `{}` may be left
 | `chair` | `modern`, `velvet` or `pod`, material, x, y, z: a cinema seat, 0.7 m apart | `arms` |
 | `seat` | x, y, z: a place to sit; 0 is a normal chair height | `turn` |
 | `wall`, `plate` | what `drawn-wall` and `drawn-floor` are made of | |
+| `dial` | x, y, z: twelve keys and a display, for a code (0.14 x 0.27) | `turn` |
 | `solid` | width, height, depth, x, y, z: you bump into it | |
 | `floor` | width, height, depth, x, y, z: you can stand on top | |
 | `repeat` | how often, a name for the counter (from 0), `[parts]` | |

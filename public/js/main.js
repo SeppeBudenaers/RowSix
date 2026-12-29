@@ -59,7 +59,7 @@ const rooms = {}, people = new Map(), shows = {}, interactables = [], colliders 
 let mode = 'start', socket, myId = null, offset = 0, bestRtt = Infinity, lanUrl = null, online = false, show, foyer, secrets, awards, editor = null, house = 1, fade = 1, volume = store.get('volume', 80), speed = store.get('speed', 100), low = store.get('low', false), locked = false, gameLock = false;
 const now = () => Date.now() / 1000 + offset;
 const level = new Level(rooms, { changed: zone => { if (!built) return; layout(); resettle(zone); }, say: t => note(t) }); let built = false;
-const homemade = rules({ level, me, sfx, note, now: () => now(), near: p => near(p), toss: () => toss, tell: n => send({ type: 'prop', name: n }), walking: () => mode === 'walk' && !secrets?.below.on && !secrets?.below.falling, editing: () => mode === 'edit', go: zone => { if (me.seat) stand(); enterRoom(zone); sfx.play('door'); } });
+const homemade = rules({ level, me, sfx, note, now: () => now(), near: p => near(p), toss: () => toss, send: m => send(m), id: () => myId, rooms, present: () => mode !== 'edit' && mode !== 'start' && !secrets?.below.on, walking: () => mode === 'walk' && !secrets?.below.on && !secrets?.below.falling, editing: () => mode === 'edit', go: zone => { if (me.seat) stand(); enterRoom(zone); sfx.play('door'); } });
 
 function build() {
   foyer = rooms.lobby = lobby(); scene.add(foyer.group);
@@ -76,7 +76,7 @@ function build() {
   // The secrets hang their own things in the rooms, before anything is counted or photographed.
   secrets = eggs({ scene, camera, rooms, foyer, me, people, keys, sfx, note, post, now, near, toss: () => toss, id: () => myId, found: id => awards.found(id), complete: () => awards.complete, prop: n => actions.prop(n), tell: n => send({ type: 'prop', name: n }), arm: () => (armSkins(), { skin, sleeve }), lock: v => { gameLock = v; }, walking: () => mode === 'walk', editing: () => mode === 'edit', filled: () => fill, playing: () => !!shows[me.zone]?.playing, show: () => show, state: () => shows[me.zone],
     kick: () => { gesture.kick = 1; me.pitch = clamp(me.pitch + .06, -1.45, 1.45); }, drop: () => hold(null), spill: k => { me.load *= k; inHand()?.userData.fill?.(me.load); }, storm: (from, to, n) => toss.storm(from, to, low ? n / 3 | 0 : n) });
-  rooms.starship.code = STAR_CODE; for (const s of rooms.drivein.seats) if (!s.world) { s.world = rooms.drivein.group.localToWorld(new THREE.Vector3(s.x, s.y, s.z)); s.yaw = rooms.drivein.rot; }
+  rooms.starship.code = STAR_CODE; homemade.star(); for (const s of rooms.drivein.seats) if (!s.world) { s.world = rooms.drivein.group.localToWorld(new THREE.Vector3(s.x, s.y, s.z)); s.yaw = rooms.drivein.rot; }
   rooms.drivein.before = () => rooms.drivein.park(carDay + ahead, parked); level.open(); layout(); built = true;
 }
 /** The day of the cars at Starlite. The server says when a new one starts: in the morning, and never while somebody sits there. */
@@ -232,7 +232,7 @@ const receive = {
     rooms.starship.arrive(m.place || 0); Object.assign(shows, m.shows); carDay = m.day ?? today(); if (shows[show?.room]) show.setState(shows[show.room]);
     if (connect.told) note('Connected again.'); connect.told = false;
     sendMove(true); if (me.held) send({ type: 'hold', item: me.held, flavor: me.flavor }); if (me.seat) send({ type: 'sit', seat: me.seat.id });
-    if (m.library && m.library !== level.lib.rev) refresh();
+    homemade.fresh(); if (m.library && m.library !== level.lib.rev) refresh();
     for (const l of m.said || []) if (isParty(l.text)) bash.heard(l.zone, l.at); talk.earlier((m.said || []).map(partyLine), me.name); refreshRemote(); if (m.secrets) awards.merge(m.secrets); if (m.best) foyer.game.record = m.best;
   },
   lobby(m) {
@@ -251,6 +251,7 @@ const receive = {
   seat(m) { sat(m); repark(); },
   show(m) { shows[m.room] = m.state; if (show?.room === m.room) show.setState(m.state); refreshRemote(); },
   queued(m) { if (m.room === me.zone) (m.title ? Promise.resolve(m.title) : title(m.id)).then(t => note(`added ${t}${m.count > 1 ? ` and ${m.count - 1} more` : ''}`, m.name)); },
+  egg(m) { homemade.told(m); },
   note(m) { if (m.room === me.zone) note(m.text); },
   rest(m) { note(`${HALLS[m.room].title} ${shows[m.room]?.t > 0 ? 'goes on' : 'starts'} at ${clockTime(m.until)}`, m.name); sfx.play('chime', .7); },
   chat(m) {
@@ -258,7 +259,7 @@ const receive = {
     if (isParty(m.text)) { if (bash.heard(m.zone, m.at) && m.zone === me.zone && !secrets.below.on) bash.start(by); else sfx.play('pop', .5); return; }
     by?.say(m.text); sfx.play('pop', .5);
     // You know what happens now.
-    const zone = m.id === myId ? me.zone : by?.zone; if (!zone) return; if (isJockey(m.text) && zone === me.zone) { jockey(); awards.found('jockey'); } secrets.chat(m.text, zone, m.id); homemade.chat(m.text, zone, m.id, m.id === myId);
+    const zone = m.id === myId ? me.zone : by?.zone; if (!zone) return; if (isJockey(m.text) && zone === me.zone) { jockey(); awards.found('jockey'); } secrets.chat(m.text, zone, m.id); homemade.chat(m.text, zone, m.id === myId);
   },
   emote(m) { const p = people.get(m.id); if (p && !muted.has(m.id)) { react(p, m.n); if (m.n === 1) foyer.laugh(playIn('lobby')); } },
   throw(m) { launch(m.item, new THREE.Vector3(...m.p), new THREE.Vector3(...m.v), new THREE.Vector3(...m.w), `${m.id}-${m.n}`, m.id, m.load, m.flavor); const p = people.get(m.id); if (p) p.fling = 1; },

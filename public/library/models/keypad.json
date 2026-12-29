@@ -1,0 +1,12 @@
+{
+  "name": "Keypad", "group": "Buttons", "on": "wall",
+  "options": {
+    "body": {"name": "Case", "is": "2a2e35"},
+    "light": {"name": "Light", "is": "7ce8ff"}
+  },
+  "parts": [
+    ["box", "metal:$body:.4", 0.2, 0.32, 0.03, 0, -0.14, 0.016, {"round": 0.012}],
+    ["box", "glow:$light:2", 0.17, 0.004, 0.004, 0, 0.158, 0.0325],
+    ["dial", 0, 0, 0.0325]
+  ]
+}

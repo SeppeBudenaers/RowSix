@@ -7,6 +7,7 @@ import { expand, defaults } from './recipe.js';
 import { offer } from './items.js';
 import { PLATE, STAIRS, holes, fitting, outline, cuts, within, openings } from './plan.js';
 import { read } from './rulebook.js';
+import { dialer } from './dial.js';
 
 const RAD = Math.PI / 180, V = (...p) => new THREE.Vector3(...p);
 const hex = (s, d = 0xffffff) => { const v = /^#?([0-9a-f]{6})$/i.exec(s || ''); return v ? parseInt(v[1], 16) : d; };
@@ -122,6 +123,7 @@ export function build(model, set, zone, lib) {
       case 'chair': { const { arm, ...body } = seatParts(a.t, .7), look = { cloth: M(a.m), frame: M('paint:101114:.55'), metal: M('metal:2a2c30:.35'), shell: M('gloss:e8ebf0'), glow: M('glow:7ce8ff:2'), well: M('paint:020203:1') };
         for (const k in body) b.geo(look[k], body[k], x, y, z, 0, ry + Math.PI); for (const s of o.arms === 1 ? [-1] : o.arms === 0 ? [] : [-1, 1]) for (const k in arm) b.geo(look[k], arm[k], x + s * .35 * Math.cos(ry), y, z - s * .35 * Math.sin(ry), 0, ry + Math.PI); out.seats.push({ p: [x, y, z], turn: ry, chair: true }); break; }
       case 'seat': out.seats.push({ p: [x, y, z], turn: ry }); break;
+      case 'dial': { const face = new THREE.Group(); face.position.set(x, y, z); face.rotation.set(rx, ry, rz, 'YXZ'); group.add(face); const d = dialer(face, () => out.id, { shown: [0, .128, 0, .14, .042] }); (out.interact ??= []).push(d.offer({ x, y: y + .03, z: z + .02, box: [.18, .26, .06] })); break; }
       case 'solid': out.solids.push({ x0: x - a.w / 2, x1: x + a.w / 2, z0: z - a.d / 2, z1: z + a.d / 2, y0: y, y1: y + a.h }); break;
       case 'wall': drawnWall(b, group, M, a, out); break;
       case 'plate': drawnFloor(b, M, a, out); break;
@@ -183,7 +185,7 @@ export class Level {
   visible(id) { return !this.items.get(id)?.gone && !this.veil.has(id); }
   /** Places a thing, or changes it. The shapes are only made again if they have to be. */
   put(item, quiet) {
-    const t = this.things.get(item.id), r = this.rooms[item.zone]; if (!r) return; if (item.model === 'rule') { this.items.set(item.id, item); this.rules.set(item.id, read(item)); return; }
+    const t = this.things.get(item.id), r = this.rooms[item.zone]; if (!r) return; if (item.model === 'rule') { const same = this.rules.has(item.id) && JSON.stringify(this.items.get(item.id)) === JSON.stringify(item); this.items.set(item.id, item); if (!same) this.rules.set(item.id, read(item)); return; }
     if (t?.fixed) { this.items.set(item.id, item); this.fixed.get(item.id).tune?.(item.set); this.move(t, item); t.group.visible = this.visible(item.id); if (!quiet) this.settle(item.zone); return; }
     const key = this.keyOf(item); let zone = null;
     if (t && t.key === key) this.move(t, item); else {

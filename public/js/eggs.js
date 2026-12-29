@@ -9,6 +9,7 @@ import { bookshelf } from './bookshelf.js';
 import { vault } from './vault.js';
 import { below } from './below.js';
 import { overtime } from './overtime.js';
+import { dialer } from './dial.js';
 import { sabers } from './sabers.js';
 
 // Rick Astley's own channel. It stops after the first chorus.
@@ -119,17 +120,20 @@ export function eggs(w) {
   /* ---------------------------------------------------------------- The telephone on the column, and two pills */
   const phone = new THREE.Group(), horn = new THREE.Group(), tray = secret(phone, new THREE.Group()), PX = 12.6 - .4, PZ = 2.6; phone.position.set(PX, 0, PZ); phone.rotation.y = -Math.PI / 2; foyer.group.add(phone); {
     const b = new Builder(phone), black = mat(0x101116, .3, .3), steel = mats.metal(0xaab0b8, .3), dark = mat(0x050507, .5); b.box(black, .4, .62, .12, 0, 1.28, .0, { round: .02 }).box(steel, .34, .5, .02, 0, 1.34, .062, { round: .008 }).box(dark, .11, .012, .012, .07, 1.77, .078).box(dark, .09, .06, .03, .07, 1.38, .072);
-    for (let i = 0; i < 12; i++) b.box(steel, .032, .026, .012, .025 + i % 3 * .045, 1.63 - Math.floor(i / 3) * .042, .076, { round: .004 }); b.box(dark, .15, .19, .006, .07, 1.49, .073).box(steel, .05, .02, .05, -.11, 1.72, .085).box(steel, .05, .02, .05, -.11, 1.45, .085);
+    b.box(dark, .16, .228, .006, .07, 1.474, .07).box(steel, .05, .02, .05, -.11, 1.72, .085).box(steel, .05, .02, .05, -.11, 1.45, .085);
     const s = plane(new THREE.MeshBasicMaterial({ map: textTex('TELEPHONE', '900 90px Urbanist', '#ffffff', { w: 512, h: 110, bg: '#143a8c' }) }), .4, .086, 0, 1.965, .062); phone.add(s); b.box(black, .42, .1, .1, 0, 1.915, .0); b.flush();
     const h = new Builder(horn), hard = mat(0x17181d, .35); h.geo(hard, new THREE.CapsuleGeometry(.02, .17, 6, 14), 0, 0, .012); for (const y of [-.1, .1]) h.geo(hard, new THREE.CylinderGeometry(.034, .03, .045, 20).rotateX(Math.PI / 2), 0, y, -.004); h.flush(); horn.position.set(-.11, 1.6, .115); phone.add(horn);
     const c = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V(-.11, 1.5, .11), V(-.16, 1.3, .14), V(-.08, 1.18, .13), V(-.02, 1.3, .07)]), 30, .007, 8), steel); phone.add(c);
     const k = new Builder(tray); k.box(steel, .5, .02, .2, 0, 1.1, .16, { round: .006 }); k.flush(); for (const [s2, col] of [[-1, 0xff1a1a], [1, 0x1f5cff]]) { const m = mat(col, .15, 0, { emissive: col, emissiveIntensity: 1.1 }), pill = new THREE.Mesh(new THREE.CapsuleGeometry(.024, .05, 8, 18), m); pill.position.set(s2 * .15, 1.15, .17); pill.rotation.z = 1.2; tray.add(pill); }
   }
+  // The keys do something as soon as one of your own eggs has a code for this phone; not while it rings.
+  const dialFace = new THREE.Group(); dialFace.position.set(.07, 1.567, .077); phone.add(dialFace); const dials = dialer(dialFace, () => 'fixed-phone', { z: .004, shown: [0, .118, -.004, .15, .034], open: () => clockS() >= offer && !(round('ring') >= 0 && clockS() - answered > 20) });
   let offer = 0, answered = -99, rang = 0; const clockS = () => performance.now() / 1000;
   const onPhone = (x, y, z) => ({ x: PX - z, y, z: PZ + x }), calls = foyer.interact.length;
-  foyer.interact.push({ ...onPhone(0, 1.55, .1), box: [.2, .5, .4], reach: 2.4, label: () => clockS() < offer ? null : round('ring') >= 0 && clockS() - answered > 20 ? 'Answer the phone' : 'Pick up the phone', act: a => {
+  foyer.interact.push({ ...onPhone(0, 1.55, .1), box: [.2, .5, .4], reach: 2.4, label: () => clockS() < offer || dials.over >= 0 ? null : round('ring') >= 0 && clockS() - answered > 20 ? 'Answer the phone' : 'Pick up the phone', act: a => {
     if (round('ring') < 0 || clockS() - answered < 20) { a.sound('line'); a.say('Only a dial tone. It rings when it wants to.'); return; }
     answered = clockS(); offer = answered + 25; a.sound('drop'); w.note('You have questions. I have two pills. Blue: you go and sit down, and it was all a film. Red: I show you what this place is made of.', 'The phone'); } });
+  foyer.interact.push(dials.offer({ ...onPhone(.07, 1.59, .1), box: [.06, .26, .17] }));
   for (const [s, color] of [[-1, 'red'], [1, 'blue']]) foyer.interact.push({ ...onPhone(s * .15, 1.15, .17), reach: 2.4, label: () => clockS() < offer ? `Take the ${color} pill` : null, act: a => { offer = 0; a.sound('gulp'); if (color === 'red') { a.prop('pill:red'); w.found('pill'); } else { blink = 1; w.note('You feel like sitting down. The film is about to start, probably.'); } } });
   movable(foyer, 'phone', 'Telephone', phone, { egg: true, on: 'wall', lift: 1.5, interact: foyer.interact.slice(calls), about: 'Rings now and then. Whoever answers may choose a pill.' });
   let blink = 0; foyer.props.pill = () => { start('code'); };

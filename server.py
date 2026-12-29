@@ -27,6 +27,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
+import chains
 import lobbies
 import torrents
 from reports import Reports
@@ -225,6 +226,7 @@ class Party:
         self.said = []      # the last messages, for whoever comes in later; gone when everybody has left
         self.danced = 0.0   # when somebody last pressed the poster
         self.day = lot_day()    # which day the cars at Starlite are of
+        self.chains = chains.Chains(lambda: Library.items, self.tell_egg, lambda s, f: asyncio.get_running_loop().call_later(s, f))
         self.place = 0      # where Deck Nine is, for whoever comes in later
         for name, old in old.get("shows", {}).items():
             try:
@@ -240,6 +242,12 @@ class Party:
         old, there = self.host, list(self.members.values())
         self.host = None if self.open else next((m for m in there if m.token == self.owner), there[0] if there else None)
         return self.host is not old
+
+    def tell_egg(self, message, to):
+        if to is None:
+            self.send(message)
+        elif to in self.members:
+            self.members[to].send(message)
 
     def tell(self):
         self.send({"type": "lobby", **self.info()})
@@ -1217,6 +1225,8 @@ def handle(party, member, msg, browser=""):
         if room in party.shows and not party.shows[room].started:
             party.shows[room].goto(party.shows[room].index, LEAD_IN)
             party.send_show(room)
+    elif kind == "egg":
+        party.chains.feed(member.id, msg)
     elif kind == "edit":
         if member.local:
             Library.edit(member, msg)
@@ -1439,6 +1449,7 @@ async def websocket(reader, writer, headers, query):
             for search in list(member.searches.values()):
                 search.cancel()
             party.moved.discard(member.id)
+            party.chains.gone(member.id)
             party.send({"type": "leave", "id": member.id})
             if party.choose_host():
                 party.tell()
@@ -1935,7 +1946,7 @@ async def client(reader, writer):
         elif url.path.startswith("/media/") and method == "GET":
             await send_film(reader, writer, headers, url.path)
         elif url.path == "/api/library" and method == "GET":
-            body = json.dumps({**Library.everything(), "edit": Library.local(headers)}).encode()
+            body = json.dumps({**Library.everything(), "edit": Library.local(headers), "chains": True}).encode()
             squeeze = "gzip" in headers.get("accept-encoding", "")
             respond(writer, 200, gzip.compress(body, 5) if squeeze else body, "application/json", "Content-Encoding: gzip\r\n" if squeeze else "")
         elif url.path.startswith("/api/library/") and method == "PUT":

@@ -31,7 +31,7 @@ export const MATERIALS = ['paint', 'gloss', 'matte', 'glow', 'glass', 'metal', '
 export const PARTS = {
   box: 'm w h d x y z', cyl: 'm top bottom h x y z', ball: 'm r x y z', cushion: 'm w h d x y z', ring: 'm R r x y z',
   lathe: 'm p x y z', tube: 'm r p', slab: 'm depth p x y z', picture: 't w h x y z', text: 't w h x y z',
-  lamp: 'c power x y z', halo: 'c size x y z', chair: 't m x y z', seat: 'x y z', solid: 'w h d x y z', floor: 'w h d x y z',
+  lamp: 'c power x y z', dial: 'x y z', halo: 'c size x y z', chair: 't m x y z', seat: 'x y z', solid: 'w h d x y z', floor: 'w h d x y z',
   wall: 'm n w h d t c e x y z', plate: 'm n w d h t s x y z',
 };
 const MOST = 4000;
