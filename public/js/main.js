@@ -12,24 +12,28 @@ import { Subtitles, isSubs, readSubs, labelOf } from './subs.js';
 import { subtitleControls } from './subsapp.js';
 import { socialsApp } from './socials.js';
 import { chat } from './chat.js';
+import { RULES, address, browserToken, entrance, leave, voting } from './lobbies.js';
 import { myList } from './mylist.js';
 import { Post, Mirror, polish } from './post.js';
 import { Beam } from './beam.js';
 import { Person } from './people.js';
 import { COLORS, tidy, newcomer, ownArm } from './looks.js';
 import { characterApp } from './character.js';
+import { feedbackApp } from './feedback.js';
 import { Show, title } from './show.js';
 import { youtubeApp } from './youtube.js';
 import { peek, ready } from './peek.js';
 import { achievements } from './secrets.js';
 import { eggs, STAR_CODE } from './eggs.js';
+import { isParty, party } from './party.js';
 import * as sfx from './audio.js';
+import { ownShush } from './shush.js';
 
 const $ = id => document.getElementById(id);
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('rowsix.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('rowsix.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const EDIT = new URLSearchParams(location.search).has('edit');
 const EMOTES = ['👏', '😂', '😱', '😭', '❤️', '🤫'];
-const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T or Enter', 'chat'], ['1 to 6', 'react'], ['H', 'hold to honk, behind the wheel of a car'], ['G', 'ask somebody to take their hat off'], ['V', 'fill your view with the film'], ['Wheel', 'zoom'], ['B', 'level editor, on the computer that runs RowSix']];
+const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T or Enter', 'chat'], ['party', 'say it in the chat: a party in your room'], ['B', 'shush; again for louder'], ['1 to 6', 'react'], ['Y or N', 'vote'], ['H', 'hold to honk, behind the wheel of a car'], ['G', 'ask somebody to take their hat off'], ['V', 'fill your view with the film'], ['Wheel', 'zoom'], ['L', 'level editor, on the computer that runs RowSix']];
 
 /* ---------------------------------------------------------------- Scene */
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, alpha: true, powerPreference: 'high-performance' });
@@ -68,11 +72,16 @@ function build() {
     for (const s of r.seats) { s.world = g.localToWorld(new THREE.Vector3(s.x, s.y, s.z)); s.yaw = v.rot; }
   }
   // The secrets hang their own things in the rooms, before anything is counted or photographed.
-  secrets = eggs({ scene, camera, rooms, foyer, me, people, keys, sfx, note, post, now, near, toss: () => toss, id: () => myId, found: id => awards.found(id), complete: () => awards.complete, prop: n => actions.prop(n), lock: v => { gameLock = v; }, walking: () => mode === 'walk', editing: () => mode === 'edit', filled: () => fill, playing: () => !!shows[me.zone]?.playing, show: () => show, state: () => shows[me.zone],
+  secrets = eggs({ scene, camera, rooms, foyer, me, people, keys, sfx, note, post, now, near, toss: () => toss, id: () => myId, found: id => awards.found(id), complete: () => awards.complete, prop: n => actions.prop(n), tell: n => send({ type: 'prop', name: n }), arm: () => (armSkins(), { skin, sleeve }), lock: v => { gameLock = v; }, walking: () => mode === 'walk', editing: () => mode === 'edit', filled: () => fill, playing: () => !!shows[me.zone]?.playing, show: () => show, state: () => shows[me.zone],
     kick: () => { gesture.kick = 1; me.pitch = clamp(me.pitch + .06, -1.45, 1.45); }, drop: () => hold(null), spill: k => { me.load *= k; inHand()?.userData.fill?.(me.load); }, storm: (from, to, n) => toss.storm(from, to, low ? n / 3 | 0 : n) });
   rooms.starship.code = STAR_CODE; for (const s of rooms.drivein.seats) if (!s.world) { s.world = rooms.drivein.group.localToWorld(new THREE.Vector3(s.x, s.y, s.z)); s.yaw = rooms.drivein.rot; }
-  level.open(); layout(); built = true;
+  rooms.drivein.before = () => rooms.drivein.park(carDay + ahead, parked); level.open(); layout(); built = true;
 }
+/** The day of the cars at Starlite. The server says when a new one starts: in the morning, and never while somebody sits there. */
+const today = () => Math.floor((now() - 5 * 3600) / 86400); let carDay = today(), ahead = 0;
+/** Does somebody sit in the car on this place? */
+const parked = i => [me.seat?.id, ...[...people.values()].map(p => p.seat)].some(id => { const n = /^drivein:(\d+)$/.exec(id || ''); return n && n[1] >> 2 === i; });
+function repark() { if (rooms.drivein.park(carDay + ahead, parked)) { level.settle('drivein'); editor?.changed(); } }
 /** Everything you can bump into and use, worked out again whenever the level changes. */
 function layout() {
   interactables.length = colliders.length = 0; cells.clear();
@@ -194,18 +203,20 @@ function drawSlide(name, time) {
 
 /* ---------------------------------------------------------------- Network */
 const send = m => { if (socket?.readyState === 1) socket.send(JSON.stringify(m)); };
-const party = (new URLSearchParams(location.search).get('party') || 'main').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 24) || 'main';
+let wish = '', club = { code: '', open: false, rule: 'all', host: null }, votes, door;
+const token = browserToken(store), muted = new Set();
 function connect() {
-  socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?party=${encodeURIComponent(party)}`);
-  let full = false;
-  socket.onopen = () => { send({ type: 'hello', name: me.name, color: me.color, look: worn(), langs: [...new Set(navigator.languages.map(l => l.slice(0, 2).toLowerCase()))] }); ping(); };
+  socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?lobby=${encodeURIComponent(wish)}`);
+  let refused = false;
+  socket.onopen = () => { send({ type: 'hello', token, name: me.name, color: me.color, look: worn(), langs: [...new Set(navigator.languages.map(l => l.slice(0, 2).toLowerCase()))] }); ping(); };
   socket.onmessage = e => {
     const m = JSON.parse(e.data);
-    if (m.type === 'full') { full = true; note('This party is full. Add a different ?party=name to the address to start another.'); } else receive[m.type]?.(m);
+    if (m.type === 'refused') { refused = true; if (mode === 'start') door.refused(m.why); else leave(m.why); } else receive[m.type]?.(m);
   };
   socket.onclose = () => {
-    myId = null; for (const p of people.values()) p.remove(); people.clear();
-    if (!full) { if (!connect.told) note('Lost the connection to RowSix. Trying again…'); connect.told = true; setTimeout(connect, 2000); }
+    myId = null; for (const p of people.values()) p.remove(); people.clear(); votes.clear(); if (refused) return;
+    if (mode === 'start') return door.refused('away');
+    if (!connect.told) note('Lost the connection to RowSix. Trying again…'); connect.told = true; setTimeout(connect, 2000);
   };
 }
 const ping = () => send({ type: 'ping', c: performance.now() });
@@ -213,40 +224,47 @@ setInterval(ping, 4000);
 const receive = {
   welcome(m) {
     offset = m.now - Date.now() / 1000; bestRtt = Infinity; ping(); ping();
-    myId = m.id; lanUrl = m.lan; online = m.online; $('m-magnet').hidden = !m.magnets;
+    myId = m.id; lanUrl = m.lan; online = m.online; me.name = m.name; club = m.lobby; wish = club.code; history.replaceState(null, '', address(wish)); $('m-magnet').hidden = !m.magnets || club.open;
+    if (mode === 'start') goIn(); drawLobby();
     for (const p of m.players) people.set(p.id, new Person(p, scene));
-    rooms.starship.arrive(m.place || 0); Object.assign(shows, m.shows); if (shows[show?.room]) show.setState(shows[show.room]);
+    rooms.starship.arrive(m.place || 0); Object.assign(shows, m.shows); carDay = m.day ?? today(); if (shows[show?.room]) show.setState(shows[show.room]);
     if (connect.told) note('Connected again.'); connect.told = false;
     sendMove(true); if (me.held) send({ type: 'hold', item: me.held, flavor: me.flavor }); if (me.seat) send({ type: 'sit', seat: me.seat.id });
-    if (m.library && m.library !== level.lib.rev) refresh(); talk.earlier(m.said || [], me.name); refreshRemote(); if (m.secrets) awards.merge(m.secrets); if (m.best) foyer.game.record = m.best;
+    if (m.library && m.library !== level.lib.rev) refresh();
+    for (const l of m.said || []) if (isParty(l.text)) bash.heard(l.zone, l.at); talk.earlier((m.said || []).map(partyLine), me.name); refreshRemote(); if (m.secrets) awards.merge(m.secrets); if (m.best) foyer.game.record = m.best;
   },
+  lobby(m) {
+    const old = club; club = m; drawLobby(); refreshRemote();
+    if (m.host === myId && old.host !== myId) note('You are the host of this lobby now.'); else if (m.rule !== old.rule) note(RULES[m.rule][1]);
+  },
+  vote(m) { votes.heard(m, me.name); },
+  report(m) { feedback.heard(m); },
   score(m) { foyer.game.record = [m.n, m.name]; if (m.fresh && me.zone === 'lobby') { note(`New golden record on Popcorn Panic: ${m.n}`, m.name); sfx.play('award', .7); } },
   pong(m) { const rtt = (performance.now() - m.c) / 1000; if (rtt < bestRtt * 1.1) { bestRtt = Math.min(bestRtt, rtt); offset = m.now + rtt / 2 - Date.now() / 1000; } },
   join(m) { people.set(m.player.id, new Person(m.player, scene)); note(`${m.player.name} walked in`); talk.event(`${m.player.name} walked in`, now()); },
   link(m) { lanUrl = m.url; online = m.online; if (!$('socials').hidden) fillInvite(); },
-  leave(m) { const p = people.get(m.id); if (p) { quiet(p.seat); note(`${p.name} went home`); talk.event(`${p.name} went home`, now()); p.remove(); people.delete(m.id); } },
+  leave(m) { const p = people.get(m.id); if (p) { quiet(p.seat); note(`${p.name} went home`); talk.event(`${p.name} went home`, now()); p.remove(); people.delete(m.id); repark(); } },
   moves(m) { for (const [id, p, r, zone] of m.m) { const q = people.get(id); if (q) { q.to.set(...p); q.toYaw = r; q.zone = zone; } } },
-  seat(m) {
-    if (m.id !== myId) { const p = people.get(m.id); if (p) { if (p.seat !== m.seat) quiet(p.seat); p.seat = m.seat; if (m.seat) p.zone = m.seat.split(':')[0]; } return; }
-    if (m.refused) { note('Somebody is already sitting there.'); if (me.seat) stand(true); return; }
-    if (m.seat && me.seat?.id !== m.seat) settle(findSeat(m.seat));
-  },
+  day(m) { carDay = m.n; repark(); },
+  seat(m) { sat(m); repark(); },
   show(m) { shows[m.room] = m.state; if (show?.room === m.room) show.setState(m.state); refreshRemote(); },
   queued(m) { if (m.room === me.zone) (m.title ? Promise.resolve(m.title) : title(m.id)).then(t => note(`added ${t}${m.count > 1 ? ` and ${m.count - 1} more` : ''}`, m.name)); },
   note(m) { if (m.room === me.zone) note(m.text); },
   rest(m) { note(`${HALLS[m.room].title} ${shows[m.room]?.t > 0 ? 'goes on' : 'starts'} at ${clockTime(m.until)}`, m.name); sfx.play('chime', .7); },
   chat(m) {
-    talk.heard(m, m.id === myId); const by = people.get(m.id); by?.say(m.text); sfx.play('pop', .5);
+    if (muted.has(m.id)) return; talk.heard(partyLine(m), m.id === myId); const by = people.get(m.id);
+    if (isParty(m.text)) { if (bash.heard(m.zone, m.at) && m.zone === me.zone && !secrets.below.on) bash.start(by); else sfx.play('pop', .5); return; }
+    by?.say(m.text); sfx.play('pop', .5);
     // You know what happens now.
     const zone = m.id === myId ? me.zone : by?.zone; if (!zone) return; if (isJockey(m.text) && zone === me.zone) { jockey(); awards.found('jockey'); } secrets.chat(m.text, zone, m.id);
   },
-  emote(m) { const p = people.get(m.id); if (p) { react(p, m.n); if (m.n === 1) foyer.laugh(playIn('lobby')); } },
+  emote(m) { const p = people.get(m.id); if (p && !muted.has(m.id)) { react(p, m.n); if (m.n === 1) foyer.laugh(playIn('lobby')); } },
   throw(m) { launch(m.item, new THREE.Vector3(...m.p), new THREE.Vector3(...m.v), new THREE.Vector3(...m.w), `${m.id}-${m.n}`, m.id, m.load, m.flavor); const p = people.get(m.id); if (p) p.fling = 1; },
   hold(m) { people.get(m.id)?.hold(m.item, m.flavor); },
   eat(m) { const p = people.get(m.id); if (p) p.eat = 1; },
   share(m) { const q = asks.get(m.ref); asks.delete(m.ref); if (m.error) q?.no(new Error(m.error)); else q?.ok(m); },
   subs(m) { subs.failed(m.id, m.label, m.error); note(m.error); },
-  magnet(m) { const q = pasted.get(m.ref); if (!q) return; if ('peers' in m) return q.tell(m.peers); pasted.delete(m.ref); if (m.error) q.no(new Error(m.error)); else q.ok(m); },
+  magnet(m) { const q = pasted.get(m.ref); if (!q) { if (m.id) send({ type: 'magnet', id: m.id, key: m.key, drop: true }); return; } if ('peers' in m) return q.tell(m.peers); pasted.delete(m.ref); if (m.error) q.no(new Error(m.error)); else q.ok(m); },
   sharing(m) { arriving.set(m.id, m.done); reached(m.id, m.done); coming.set(m.id, m); refreshRemote(); },
   look(m) { people.get(m.id)?.dress(m.look, m.color); },
   prop(m) { runProp(m.name); },
@@ -255,11 +273,17 @@ const receive = {
 };
 /** The files on disk changed, by hand, by git or by Claude: shows what they say now. */
 let refreshing = null;
+/** Somebody sat down or stood up. */
+function sat(m) {
+  if (m.id !== myId) { const p = people.get(m.id); if (p) { if (p.seat !== m.seat) quiet(p.seat); p.seat = m.seat; if (m.seat) p.zone = m.seat.split(':')[0]; } return; }
+  if (m.refused) { note('Somebody is already sitting there.'); if (me.seat) stand(true); return; }
+  if (m.seat && me.seat?.id !== m.seat) settle(findSeat(m.seat));
+}
 const refresh = () => refreshing ??= level.again().then(other => { if (other) reshape(); editor?.changed(true); }).catch(e => note(e.message)).finally(() => { refreshing = null; });
 /** The level editor, for whoever sits at the computer that runs RowSix. It is only fetched when you open it. */
 async function edit() {
   if (!level.can) return note(level.ok ? 'The level editor opens on the computer that runs RowSix: use the address with localhost there.' : 'Restart RowSix once to use the level editor.');
-  if (!editor) { const { Editor } = await import('./editor.js'); editor = new Editor({ level, rooms, scene, camera, renderer, me, note, send, reshape, HALLS, view: $('view'), enter: zone => { me.zone = zone; const r = rooms[zone], p = r.group.localToWorld(new THREE.Vector3(0, 0, zone === 'lobby' ? 6 : -1.7)); if (me.seat) stand(); me.pos.set(p.x, floorAt(p.x, p.z, zone), p.z); me.y = me.pos.y; sendMove(true); }, leave: resume, floor: (x, z, zone) => floorAt(x, z, zone) }); }
+  if (!editor) { const { Editor } = await import('./editor.js'); editor = new Editor({ level, rooms, scene, camera, renderer, me, note, send, reshape, peek: n => { if (n !== undefined) { ahead = n ? ahead + n : 0; repark(); } return ahead; }, HALLS, view: $('view'), enter: zone => { me.zone = zone; const r = rooms[zone], p = r.group.localToWorld(new THREE.Vector3(0, 0, zone === 'lobby' ? 6 : -1.7)); if (me.seat) stand(); me.pos.set(p.x, floorAt(p.x, p.z, zone), p.z); me.y = me.pos.y; sendMove(true); }, leave: resume, floor: (x, z, zone) => floorAt(x, z, zone) }); }
   if (me.seat) stand(); if (fill) setFill(false); hold(null); shut(); mode = 'edit'; wanted++; keys.clear(); held.clear(); letLoose(); showFree(); editor.open();
 }
 let lastMove = '', lastMoveAt = 0;
@@ -282,7 +306,12 @@ function sendMove(force) {
   lastMove = m; lastMoveAt = t; if (socket?.readyState === 1 && myId) socket.send(m);
 }
 const near = p => clamp(1 - p.distanceTo(camera.position) / 16);
-function react(p, n) { p.say(EMOTES[n], true); if (n === 0) { p.cheer = 2; sfx.play('clap', near(p.pos)); } }
+/** The last reaction is a finger to the lips: heard in the whole room, and a little through the wall. */
+const SHUSH = EMOTES.length - 1; let hushed;
+function shush() {
+  if (elapsed - hushed.at < .45) return; send({ type: 'emote', n: SHUSH }); sfx.play('shush', .8, hushed.go(elapsed)); note(hushed.word, me.name);
+}
+function react(p, n) { if (n === SHUSH) { const how = p.shush(elapsed); return sfx.play('shush', p.zone === me.zone ? Math.max(.35, near(p.pos)) : near(p.pos) * .25, how); } p.say(EMOTES[n], true); if (n === 0) { p.cheer = 2; sfx.play('clap', near(p.pos)); } }
 /** Sounds that belong to a room are heard there only. */
 const playIn = zone => s => { if (me.zone === zone) sfx.play(s, .8); };
 /** "chicken jockey" however it is typed: capitals, spaces, dashes, stretched letters, either order, and the usual misspellings. */
@@ -292,8 +321,11 @@ function isJockey(text) {
   return new RegExp(`${bird}${rider}|${rider}s?${bird}`).test(t) || /chi(ck|c|k)[eio]?n\W*jok(ey|y)\b/i.test(text);
 }
 
+/** What the chat shows for "party". */
+const partyLine = m => isParty(m.text) ? { ...m, text: '🎉 started a party' } : m;
+const bash = party({ camera, zone: () => me.zone, open: () => club.open, here: () => [...people.values()].filter(p => p.zone === me.zone), arm: () => (armSkins(), { skin, sleeve }), throwAll: jockey, sound: () => sfx.play('cheer') });
 /** Chicken jockey: every seat in the house throws its popcorn, also the empty ones, and a few throw the bucket too. */
-function jockey() {
+function jockey(cheer = 3.5) {
   const zone = me.zone, R = Math.random, here = [...people.values()].filter(p => p.zone === zone), seats = zone === 'lobby' ? [] : rooms[zone].seats, any = l => l[Math.floor(R() * l.length)], wide = k => (R() - .5) * k;
   const ground = (x, z, y = 0) => new THREE.Vector3(x, floorAt(x, z, zone) + .012 + y, z);
   const from = () => { if (here.length && R() < .12) { const p = any(here).pos; return new THREE.Vector3(p.x + wide(.4), p.y + 1.3, p.z + wide(.4)); } if (seats.length) { const s = any(seats).world; return new THREE.Vector3(s.x + wide(.5), s.y + 1.05 + R() * .3, s.z + wide(.5)); } return new THREE.Vector3(wide(LOBBY.x * 1.8), 1.2 + R() * .4, wide(LOBBY.z * 1.7)); };
@@ -305,7 +337,7 @@ function jockey() {
   };
   toss.storm(from, to, low ? 1800 : 6500);
   for (let i = 0; i < 20; i++) setTimeout(() => { if (me.zone !== zone) return; const p = from(), q = to(), T = 1.2; toss.throw('popcorn', p, new THREE.Vector3((q.x - p.x) / T, Math.min(6.5, (q.y - p.y) / T + 5.9), (q.z - p.z) / T).clampLength(0, 13), new THREE.Vector3(wide(14), wide(14), wide(14)), `jockey-${performance.now()}-${i}`, 'crowd', .8, 0); }, R() * 2200);
-  for (const p of here) { p.cheer = 3.5; p.fling = 1; } gesture.kick = 1; sfx.play('riot');
+  for (const p of here) { p.cheer = cheer; p.fling = 1; } gesture.kick = 1; sfx.play('riot');
 }
 /** The horn of the car you drive: everybody at the drive-in hears it, for as long as you hold H. While it sounds, friends are
     told so again and again; when that stops, because a connection dropped, the horn goes quiet by itself. */
@@ -320,6 +352,7 @@ function letGo() { if (!honking) return; clearInterval(honking.timer); const { n
 /** Somebody who is gone or got up no longer honks. */
 const quiet = seat => { const s = seat && rooms.drivein?.seats.find(k => k.id === seat); if (s?.horn) sfx.horn(s.horn, 0); };
 function runProp(name) {
+  if (name.startsWith('saber:')) { secrets.saber(name.slice(6)); return; }
   if (name.startsWith('hat:')) { hatTalk(...name.split(':').slice(1)); return; }
   if (/^horn\d+:/.test(name)) { const [id, on] = name.split(':'); sfx.horn(id, on === '1' && me.zone === 'drivein' ? 2.5 : 0); if (on === '1') secrets.honked(); return; }
   if (name.startsWith('take:')) { const b = toss.bodies.find(k => k.id === name.slice(5)); if (b) toss.drop(b); return; }
@@ -406,7 +439,7 @@ function hatOff(off) { me.hatless = off; send({ type: 'look', color: me.color, l
 /** Whoever wears the hat you look at, if it is close enough to be in your way. */
 function findWearer() {
   let found = null, best = .97; if (mode === 'walk' && !fill) { camera.getWorldDirection(dir);
-    for (const p of people.values()) if (p.zone === me.zone && !['none', 'headphones'].includes(p.look.hat)) {
+    for (const p of people.values()) if (p.zone === me.zone && !['none', 'headphones', 'gust', 'ogre'].includes(p.look.hat)) {
       const y = p.group.position.y + 1.6; to.copy(p.group.position).setY(y).sub(camera.position); const d = to.length(); if (d > 4.5) continue;
       to.y = clamp(dir.y * d, to.y, to.y + .15 + p.fig.tall); const k = to.normalize().dot(dir); if (k > best) { best = k; found = p; }
     } }
@@ -464,18 +497,19 @@ const actions = {
 /* ---------------------------------------------------------------- What you hold, and throw */
 const hand = new THREE.Group(), slot = new THREE.Group(), limb = new THREE.Group(), gesture = { kick: 0 }; camera.add(hand); hand.add(slot, limb);
 // act counts each movement down from 1 to 0; wind is how far your arm is drawn back.
-const act = { take: 0, eat: 0, fling: 0, fill: 0 }, from = new THREE.Vector3(), bits = {}; let wind = 0, winding = false, eating = false, down = 1, lagX = 0, lagY = 0, lastYaw = 0, lastPitch = 0, sleeve, skin;
+const act = { take: 0, eat: 0, fling: 0, fill: 0 }, from = new THREE.Vector3(), bits = {}; let wind = 0, winding = false, eating = false, down = 1, lagX = 0, lagY = 0, lastYaw = 0, lastPitch = 0, side = 1, sleeve, skin;
 let toss, throws = 0;
+function armSkins() { skin ??= new THREE.MeshStandardMaterial({ color: 0xd9a884, roughness: .75 }); sleeve ??= new THREE.MeshStandardMaterial({ color: 0xe8a33c, roughness: .95 }); }
 function makeHand() {
   for (const k in ITEMS) for (let f = 0; f < (FLAVORS[k]?.length || 1); f++) { const g = makeItem(k, false, f); g.traverse(o => { o.castShadow = false; }); if (k === 'nachos') g.rotation.x = .3; slot.add(g); hand.userData[k + f] = g; if (ITEMS[k].eat !== 'sip') { const m = bits[k] = morsel(k); m.visible = false; hand.add(m); } }
   // Your own arm: a sleeve in the colour of your jumper and a hand around the snack.
-  skin = new THREE.MeshStandardMaterial({ color: 0xd9a884, roughness: .75 }); sleeve = new THREE.MeshStandardMaterial({ color: 0xe8a33c, roughness: .95 }); const part = (g, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const k = new THREE.Mesh(g, m); k.position.set(x, y, z); k.rotation.set(rx, ry, rz); limb.add(k); return k; };
+  armSkins(); const part = (g, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const k = new THREE.Mesh(g, m); k.position.set(x, y, z); k.rotation.set(rx, ry, rz); limb.add(k); return k; };
   const arm = new THREE.Vector3(.17, -.27, .36), wrist = new THREE.Vector3(.085, -.075, .055), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), wrist.clone().sub(arm).normalize());
   const fore = part(new THREE.CylinderGeometry(.04, .06, arm.distanceTo(wrist), 28), sleeve, ...arm.clone().lerp(wrist, .5).toArray()), cuff = part(new THREE.TorusGeometry(.037, .009, 10, 28), sleeve, ...wrist.toArray()); fore.quaternion.copy(q); cuff.quaternion.copy(q).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
   const palm = part(new THREE.SphereGeometry(.04, 24, 18).scale(.62, 1.1, 1), skin, .075, -.045, .03, .2, .5, 0); hand.userData.grip = [palm];
   for (let i = 0; i < 4; i++) { const f = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[.08, 0, .035], [.092, .002, -.008], [.074, .003, -.048], [.035, .002, -.071]].map(p => new THREE.Vector3(...p))), 14, .0112 - (i === 3 ? .0015 : 0), 10), tip = new THREE.SphereGeometry(.0112, 12, 10).translate(.035, .002, -.071); hand.userData.grip.push(part(f, skin, 0, -.012 - i * .0215, 0), part(tip, skin, 0, -.012 - i * .0215, 0)); }
   hand.userData.grip.push(part(new THREE.CapsuleGeometry(.0125, .042, 6, 12), skin, .045, -.012, .068, .3, 0, 1.15));
-  hold(null);
+  hushed = ownShush(camera, { skin, sleeve }); hold(null);
   const zoneOf = (x, z) => inside('lobby', x, z) ? 'lobby' : me.zone !== 'lobby' && inside(me.zone, x, z, .2) ? me.zone : Object.keys(HALLS).find(n => inside(n, x, z)) || me.zone;
   toss = new Toss(scene, {
     floor: (x, z) => floorAt(x, z, zoneOf(x, z)),
@@ -498,7 +532,7 @@ function launch(kind, p, v, spin, id, owner, load, flavor) { sfx.play('throw', n
 /** The whole thing leaves your hand; a handful only works with popcorn. `power` 0..1. */
 function throwHeld(handful, power = 0) {
   if (!me.held || secrets.below.on || act.take > .4 || (handful && ((me.held !== 'popcorn' && me.held !== 'worm') || me.load < .02))) return; camera.getWorldDirection(dir); const kind = handful ? 'handful' : me.held, load = me.load, flavor = me.flavor, R = Math.random;
-  const right = new THREE.Vector3(-dir.z, 0, dir.x).normalize(), p = camera.position.clone().addScaledVector(dir, .55).addScaledVector(right, .16); p.y -= .08;
+  const right = new THREE.Vector3(-dir.z, 0, dir.x).normalize(), p = camera.position.clone().addScaledVector(dir, .55).addScaledVector(right, secrets.armed ? -.16 : .16); p.y -= .08;
   const v = dir.clone().multiplyScalar(handful ? 7 : 7.5 + power * 7.5).add(new THREE.Vector3(me.vx || 0, handful ? 2.2 : 2, me.vz || 0)), w = right.clone().multiplyScalar(-(4 + power * 7 + R() * 3)).add(new THREE.Vector3((R() - .5) * 3, (R() - .5) * 4, (R() - .5) * 3)), n = ++throws;
   if (handful) { me.load = Math.max(0, me.load - .11); inHand().userData.fill(me.load); gesture.kick = 1; } else hold(null);
   act.fling = 1; if (power > .5) sfx.play('whoosh');
@@ -515,18 +549,22 @@ function moveHand(dt) {
   const rate = { take: 1.9, eat: ITEMS[me.held]?.eat === 'sip' ? .85 : 1.35, fling: 3, fill: 1.1 }; for (const k in act) act[k] = Math.max(0, act[k] - dt * rate[k]);
   if (winding) wind = Math.min(1, wind + dt * 1.5); else wind = damp(wind, 0, 12, dt); gesture.kick = damp(gesture.kick, 0, 7, dt); document.body.style.setProperty('--wind', winding && wind > .12 ? wind.toFixed(2) : 0);
   if (eating) bite(); if (edge && !fill) me.yaw += edge * dt * 1.5; // a browser that never holds the mouse: the side of the window keeps turning
+  hushed.update(dt, me.held || secrets.armed, fill);
   down = damp(down, me.held || act.fling ? 0 : 1, me.held ? 9 : 6, dt); hand.visible = down < .98;
   // The hand trails a little behind quick turns.
   const turn = Math.atan2(Math.sin(me.yaw - lastYaw), Math.cos(me.yaw - lastYaw)), tilt = me.pitch - lastPitch; lastYaw = me.yaw; lastPitch = me.pitch; lagX = damp(clamp(lagX + turn * .22, -.07, .07), 0, 9, dt); lagY = damp(clamp(lagY - tilt * .2, -.05, .05), 0, 9, dt);
   const swing = clamp(me.moving / 3), sip = ITEMS[me.held]?.eat === 'sip', e = 1 - act.eat, up = act.eat ? sip ? ease(clamp(Math.min(e / .3, (1 - e) / .3))) : Math.sin(e * Math.PI) : 0, w = ease(wind), f = act.fling ? 1 - act.fling : 0, f2 = act.fling ? Math.sin(Math.min(1, f * 1.5) * Math.PI) : 0;
   hand.position.set(.255 + lagX + Math.cos(me.bob) * .008 * swing + w * .1 - (sip ? up * .235 : up * .05) - f2 * .16, -.245 + lagY + Math.sin(elapsed * 1.5) * .002 + Math.abs(Math.sin(me.bob)) * .013 * swing - down * .42 + w * .1 + (sip ? up * .02 : up * .035) + f2 * .12 - gesture.kick * .03, -.54 + w * .17 + (sip ? up * .2 : up * .03) - f2 * .3 - gesture.kick * .05);
   hand.rotation.set(clamp(me.pitch, -.6, .2) * -.3 + w * .75 + (sip ? up * .5 : 0) - f2 * 1.1, -.12 + lagX * 2, -lagX * 2.4 + w * -.25);
+  // A sword of light takes the right hand, so a snack goes over to the left.
+  side = damp(side, secrets.armed ? -1 : 1, 12, dt); const flip = side < 0 ? -1 : 1; hand.position.x *= side; hand.rotation.y *= flip; hand.rotation.z *= flip; hand.scale.x = flip;
   const [gx, gy, gz] = GRIP[me.held] || GRIP.soda; limb.position.set(damp(limb.position.x, gx, 14, dt), damp(limb.position.y, gy, 14, dt), damp(limb.position.z, gz, 14, dt));
   const it = inHand(); slot.position.set(0, 0, 0); slot.rotation.set(0, 0, 0); slot.scale.setScalar(1);
   if (act.take) { const t = ease(1 - act.take); hand.updateMatrix(); arc.copy(from).applyMatrix4(hand.matrix.clone().invert()); slot.position.copy(arc).multiplyScalar(1 - t); slot.position.y += Math.sin(t * Math.PI) * .1; slot.rotation.y = (1 - t) * 4; slot.scale.setScalar(1.25 - .25 * t); }
   if (act.fill) { const k = me.fillFrom + (1 - me.fillFrom) * (1 - act.fill); it?.userData.fill?.(k); slot.position.y = Math.abs(Math.sin(act.fill * 22)) * .006 * act.fill; } else if (me.filled !== act.fill) it?.userData.fill?.(me.load); me.filled = act.fill;
   for (const k in bits) { const m = bits[k], on = me.held === k && act.eat > 0 && e < .62; m.visible = on; if (on) { const t = ease(e / .62); hand.updateMatrix(); arc.copy(MOUTH).applyMatrix4(hand.matrix.clone().invert()); m.position.set(0, k === 'nachos' ? .05 : .12 - (1 - me.load) * .1, 0).lerp(arc, t); m.position.y += Math.sin(t * Math.PI) * .07; m.rotation.set(t * 3, t * 2, 0); m.scale.setScalar(t < .12 ? t / .12 : t > .85 ? Math.max(.01, 1 - (t - .85) * 3) : 1); } }
   if (act.eat && !bite.done && e > (sip ? .32 : .58)) { bite.done = true; sfx.play(ITEMS[me.held].eat); me.load = Math.max(0, me.load - 1 / ITEMS[me.held].bites); if (me.load < .02) me.load = 0; it?.userData.fill?.(me.load); }
+  slot.scale.x *= flip; // letters on a bucket stay readable
   if (act.eat && !sip && e > .58) hand.position.y += Math.sin((e - .58) * 40) * .0025;
 }
 
@@ -566,13 +604,13 @@ let asked = null;
 function ask(label, then) { asked = then; $('chat').classList.add('asking'); $('chat-text').placeholder = label; $('chat-text').value = ''; openChat(); }
 /** The chat in the corner. It stays open after a message, so you can go back and forth while the film runs; Esc closes it. */
 function openChat() { mode = 'chat'; wanted++; winding = eating = false; showFree(); keys.clear(); held.clear(); letLoose(); talk.open(); $('chat-text').focus(); }
-const APPS = ['home', 'youtube', 'movies', 'mylist', 'remote', 'socials', 'character', 'awards', 'settings'];
-let ducked = false, tube, socials, talk, mine, subs, captions, wardrobe;
+const APPS = ['home', 'youtube', 'movies', 'mylist', 'remote', 'socials', 'character', 'awards', 'settings', 'feedback'];
+let ducked = false, tube, socials, talk, mine, subs, captions, wardrobe, feedback;
 function openPanel(id) {
   const fresh = $('tablet').hidden; if (fresh) sfx.play('pop', .4); tube.closePreview();
   document.body.classList.remove('touch'); $('touch-done').hidden = true; talk.close(); $('tablet').hidden = false; for (const a of APPS) $(a).hidden = a !== id;
   mode = 'panel'; wanted++; winding = eating = false; showFree(); keys.clear(); held.clear(); letLoose(); $('t-home').disabled = id === 'home';
-  $('t-place').textContent = me.zone === 'lobby' ? 'Lobby' : HALLS[me.zone].title; tick(); refreshRemote(); if (id === 'youtube') tube.show(); if (id === 'socials') { fillInvite(); socials.show(); talk.show(); } if (id === 'mylist') mine.show(); if (id === 'remote') captions?.show(); if (id === 'character') wardrobe.show(); if (id === 'awards') awards.show();
+  $('t-place').textContent = me.zone === 'lobby' ? 'Lobby' : HALLS[me.zone].title; tick(); refreshRemote(); if (id === 'youtube') tube.show(); if (id === 'socials') { fillInvite(); socials.show(); talk.show(); } if (id === 'mylist') mine.show(); if (id === 'remote') captions?.show(); if (id === 'character') wardrobe.show(); if (id === 'awards') awards.show(); if (id === 'feedback') feedback.show();
 }
 /** Everything closed, and you walk around again. */
 function shut() { editor?.close(); if (asked) $('chat-text').value = ''; asked = null; $('chat-text').placeholder = 'Say something'; tube.closePreview(); $('tablet').hidden = true; for (const a of APPS) $(a).hidden = true; talk.close(); talk.back(); mode = 'walk'; document.body.classList.remove('touch'); $('touch-done').hidden = true; document.activeElement?.blur?.(); showFree(); }
@@ -654,8 +692,8 @@ function refreshHome(s) {
 }
 /** Films people brought along, in the queue of this room. */
 function refreshMovies(s) {
-  if ($('movies').hidden) return; $('r-share').disabled = !s; const list = s ? s.ids.map((id, i) => ({ id, i })).filter(f => isFile(f.id)) : [];
-  $('m-count').textContent = !s ? 'Walk into a room to share a film there.' : list.length ? 'Shared in this room' : 'No films shared in this room yet';
+  if ($('movies').hidden) return; $('r-share').disabled = !s || club.open; const list = s ? s.ids.map((id, i) => ({ id, i })).filter(f => isFile(f.id)) : [];
+  $('m-count').textContent = club.open ? 'Open lobbies play YouTube only. Make a private lobby to share your own films.' : !s ? 'Walk into a room to share a film there.' : list.length ? 'Shared in this room' : 'No films shared in this room yet';
   $('m-list').replaceChildren(...list.map(({ id, i }) => {
     const li = document.createElement('li'), text = document.createElement('span'), b = document.createElement('b'), small = document.createElement('small'), d = arriving.get(id), on = i === s.index; title(id).then(t => { b.textContent = t; });
     small.textContent = [s.by[i] && `Added by ${s.by[i]}`, s.subs?.[id] && `subtitles: ${s.subs[id].join(', ')}`, FOUND[s.finds?.[id]?.status]?.(s.finds[id]).replace(/^[FLN](?=o)/, c => c.toLowerCase()).replace(/ Pick.*| Try .*/, '').replace(/\.$/, ''), on ? 'on now' : i < s.index ? 'already shown' : 'in the queue', d < 100 && `${d}% in`].filter(Boolean).join(', '); text.append(b, small); li.append(text);
@@ -686,6 +724,7 @@ $('m-subs').onchange = e => { const f = [...e.target.files], id = bring.to; e.ta
 /** One film at a time; more of them line up. */
 async function shareFilm(file, zone = me.zone) {
   const say = t => { $('r-share-status').textContent = t + (waiting.length ? ` ${waiting.length} more to go.` : ''); };
+  if (club.open) return note('Open lobbies play YouTube only. Make a private lobby to share your own films.');
   if (zone === 'lobby') return note('Walk into a room first, then share the film there.');
   if (sharing) { waiting.push([file, zone]); return; }
   sharing = file; $('m-send').hidden = false; $('m-name').textContent = file.name; const fill = $('m-send').querySelector('i'); fill.style.width = 0;
@@ -697,16 +736,17 @@ async function shareFilm(file, zone = me.zone) {
   } catch (e) { say(`${file.name}: ${e.message}`); if ($('movies').hidden) note(e.message); } finally { sharing = null; $('m-send').hidden = true; const n = waiting.shift(); if (n) shareFilm(...n); }
 }
 /* A film from a magnet link. The server fetches it. */
-const pasted = new Map();
+const pasted = new Map(); let calledOff = null;
+$('m-stop').onclick = () => calledOff?.abort(new Error('Cancelled. You can paste another link.'));
 $('m-magnet').onsubmit = async e => {
   e.preventDefault(); const box = $('m-link'), link = box.value.trim(), zone = me.zone, say = t => { $('m-magnet-say').textContent = t; }, go = $('m-magnet').querySelector('button');
   if (!link) return; if (zone === 'lobby') return say('Walk into a room first, then paste the link there.');
-  go.disabled = true; say('Looking for people who have this film…');
+  const stop = calledOff = new AbortController(); go.disabled = true; $('m-stop').hidden = false; say('Looking for people who have this film…');
   try {
-    const spot = await new Promise((ok, no) => { const ref = ++askNo; pasted.set(ref, { ok, no, tell: n => say(n ? `Found ${n} ${n === 1 ? 'person' : 'people'}. Asking what is in it…` : 'Looking for people who have this film…') }); send({ type: 'magnet', ref, link }); setTimeout(() => { if (pasted.delete(ref)) no(new Error('Nobody answered. Try again later.')); }, 150000); });
-    say(`${spot.name}: getting the first part…`); const info = await magnetFilm(spot, m => send({ type: 'magnet', ...m }));
+    const spot = await new Promise((ok, no) => { const ref = ++askNo; pasted.set(ref, { ok, no, tell: n => say(n ? `Found ${n} ${n === 1 ? 'person' : 'people'}. Asking what is in it…` : 'Looking for people who have this film…') }); send({ type: 'magnet', ref, link }); stop.signal.addEventListener('abort', () => { if (pasted.delete(ref)) { send({ type: 'magnet', ref, cancel: true }); no(stop.signal.reason); } }); setTimeout(() => { if (pasted.delete(ref)) no(new Error('Nobody answered. Try again later.')); }, 150000); });
+    say(`${spot.name}: getting the first part…`); const info = await magnetFilm(spot, m => send({ type: 'magnet', ...m }), stop.signal);
     send({ type: 'ctl', room: zone, op: 'add', ids: [spot.id] }); box.value = ''; say(`${spot.name} is in the queue. The rest comes in while you watch.${info.silent ? ' No sound was found in it, so it may play silently.' : ''}`);
-  } catch (err) { say(err.message); if ($('movies').hidden) note(err.message); } finally { go.disabled = false; }
+  } catch (err) { say(err.message); if ($('movies').hidden) note(err.message); if (stop.signal.aborted) box.select(); } finally { go.disabled = false; $('m-stop').hidden = true; calledOff = null; }
 };
 addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); document.body.classList.add('drop'); } });
 addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
@@ -715,9 +755,23 @@ addEventListener('drop', e => { e.preventDefault(); document.body.classList.remo
 function fillInvite() {
   const localhost = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname), base = localhost ? lanUrl : location.origin;
   const isPublic = base?.startsWith('https:');
-  $('i-text').textContent = isPublic ? 'This link works anywhere, and whoever opens it lands in this lobby.' : online ? 'Getting a public link. This takes a few seconds…' : base ? 'This link works on your own network, and whoever opens it lands in this lobby.' : 'Only this computer can reach RowSix right now. Close it and start “Open RowSix online” to get a link your friends can open anywhere.';
-  $('i-link').value = base ? base + (party === 'main' ? '/' : `/?party=${party}`) : ''; $('i-link').parentElement.hidden = !base;
+  const who = club.open ? 'Whoever opens it lands in this lobby.' : 'Whoever opens it lands in this lobby. The code alone works too, on the front page.';
+  $('i-text').textContent = isPublic ? who : online ? 'Getting a public link. This takes a few seconds…' : base ? `This link works on your own network. ${who}` : 'Only this computer can reach RowSix right now. Close it and start “Open RowSix online” to get a link your friends can open anywhere.';
+  $('i-link').value = base ? `${base}/?lobby=${club.code}` : ''; $('i-link').parentElement.hidden = !base;
 }
+/** The lobby you are in, at the top of Socials. The host chooses who works the screens. */
+function drawLobby() {
+  const mineToSet = club.host === myId; $('l-kind').textContent = club.open ? 'Open lobby' : 'Private lobby, code'; $('l-code').textContent = club.open ? club.title : club.code;
+  $('l-rule').value = club.rule; $('l-rule').parentElement.hidden = !mineToSet; $('l-text').textContent = RULES[club.rule][1] + (club.open ? ' YouTube only.' : ''); fillInvite();
+}
+$('l-rule').append(...Object.entries(RULES).map(([k, [t]]) => new Option(t, k))); $('l-rule').onchange = e => send({ type: 'rule', rule: e.target.value }); $('l-leave').onclick = () => leave();
+/** Why this film cannot go into the queue at once, if so. In a vote the others are asked first. */
+function waits(ids, when) {
+  if (when === 'last') { const s = shows[me.zone], n = s.by.slice(s.index + 1).filter(b => b === me.name).length; return club.open && n >= 3 ? 'You have 3 waiting already' : null; }
+  if (club.rule === 'all' || club.host === myId) return null; if (club.rule === 'host') return 'Only the host can do that';
+  return [...people.values()].some(p => p.zone === me.zone) ? 'Asking the others' : null;
+}
+const enqueue = (op, more) => { const no = here(); if (no) return no; const why = waits(more.ids, more.when || 'now'); if (why !== 'Only the host can do that') ctl(op, more); return why || undefined; };
 $('i-copy').onclick = async () => { try { await navigator.clipboard.writeText($('i-link').value); } catch { $('i-link').select(); document.execCommand('copy'); } $('i-copy').textContent = 'Copied'; setTimeout(() => { $('i-copy').textContent = 'Copy'; }, 1500); };
 $('tablet').onclick = e => {
   const app = e.target.closest('[data-app]')?.dataset.app; if (app) return openPanel(app);
@@ -729,7 +783,7 @@ $('tablet').onclick = e => {
 for (const v of document.querySelectorAll('.volume')) { v.value = volume; v.oninput = () => { volume = +v.value; store.set('volume', volume); for (const o of document.querySelectorAll('.volume')) o.value = volume; }; }
 tube = youtubeApp($('youtube'), {
   playing: () => { const s = shows[me.zone], id = s?.ids[s.index]; return id && !isFile(id) ? id : null; }, duck: v => { ducked = v; },
-  saved: id => mine.has(id), save: v => mine.toggle(v), queue: (ids, when) => here() || void ctl('add', { ids, when }), replace: (ids, index) => here() || void ctl('load', { ids, index }),
+  saved: id => mine.has(id), save: v => mine.toggle(v), queue: (ids, when) => enqueue('add', { ids, when }), replace: (ids, index) => enqueue('load', { ids, index }),
 });
 /** Puts a look on: your own sleeve at once, the others a moment later. */
 function wearLook(look) {
@@ -741,16 +795,19 @@ const prizes = [];
 function toast(icon, name, line) { if (icon) prizes.push([icon, name, line]); if (!$('award').hidden || !prizes.length) return; const [i, n, l] = prizes.shift(), e = $('award'); e.querySelector('i').textContent = i; e.querySelector('b').textContent = n; e.querySelector('small').textContent = l; e.hidden = false; sfx.play('award'); setTimeout(() => { e.hidden = true; toast(); }, 5500); }
 awards = achievements($('awards'), { store, toast, send: ids => send({ type: 'secrets', ids }), all: () => { note('You found every secret. Go and have a look at the sign about throwing popcorn, at the back of the candy shop.'); sfx.music('win'); } });
 wardrobe = characterApp($('character'), { get: () => me.look, set: wearLook, name: () => me.name });
-mine = myList($('mylist'), { store, stamp, queue: (ids, when, t) => here() || void ctl('add', { ids, when, t }) });
+feedback = feedbackApp($('feedback'), { send, about: () => ({ card: CARD, low }) });
+mine = myList($('mylist'), { store, stamp, queue: (ids, when, t) => enqueue('add', { ids, when, t }) });
 socials = socialsApp($('socials'), {
   people: () => [...people.values()].map(p => ({ id: p.id, name: p.name, color: p.color, sits: !!p.seat, place: p.zone === 'lobby' ? p.seat ? 'On a sofa in the lobby' : 'In the lobby' : p.seat ? `${HALLS[p.zone].title}, ${p.zone === 'drivein' ? '' : 'seat '}${findSeat(p.seat)?.label}` : `Walking around in ${HALLS[p.zone].title}` })),
   rooms: () => ['lobby', ...Object.keys(HALLS)].map(id => { const s = shows[id], n = [...people.values()].filter(p => p.zone === id).length, on = !s ? '' : s.until ? `On at ${clockTime(s.until)}` : s.started ? names.get(s.ids[s.index]) || 'A film' : 'Not started'; return { id, title: s ? HALLS[id].title : 'Lobby', here: me.zone === id, on: [on, n && (n === 1 ? '1 friend' : `${n} friends`)].filter(Boolean).join(', ') || 'Nobody there' }; }),
-  join: joinFriend, enter: enterRoom,
+  join: joinFriend, enter: enterRoom, muted: id => muted.has(id), mute: id => { if (!muted.delete(id)) muted.add(id); }, host: id => club.host === id,
+  remove: id => club.host === myId ? 'Remove' : club.rule === 'vote' && club.host !== id ? 'Vote to remove' : null, out: id => send({ type: 'kick', id }),
 });
+votes = voting([$('vote'), $('t-vote')], { send, title, clock: t => stamp(t), now, note, sound: () => sfx.play('chime', .7) });
 const TITLE = document.title;
 talk = chat({
   corner: $('chat'), app: $('socials'), zone: () => me.zone, place: z => z === 'lobby' ? 'the lobby' : HALLS[z]?.title || '', time: at => clockTime(at), leave: () => resume(),
-  send: (text, room) => { send({ type: 'chat', text, room }); store.set('talked', true); $('chat').classList.add('knows'); },
+  send: (text, room) => { const wait = isParty(text) && bash.wait(me.zone, now()); if (wait) return note(`Still sweeping up the last party. Try again in ${wait} seconds.`); send({ type: 'chat', text, room }); store.set('talked', true); $('chat').classList.add('knows'); },
   seen: () => !document.hidden && ($('tablet').hidden || !$('socials').hidden),
   changed: (n, m) => { $('unread').hidden = !n; $('unread').textContent = n; document.title = n ? `(${n}) ${TITLE}` : TITLE; const b = $('t-said'); b.hidden = !n; if (m) b.textContent = `${m.name}: ${m.text}`; },
 });
@@ -802,7 +859,7 @@ $('chat').addEventListener('submit', () => { const then = asked, t = $('chat-tex
 addEventListener('keydown', e => {
   // A held Esc counts once. Alt on its own would send the keyboard to the browser's menu.
   if (e.key === 'Escape') { escDown = true; if (e.repeat) return e.preventDefault(); }
-  if (e.key === 'Alt' && mode === 'walk') e.preventDefault();
+  if (e.key === 'Alt' && (mode === 'walk' || mode === 'edit')) e.preventDefault();
   if (mode === 'panel' || mode === 'chat') { if (e.key === 'Escape') { e.preventDefault(); if (!tube.closePreview()) resume(); } return; }
   if (mode === 'touch') { if (e.key === 'Escape') { e.preventDefault(); resume(); } return; }
   if (mode === 'edit') return editor.key(e);
@@ -815,11 +872,13 @@ addEventListener('keydown', e => {
   if (k === 'f') { if (gameLock) { foyer.game.on = 0; gameLock = false; } else if (fill) setFill(false); else if (me.seat) stand(); else target?.act(); }
   else if (k === 'v') { if (me.zone === 'lobby') note('Walk into a room first.'); else setFill(!fill); }
   else if (k === 'h') honk();
+  else if ((k === 'y' || k === 'n') && !(plea?.until > elapsed) && votes.answer(k === 'y')) return;
   else if (k === 'g' || k === 'n') hatKey(k === 'g');
   else if (k === 't' || k === 'enter') { e.preventDefault(); openChat(); }
   else if (k === 'e' && me.held) { eating = true; bite(); }
   else if (k === 'x' && me.held) { hold(null); }
-  else if (k === 'b' && level.can) edit();
+  else if (k === 'l' && level.can) edit();
+  else if (k === 'b' || e.code === `Digit${SHUSH + 1}`) shush();
   else if (/^Digit[1-6]$/.test(e.code)) { const n = +e.code[5] - 1; send({ type: 'emote', n }); if (n === 0) sfx.play('clap'); if (n === 1) foyer.laugh(playIn('lobby')); note(EMOTES[n], me.name); }
   else if (k === 'escape') openPanel('home');
 });
@@ -877,7 +936,7 @@ function light(dt) {
     if (out) { const s = r.screen; key.position.copy(r.group.localToWorld(lp.set(0, s.y, s.z + .5))); key.target.position.copy(r.group.localToWorld(lp.set(0, r.outdoors ? 0 : -1.5, s.z + 17))); key.angle = 1.2; } else { key.position.set(0, 7, 2.2); key.target.position.set(0, 0, 2.19); key.angle = 1.2; key.color.set(0xf0e6ff); }
     key.target.updateMatrixWorld(); scene.environment = r.env;
     if (mode !== 'start') { $('venue').textContent = out ? r.title : 'RowSix'; $('venue').classList.add('on'); clearTimeout(light.h); light.h = setTimeout(() => $('venue').classList.remove('on'), 2400); if (out && !light.told) { light.told = 1; helpKeys([['F', 'sit down'], ['Esc', 'queue, subtitles and more']], 14000); } }
-    refreshRemote();
+    refreshRemote(); votes.moved(me.zone);
   }
   ramp = Math.min(1, ramp + dt * 1.5);
   const st = shows[me.zone], pos = st ? st.t + (st.playing ? now() - st.stamp : 0) : 0, dark = mode !== 'edit' && out && st?.started && st.playing && pos > -5;
@@ -939,7 +998,7 @@ function frame() {
   if (under.on) return beneath(dt, t);
   look(); findWearer(); const tip = mode !== 'walk' ? null : gameLock ? null : me.seat ? (elapsed - (me.satAt ??= elapsed) < 6 ? 'Stand up' : null) : target?.label; if (!me.seat) me.satAt = undefined;
   if (mode === 'walk' && plea?.until > elapsed) prompt('G', `Take your hat off for ${plea.name}, or press N to keep it on`); else if (!tip && !gameLock && wearer && elapsed - Math.max(wearerAt, (me.satAt ?? -6) + 6) < 6) prompt('G', `Ask ${wearer.name} to take that hat off`); else prompt('F', tip);
-  moveHand(dt); if (fill || mode === 'edit') hand.visible = false; for (const r of [foyer, rooms.drivein]) if (r.group.visible) for (const st of r.stations) st.update(dt, t, target?.station === st);
+  moveHand(dt); if (fill || mode === 'edit') hand.visible = false; bash.update(dt, fill || secrets.armed ? 0 : 2 - !!(me.held || act.fling) - !!hushed.k); for (const r of [foyer, rooms.drivein]) if (r.group.visible) for (const st of r.stations) st.update(dt, t, target?.station === st);
   $('dot').classList.toggle('on', !!target);
 
   // Doors stay open while somebody stands in them.
@@ -972,7 +1031,9 @@ function frame() {
   for (const p of people.values()) p.update(dt, t, p.seat ? findSeat(p.seat) : null, rooms[p.zone]?.group.visible ?? false, p.zone === me.zone && house < .5);
   toss.update(dt); sendMove(); if (frames % 40 === 0) board();
   if (++frames % 12 === 0) {
-    const l = {}; if (me.zone === 'lobby') l.lobby = .1; else { l[me.zone] = me.zone === 'drivein' ? .035 : .1; const r = rooms[me.zone], d = r.group.worldToLocal(lp.copy(camera.position)).distanceTo(r.lens); l.projector = shows[me.zone]?.playing ? .2 / (1 + d * .55) : 0; } sfx.ambience(l);
+    const l = {}; if (me.zone === 'lobby') l.lobby = .1; else { l[me.zone] = me.zone === 'drivein' ? .035 : .1; const r = rooms[me.zone], d = r.group.worldToLocal(lp.copy(camera.position)).distanceTo(r.lens); const s = shows[me.zone], into = s?.playing ? s.t + now() - s.stamp : Infinity;
+      // The projector is heard during the countdown, and dies away over the first ten seconds of the film.
+      l.projector = .2 / (1 + d * .55) * clamp(1 - into / 10) ** 2; } sfx.ambience(l);
   }
   // Places are worked out once for the mirror, the shadows and the picture together.
   scene.updateMatrixWorld();
@@ -1008,21 +1069,25 @@ addEventListener('resize', resize);
 /* ---------------------------------------------------------------- Opening night */
 $('colors').replaceChildren(...Object.entries(COLORS).map(([c, label]) => { const r = document.createElement('input'); r.type = 'radio'; r.name = 'color'; r.value = c; r.style.setProperty('--c', c); r.checked = c === store.get('color', '#e8a33c'); r.ariaLabel = r.title = label; return r; }));
 $('name').value = store.get('name', '');
-$('enter').onsubmit = e => {
-  e.preventDefault(); if ($('go').disabled) return;
-  me.name = $('name').value.trim() || 'Guest'; store.set('name', me.name);
+door = entrance($('enter'), to => {
+  wish = to; me.name = $('name').value.trim() || 'Guest'; store.set('name', me.name);
   const color = document.querySelector('[name=color]:checked')?.value || '#e8a33c', saved = store.get('look', null); wearLook(saved ? tidy(saved, color) : newcomer(color));
-  sfx.startAudio(); sfx.setLevel(store.get('fx', 60) / 100);
-  $('start').classList.add('gone'); $('start').inert = true; $('hud').hidden = false; mode = 'walk'; document.activeElement?.blur(); if (EDIT) edit(); else grab(true); connect();
+  sfx.startAudio(); sfx.setLevel(store.get('fx', 60) / 100); connect();
+});
+/** The lobby let you in. */
+function goIn() {
+  $('start').classList.add('gone'); $('start').inert = true; $('hud').hidden = false; mode = 'walk'; document.activeElement?.blur(); if (EDIT) edit(); else grab(true);
   show.open().catch(() => note('YouTube is out of reach, so the screens stay dark. Check the internet connection and reload.'));
   helpKeys([['WASD', 'walk'], ['F', 'use'], ['Shift', 'run'], ['Esc', 'tablet']], 16000);
-};
+  note(club.open ? `This is ${club.title}, an open lobby. ${RULES.vote[1]}` : `You are in private lobby ${club.code}. Friends get in with that code, or with the link in Socials.`);
+}
+const over = { rev: null, at: 0 }; // the last film end we told about, so that it is not told every frame
 async function start() {
   // Signs are painted onto textures, so their lettering has to be here first.
   await Promise.race([Promise.all(['400 40px Limelight', '400 40px Michroma', '400 40px Yellowtail', '600 40px Urbanist', '700 40px Urbanist', '800 40px Urbanist', '900 40px Urbanist'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 5000))]).catch(() => {});
   await level.read().catch(e => console.warn(e.message)); $('h-edit').hidden = !level.can; if (EDIT) $('go').dataset.say = 'Open the editor'; lean.on = true; build(); makeHand(); lean.on = false; await cooked();
   for (const g of hand.userData.grip) g.castShadow = false;
-  show = new Show($('film'), camera, { now, notice: note, ended: (room, rev) => { if (room === me.zone) send({ type: 'ctl', room, op: 'ended', rev }); },
+  show = new Show($('film'), camera, { now, notice: note, ended: (room, rev) => { const t = performance.now(); if (room === me.zone && (over.rev !== rev || t - over.at > 3000)) { over.rev = rev; over.at = t; send({ type: 'ctl', room, op: 'ended', rev }); } },
     loaded: (room, rev) => { if (room === me.zone) send({ type: 'ctl', room, op: 'loaded', rev }); } });
   subs = new Subtitles(show, store, (op, more) => ctl(op, more));
   captions = subtitleControls($('remote'), $('h-subs'), { subs, stamp, say: f => FOUND[f?.status]?.(f) || '', ask: () => { const id = subs.id; openPanel('movies'); askTitle(id); }, closed: () => { queueKey = ''; refreshRemote.at = null; refreshRemote(); } });
@@ -1035,7 +1100,7 @@ async function start() {
   // Door leaves are seen from both sides, so they stand on their own once photographed.
   for (const d of Object.values(foyer.doors)) { d.both = new THREE.Group(); d.both.position.copy(d.group.position); d.both.rotation.copy(d.group.rotation); for (const l of d.leaves) d.both.add(l.pivot); scene.add(d.both); }
   scene.matrixWorldAutoUpdate = false; renderer.setAnimationLoop(paced);
-  $('go').disabled = false; $('go').textContent = $('go').dataset.say || 'Go in';
+  door.ready();
 }
-window.rowsix = { level, edit, reshape, get editor() { return editor; }, get mode() { return mode; }, walk, keys, collide, get ratio() { return ratio; }, set ratio(v) { ratio = v; resize(); }, set low(v) { low = v; quality(); }, draw: () => { frame(); const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }, look3: (x, y, z, yaw, pitch = 0) => { me.seat = null; me.pos.set(x, y, z); me.y = y; me.yaw = yaw; me.pitch = pitch; me.vx = me.vz = 0; me.zone = zoneAt(x, z); }, foyer: () => foyer, hold, throwHeld, bite, act, hand, shareFilm, get target() { return target; }, set wind(v) { wind = v; winding = v > 0; }, post, mirror, scene, get toss() { return toss; }, send, me, rooms, people, shows, get show() { return show; }, frame, camera, renderer, now, get secrets() { return secrets; }, awards, note };
+window.rowsix = { level, edit, reshape, get editor() { return editor; }, get mode() { return mode; }, get lobby() { return club; }, get votes() { return votes; }, walk, keys, collide, get ratio() { return ratio; }, set ratio(v) { ratio = v; resize(); }, set low(v) { low = v; quality(); }, draw: () => { frame(); const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }, look3: (x, y, z, yaw, pitch = 0) => { me.seat = null; me.pos.set(x, y, z); me.y = y; me.yaw = yaw; me.pitch = pitch; me.vx = me.vz = 0; me.zone = zoneAt(x, z); }, foyer: () => foyer, hold, throwHeld, bite, act, hand, shareFilm, get target() { return target; }, set wind(v) { wind = v; winding = v > 0; }, post, mirror, scene, get toss() { return toss; }, send, me, rooms, people, shows, get show() { return show; }, frame, camera, renderer, now, get secrets() { return secrets; }, awards, note, bash };
 start().catch(e => { console.error(e); $('go').textContent = 'Closed'; $('start-error').textContent = 'The cinema could not be built: ' + e.message; });

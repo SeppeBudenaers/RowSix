@@ -1,7 +1,7 @@
 # The library: everything you can place in RowSix
 
 Every model, picture and room is a small file in this folder. Add or change one and it shows up in every open cinema within
-two seconds, without a restart. The level editor (`Open level editor.bat`, or B in the cinema on the PC it runs on) uses the
+two seconds, without a restart. The level editor (`Open level editor.bat`, or L in the cinema on the PC it runs on) uses the
 same files. After a change by hand, check it: `node public/library/check.mjs`.
 
 | Where | What |
@@ -36,6 +36,10 @@ One thing per line:
   `fixed-palace-box-low-left`, `fixed-palace-chandelier`; `fixed-starship-row-a-left` (a to h), `-helm`, `-chart`, `-phone`,
   `-robot`, `-eye`, `-screen-1` to `10`; `fixed-drivein-car-1` to `12`, `-snack-bar`, `-sign`. The exit signs: `fixed-imax-exit`,
   `fixed-palace-exit` and `fixed-drivein-exit`.
+- A parking place at Starlite, `fixed-drivein-car-1` to `12` (1 to 4 in front, 9 to 12 at the back), takes the models that may stand
+  there: `"set": {"models": "comet,minnow"}`, out of `comet` (convertible), `hauler` (truck), `ranger` (family wagon), `roadie` (van),
+  `minnow` (sports car) and `empty` (no car). Every morning it draws one of them, the same for everybody. `at` and `turn` are always
+  needed: x is -9.75, -3.25, 3.25 or 9.75, z is -13, -21 or -29, and they do not turn.
 - The easter eggs too: `fixed-phone`, `fixed-shelf`, `fixed-roll` (the screen that comes down), `fixed-shark-1` to `16` (its route),
   `fixed-starship-ducks`, `fixed-drivein-overtime-1` to `4` (where the time machine can stand), `fixed-drivein-slime-1` to `14`,
   `fixed-drivein-clock-tower`, `-banner-1955` and `-pennants`.

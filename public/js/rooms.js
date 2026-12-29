@@ -1,7 +1,7 @@
 // IMAX, The Palace and Starlite; Deck Nine is in starship.js. Each is built in its own coordinates: you enter at the
 // origin and face -z, the screen hangs at the far end, the projector is above the door.
 import * as THREE from 'three';
-import { Builder, mat, mats, neon, glowMat, textTex, canvasTex, plane, halo, seatParts, strip, cushion, instanced, pieces, hung, movable, rand } from './kit.js';
+import { Builder, mat, mats, neon, glowMat, textTex, canvasTex, plane, halo, seatParts, strip, cushion, instanced, pieces, hung, movable, rand, luck } from './kit.js';
 import { lamp } from './lamps.js';
 import { station } from './items.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -257,6 +257,8 @@ function drape(w, h, folds, depth) {
 }
 
 /* ------------------------------------------------ Starlite Drive-In */
+/** What can stand on a parking place, as people read it. The first five are in garage.js. */
+export const NO_CAR = 'empty', CARS = { comet: 'Convertible', hauler: 'Truck', ranger: 'Family wagon', roadie: 'Van', minnow: 'Sports car', [NO_CAR]: 'No car' }, CAR_ORDER = Object.keys(CARS);
 export function drivein() {
   const W = 34, D = 47, { r, b, group, house, piece } = room('drivein', W, D, { w: 20, h: 11.25, y: 8.1, z: -44 }, V(0, 4.6, -1.05), { floor: () => 0, outdoors: true, hard: true, haze: .5 });
   const stucco = mats.plaster(0xb8a88e), wood = mats.wood(0x5a4028), steel = mats.metal(0x8d9299, .42), white = mat(0xe2dccf, .55), pink = house.lamp(0xff3585, 6, .55), teal = house.lamp(0x2fe0cc, 5, .55), warm = house.lamp(0xffbe6a, 8, .3);
@@ -284,26 +286,36 @@ export function drivein() {
   station(r, group, 'popcorn', 8.95, 1.06, -1.75, { row: 3, gap: .32, turn: Math.PI, box: [1.3, 1.5, 1.2], sign: .62 });
   station(r, group, 'shake', 10.5, 1.06, -1.75, { row: 4, gap: .26, turn: Math.PI, box: [1.5, 1.5, 1.2], sign: .66 });
   station(r, group, 'nachos', 12.05, 1.06, -1.75, { row: 3, gap: .34, turn: Math.PI, box: [1.3, 1.5, 1.2], sign: .56 }); bar();
-  // Cars.
-  // The tall ones stand at the back, so nobody looks at a roof.
+  // Cars. Every place has a list of models that may stand there; once a day it draws one of them, the same for everybody.
+  // To begin with that list is one model, and the tall ones stand at the back, so nobody looks at a roof.
   const LOT = [['roadie', 0x1f6f8f], ['ranger', 0xd9d2bf], ['comet', 0xc9647f], ['roadie', 0xb5532a], ['comet', 0x15706b], ['minnow', 0xe2e6e9], ['hauler', 0x8f1c1c], ['comet', 0xd1a23a], ['minnow', 0x8fb0c4], ['hauler', 0x3f6b4a], ['comet', 0x1f4583], ['minnow', 0xe2e6e9]];
-  const cars = []; for (const z of [-13, -21, -29]) for (const x of [-9.75, -3.25, 3.25, 9.75]) { const [model, color] = LOT[cars.length]; cars.push({ x, y: 0, z, model, color }); }
-  const lacquer = carMaterial(), made = {}, pane = new THREE.MeshStandardMaterial({ color: 0xbfd8e6, transparent: true, opacity: .1, roughness: .02, depthWrite: false, side: THREE.DoubleSide }); for (const c of cars) if (!made[c.model]) { const m = made[c.model] = MODELS[c.model](); m.body = m.kit.bake(); m.panes = mergeGeometries(m.glass); }
+  const lacquer = carMaterial(), made = {}, pane = new THREE.MeshStandardMaterial({ color: 0xbfd8e6, transparent: true, opacity: .1, roughness: .02, depthWrite: false, side: THREE.DoubleSide }), shape = model => { if (!made[model]) { const m = made[model] = MODELS[model](); m.body = m.kit.bake(); m.panes = mergeGeometries(m.glass); } return made[model]; };
   const PLATES = ['OUTATIME', 'KA CHOW', 'VROOM 1', 'ECTO 12', '88 MPH', 'FAMILY', 'NO 5 LIVE', 'BEEP BEEP', 'RU 18', 'GREASED', 'I M LATE', 'NOT A BOT'], plates = new THREE.MeshStandardMaterial({ roughness: .4, map: canvasTex(1024, 1024, (g, w) => PLATES.forEach((t, i) => { const x = i % 3 * w / 3, y = Math.floor(i / 3) * 90; g.fillStyle = ['#f4f1e6', '#1d3f7d', '#f0b429'][i % 3]; g.fillRect(x, y, w / 3, 90); g.fillStyle = i % 3 === 1 ? '#fff' : '#1a1d28'; g.font = '900 62px Urbanist'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x + w / 6, y + 48, 310); })) }), black = mat(0x0c0c0e, .75);
-  cars.forEach((c, i) => {
-    const m = made[c.model], close = piece.open(`car-${i + 1}`, `Car ${i + 1}`, c.x, c.z, 0, { on: 'floor' }), im = instanced(m.body, lacquer, [c]), front = new THREE.Mesh(m.panes, pane); im.setColorAt(0, new THREE.Color(c.color)); front.position.set(c.x, 0, c.z); group.add(im, front);
-    const [py, pz] = m.plate, q = new THREE.PlaneGeometry(.38, .1), uv = q.attributes.uv; for (let j = 0; j < 4; j++) uv.setXY(j, (i % 3 + uv.getX(j)) / 3, 1 - (Math.floor(i / 3) * 90 + (1 - uv.getY(j)) * 90) / 1024); b.box(steel, .41, .13, .02, c.x, py - .065, c.z + pz + .01, { round: .008 }).geo(plates, q, c.x, py, c.z + pz + .0215);
-    b.solid(c.x - 1, c.x + 1, c.z + m.box[0], c.z + m.box[1], 0, 1.2);
-    m.seats.forEach((s, k) => r.seats.push({ id: `drivein:${i * 4 + k}`, x: c.x + s.x, y: s.y, z: c.z + s.z, label: `car ${i + 1}, ${m.seats.length < 3 ? k ? 'passenger' : 'driver' : k < 2 ? 'front' : 'back'}`, eye: s.eye, horn: k === 0 ? 'horn' + i : null, exit: { x: c.x + (s.x < 0 ? -1.5 : 1.5), z: c.z + s.z } }));
-    voiceOf['horn' + i] = c.model; r.props['horn' + i] = play => play('honk:' + c.model); r.interact.push({ x: c.x, y: m.honk[0], z: c.z + m.honk[1], label: () => 'Honk', act: a => a.prop('horn' + i) });
-    b.cyl(steel, .03, .045, 1.25, c.x + 1.95, 0, c.z, { seg: 12 }).cyl(black, .16, .2, .08, c.x + 1.95, 0, c.z).box(steel, .2, .27, .13, c.x + 1.95, 1.2, c.z, { round: .04 }).box(black, .15, .14, .02, c.x + 1.95, 1.29, c.z + .06); close();
+  /** One car, standing at 0, 0. */
+  const body = (model, color, paint = lacquer, window = pane) => { const m = shape(model), im = instanced(m.body, paint, [{ x: 0, y: 0, z: 0 }]), g = new THREE.Group(); im.setColorAt(0, new THREE.Color(color)); g.add(im, new THREE.Mesh(m.panes, window)); return g; };
+  const lot = LOT.map(([first, color], i) => {
+    const x = [-9.75, -3.25, 3.25, 9.75][i % 4], z = [-13, -21, -29][i >> 2], close = piece.open(`car-${i + 1}`, `Parking place ${i + 1}`, x, z, 0, { on: 'floor' });
+    b.cyl(steel, .03, .045, 1.25, x + 1.95, 0, z, { seg: 12 }).cyl(black, .16, .2, .08, x + 1.95, 0, z).box(steel, .2, .27, .13, x + 1.95, 1.2, z, { round: .04 }).box(black, .15, .14, .02, x + 1.95, 1.29, z + .06); close();
+    const p = r.pieces.at(-1), cars = {}, horn = 'horn' + i, s = { model: null, list: [first] }; r.props[horn] = play => { if (s.model !== NO_CAR) play('honk:' + s.model); };
+    /** Puts this model here, with its own seats, horn and size. */
+    s.park = model => {
+      s.model = model; for (const k in cars) cars[k].visible = k === model; p.seats.length = p.solids.length = p.interact.length = 0; if (model === NO_CAR) return; const m = shape(model);
+      if (!cars[model]) { const g = cars[model] = body(model, color), k = new Builder(g), [py, pz] = m.plate, q = new THREE.PlaneGeometry(.38, .1), uv = q.attributes.uv; for (let j = 0; j < 4; j++) uv.setXY(j, (i % 3 + uv.getX(j)) / 3, 1 - (Math.floor(i / 3) * 90 + (1 - uv.getY(j)) * 90) / 1024); k.box(steel, .41, .13, .02, 0, py - .065, pz + .01, { round: .008 }).geo(plates, q, 0, py, pz + .0215); k.flush(); p.group.add(g); }
+      p.solids.push({ x0: x - 1, x1: x + 1, z0: z + m.box[0], z1: z + m.box[1], y0: 0, y1: 1.2 }); voiceOf[horn] = model;
+      m.seats.forEach((q, k) => p.seats.push({ id: `drivein:${i * 4 + k}`, x: x + q.x, y: q.y, z: z + q.z, yaw: r.rot, label: `car ${i + 1}, ${m.seats.length < 3 ? k ? 'passenger' : 'driver' : k < 2 ? 'front' : 'back'}`, eye: q.eye, horn: k === 0 ? horn : null, exit: { x: x + (q.x < 0 ? -1.5 : 1.5), z: z + q.z } }));
+      p.interact.push({ x, y: m.honk[0], z: z + m.honk[1], label: () => 'Honk', act: a => a.prop(horn) });
+    };
+    /** The level says which models may stand here. */
+    p.tune = set => { const l = String(set?.models ?? '').split(',').filter(k => CARS[k]); s.list = l.length ? l : [first]; }; p.pick = { key: 'models', names: CARS, first, now: () => s.model, title: 'May park here', draw: k => k === NO_CAR ? null : body(k, color, carMaterial(), pane.clone()) }; s.park(first); return s;
   });
+  /** Lets every place show what it has to show on `day`. `busy(i)` says whether somebody sits there: then that car stays. Tells whether anything changed. */
+  r.park = (day, busy = () => false) => { let other = false; lot.forEach((s, i) => { const n = CAR_ORDER.filter(k => s.list.includes(k)), want = n[Math.floor(luck(day, 100 + i) * n.length)]; if (want !== s.model && !busy(i)) { s.park(want); other = true; } }); return other; };
   for (const [x, z] of [[-26, -8], [-26, -34]]) r.lamps.push(lamp(x, 34, z, 0x9db8ff, 420, { to: [0, 0, z - 4], cone: [40, 70], reach: 95, kind: 'moon' }));
   // Festoon lights and trees.
   const bulbs = []; for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { b.cyl(wood, .07, .1, 5, s * 16.3, 0, -5 - i * 12, { seg: 10 }); r.lamps.push(lamp(s * 15.6, 4, -11 - i * 10, 0xffb25c, 15, { reach: 13 })); if (i < 3) for (let k = 0; k <= 18; k++) { const t = k / 18; bulbs.push({ x: s * 16.3, y: 4.85 - Math.sin(t * Math.PI) * 1.1, z: -5 - (i + t) * 12 }); } }
   group.add(instanced(new THREE.SphereGeometry(.05, 10, 8), warm, bulbs, false)); r.trees = trees(group, 110, i => { const s = i % 3; return { x: s === 2 ? -44 + rand() * 88 : (s ? 1 : -1) * (20.5 + rand() * 20), y: -.2, z: s === 2 ? -52 - rand() * 18 : -5 - rand() * 55, s: .75 + rand() * .75, ry: rand() * 6 }; });
   b.flush();
-  const sky = r.sky = nightSky(); sky.position.set(0, 0, -20); group.add(sky); r.cars = cars;
+  const sky = r.sky = nightSky(); sky.position.set(0, 0, -20); group.add(sky);
   r.update = (dt, t, c) => { house.set(c.house, Math.sin(t * 41) * Math.sin(t * 1.3) > .97 ? .6 : 1); sky.material.uniforms.uT.value = t; };
   r.level = (kind, h) => kind === 'moon' ? 1 : kind === 'accent' ? .6 + .4 * h : .25 + .75 * h; r.key = 2.6; r.ambient = .5; r.envAt = [0, 2.2, -16]; r.mirror = r.wet;
   return r;

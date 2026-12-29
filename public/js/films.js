@@ -47,10 +47,11 @@ const KINDS = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/mp4', webm: 'vid
 export const ACCEPT = 'video/*,' + Object.keys(KINDS).map(k => '.' + k).join() + ',.srt,.vtt';
 
 /** Plays a second of the file, silently, to see whether browsers can show it. */
-async function inspect(url, patience = 15000) {
+async function inspect(url, patience = 15000, stop) {
   const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.src = url;
-  const wait = (event, ms) => new Promise((ok, no) => { v.addEventListener(event, ok, { once: true }); v.addEventListener('error', () => no(new Error('kind')), { once: true }); setTimeout(() => no(new Error('kind')), ms); });
+  const wait = (event, ms) => new Promise((ok, no) => { v.addEventListener(event, ok, { once: true }); v.addEventListener('error', () => no(new Error('kind')), { once: true }); stop?.addEventListener('abort', () => no(stop.reason), { once: true }); setTimeout(() => no(new Error('kind')), ms); });
   try {
+    stop?.throwIfAborted();
     if (v.readyState < 1) await wait('loadedmetadata', patience);
     if (!v.videoWidth || !Number.isFinite(v.duration) || v.duration <= 0) throw new Error('kind');
     const seconds = v.duration; let silent = false;
@@ -70,14 +71,14 @@ async function contents(file) {
   }
 }
 
-/** A film from a magnet link: the server fetches it, this browser only looks whether it plays. */
-export async function magnetFilm(spot, tell) {
+/** A film from a magnet link: the server fetches it, this browser only looks whether it plays. `stop` is the signal of the cancel button. */
+export async function magnetFilm(spot, tell, stop) {
   const url = `/media/${spot.id}`; mine.set(spot.id, { done: 0, key: spot.key });
-  const far = { size: spot.size, slice: (a, b) => ({ arrayBuffer: async () => (await fetch(url, { headers: { Range: `bytes=${a}-${b - 1}` } })).arrayBuffer() }) };
+  const far = { size: spot.size, slice: (a, b) => ({ arrayBuffer: async () => (await fetch(url, { headers: { Range: `bytes=${a}-${b - 1}` }, signal: stop })).arrayBuffer() }) };
   try {
     const table = spot.kind === 'video/mp4' ? await contents(far).catch(() => undefined) : undefined; if (table) tell({ id: spot.id, key: spot.key, table });
-    const info = await inspect(url, 240000); tell({ id: spot.id, key: spot.key, table, duration: info.seconds }); return info;
-  } catch { mine.delete(spot.id); tell({ id: spot.id, key: spot.key, drop: true }); throw new Error('This film came in too slowly, or browsers cannot play it. An .mp4 with H.264 video and AAC sound works best.'); }
+    const info = await inspect(url, 240000, stop); stop?.throwIfAborted(); tell({ id: spot.id, key: spot.key, table, duration: info.seconds }); return info;
+  } catch { mine.delete(spot.id); tell({ id: spot.id, key: spot.key, drop: true }); stop?.throwIfAborted(); throw new Error('This film came in too slowly, or browsers cannot play it. An .mp4 with H.264 video and AAC sound works best.'); }
 }
 
 /** Shares one file. `ask` requests a place on the server, `tell` reports how it goes. */

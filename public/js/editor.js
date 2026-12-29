@@ -11,6 +11,7 @@ const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.cr
 const V = (...p) => new THREE.Vector3(...p), RAD = Math.PI / 180, SEE = 3, neat = (v, k = 1000) => Math.round(v * k) / k + 0;
 const TOOLS = [['drag', 'Drag', 'Slide over floors and walls (1)'], ['translate', 'Move', 'Arrows for each direction (2)'], ['rotate', 'Turn', 'Rings for each direction (3)'], ['scale', 'Size', 'Larger or smaller (4)']];
 const WALLS = { fabric: 'Fabric', plaster: 'Plaster', wood: 'Wood', slats: 'Wooden slats', carpet: 'Carpet', tile: 'Tiles', concrete: 'Concrete', velvet: 'Velvet', damask: 'Wallpaper', leather: 'Leather', metal: 'Metal', hull: 'Spaceship' };
+const STILL = new Set();
 const HEIGHT = { imax: 8.6, palace: 7.6, starship: 6.8, drivein: 20 };
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), v => (v % 36).toString(36)).join('');
 const copy = v => JSON.parse(JSON.stringify(v));
@@ -50,12 +51,13 @@ export class Editor {
     this.on = true; this.root.hidden = false; document.body.classList.add('editing'); const c = this.camera; this.pos.copy(c.position); this.yaw = this.me.yaw; this.pitch = Math.max(-1.2, Math.min(1.2, this.me.pitch));
     if (this.me.zone !== this.zone || !this.shown) { this.zone = this.me.zone; } this.shown = true; this.changed();
   }
-  close() { if (!this.on) return; this.on = false; this.cancel(); this.pick([]); this.root.hidden = true; document.body.classList.remove('editing'); this.hover.visible = false; this.keys.clear(); document.activeElement?.blur?.(); this.me.yaw = this.yaw; this.me.pitch = 0; }
+  close() { if (!this.on) return; this.on = false; this.cancel(); this.pick([]); this.root.hidden = true; document.body.classList.remove('editing'); this.hover.visible = false; this.halt(); this.peek(0); document.activeElement?.blur?.(); this.me.yaw = this.yaw; this.me.pitch = 0; }
   go(zone) { this.cancel(); this.pick([]); this.enter(zone); this.zone = zone; const r = this.room, p = r.group.localToWorld(zone === 'lobby' ? V(0, 2.2, 7) : V(0, 1.9, -1.2)); this.pos.copy(p); this.yaw = zone === 'lobby' ? 0 : r.group.rotation.y; this.pitch = -.06; this.changed(); }
 
   /* ------------------------------------------------------------ The camera */
+  /** You fly for as long as the right mouse button is down, so letting go of it always stops you, also when the browser missed that a key came up. */
   fly(dt) {
-    if (!this.on) return; const k = this.keys, f = +k.has('KeyW') - +k.has('KeyS'), s = +k.has('KeyD') - +k.has('KeyA'), u = +k.has('KeyE') - +k.has('KeyQ'), v = (k.has('ShiftLeft') || k.has('ShiftRight') ? 9 : 3.4) * dt, c = this.camera;
+    if (!this.on) return; const k = this.looking === 2 ? this.keys : STILL, f = +k.has('KeyW') - +k.has('KeyS'), s = +k.has('KeyD') - +k.has('KeyA'), u = +k.has('KeyE') - +k.has('KeyQ'), v = (k.has('ShiftLeft') || k.has('ShiftRight') ? 9 : 3.4) * dt, c = this.camera;
     c.rotation.set(this.pitch, this.yaw, 0); const ahead = V(0, 0, -1).applyEuler(c.rotation), right = V(1, 0, 0).applyEuler(c.rotation); if (f || s || u) this.pos.addScaledVector(ahead, f * v).addScaledVector(right, s * v).add(V(0, u * v, 0)); c.position.copy(this.pos);
     if (this.moved && !this.looking) { this.moved = false; c.updateMatrixWorld(); this.point(); } this.outline(); this.portrait();
   }
@@ -122,15 +124,17 @@ export class Editor {
       if (!this.picked.includes(id)) this.pick([id]); down = { x: e.clientX, y: e.clientY, id }; v.setPointerCapture(e.pointerId);
     });
     v.addEventListener('pointermove', e => {
-      if (!this.on) return; here(e); this.free = e.ctrlKey || e.metaKey;
+      if (!this.on) return; here(e); this.free = e.ctrlKey || e.metaKey; if (this.looking && !(e.buttons & (this.looking === 2 ? 2 : 4))) this.halt();
       if (this.looking) { if (this.looking === 2) { this.yaw -= e.movementX * .0032; this.pitch = Math.max(-1.55, Math.min(1.55, this.pitch - e.movementY * .0032)); } else { const c = this.camera; this.pos.addScaledVector(V(1, 0, 0).applyEuler(c.rotation), -e.movementX * .008).addScaledVector(V(0, 1, 0).applyEuler(c.rotation), e.movementY * .008); } return; }
       if (down && !this.dragging && this.tool === 'drag' && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) this.grab(down);
       this.moved = true;
     });
-    const up = () => { this.looking = 0; down = null; if (this.dragging) { this.dragging = null; this.end(); } }; v.addEventListener('pointerup', up); v.addEventListener('pointercancel', up);
+    const up = e => { if (this.looking && e.type === 'pointerup' && e.button !== this.looking) return; this.halt(); down = null; if (this.dragging) { this.dragging = null; this.end(); } }; v.addEventListener('pointerup', up); v.addEventListener('pointercancel', up); v.addEventListener('lostpointercapture', () => { if (this.looking) this.halt(); });
+    this.root.addEventListener('contextmenu', e => { if (!/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) e.preventDefault(); });
     v.addEventListener('wheel', e => { if (!this.on) return; if (this.carry) return this.spin(e.deltaY > 0 ? 1 : -1); this.pos.addScaledVector(V(0, 0, -1).applyEuler(this.camera.rotation), -Math.sign(e.deltaY) * .6); }, { passive: true });
-    addEventListener('keyup', e => this.keys.delete(e.code)); addEventListener('blur', () => { this.keys.clear(); this.looking = 0; });
+    addEventListener('keyup', e => this.keys.delete(e.code)); addEventListener('blur', () => this.halt()); document.addEventListener('visibilitychange', () => this.halt());
   }
+  halt() { this.looking = 0; this.keys.clear(); }
   /** Starts sliding what you picked. Its foot follows the mouse, from where it was on the screen. */
   grab(from) {
     this.begin(); const way = this.way(from.id, this.item(from.id).model), foot = V(...this.item(from.id).at); foot.y += way.lift || 0; this.room.group.localToWorld(foot).project(this.camera);
@@ -167,7 +171,7 @@ export class Editor {
   commit(list, room, again) {
     this.guides(); this.others = null;
     if (!again) { this.past.push({ list, room }); if (this.past.length > 200) this.past.shift(); this.future = []; }
-    const put = [], del = [], zones = new Set(); for (const { before, after } of list) { const home = after && this.level.fixed.get(after.id)?.home, back = home && !after.size && !after.gone && !after.lock && ['at', 'turn'].every(k => after[k].every((v, n) => Math.abs(v - home[k][n]) < .006)); if (after && !back) { this.level.put(copy(after), true); put.push(after); zones.add(after.zone); } else { this.level.remove(before.id, true); del.push(before.id); } if (before) zones.add(before.zone); }
+    const put = [], del = [], zones = new Set(); for (const { before, after } of list) { const home = after && this.level.fixed.get(after.id)?.home, back = home && !after.size && !after.gone && !after.lock && !after.set && ['at', 'turn'].every(k => after[k].every((v, n) => Math.abs(v - home[k][n]) < .006)); if (after && !back) { this.level.put(copy(after), true); put.push(after); zones.add(after.zone); } else { this.level.remove(before.id, true); del.push(before.id); } if (before) zones.add(before.zone); }
     // A piece of the building that is back where it belongs needs no entry; that is also how undo leaves it.
     for (const z of zones) this.level.settle(z); if (room) { this.level.lib.room = copy(room.after); this.reshape(); }
     if (del.length || room || !put.length) this.send({ type: 'edit', put: [], del, ...(room ? { room: room.after } : {}) }); for (let i = 0; i < put.length; i += 60) this.send({ type: 'edit', put: put.slice(i, i + 60), del: [] });
@@ -229,7 +233,7 @@ export class Editor {
     if (/^Key[WASDQE]$|^Shift/.test(e.code)) { stop(); this.keys.add(e.code); return; }
     if (/^Arrow|^Page/.test(e.code)) { stop(); const [x, y, z] = { ArrowLeft: [-1, 0, 0], ArrowRight: [1, 0, 0], ArrowUp: [0, 0, -1], ArrowDown: [0, 0, 1], PageUp: [0, 1, 0], PageDown: [0, -1, 0] }[e.code]; const wall = this.picked.length && this.picked.every(id => this.way(id, this.item(id).model).on === 'wall'); return wall && z ? this.nudge(0, -z, 0) : this.nudge(x, y, z); }
     if (e.repeat) return; if (/^Digit[1-4]$/.test(e.code)) { stop(); return this.use4(TOOLS[+e.code[5] - 1][0]); }
-    if (k === 'r') this.spin(e.shiftKey ? -1 : 1); else if (k === 'f') this.focus(); else if (k === 'n') this.magnet(); else if (k === 'delete' || k === 'backspace') { stop(); if (this.carry) this.cancel(); else this.erase(); } else if (k === 'b') this.leave();
+    if (k === 'r') this.spin(e.shiftKey ? -1 : 1); else if (k === 'f') this.focus(); else if (k === 'n') this.magnet(); else if (k === 'delete' || k === 'backspace') { stop(); if (this.carry) this.cancel(); else this.erase(); } else if (k === 'l') this.leave();
     else if (k === 'escape') { stop(); if (this.carry) this.cancel(); else if (this.picked.length) this.pick([]); }
   }
   use4(tool) { this.tool = tool; for (const b of this.tools.children) b.setAttribute('aria-pressed', b.dataset.tool === tool); this.attach(); }
@@ -242,7 +246,7 @@ export class Editor {
     const grid = make('select', { title: 'Steps when you move', onchange: e => { this.grid = +e.target.value; this.snap = this.grid > 0; this.attach(); e.target.blur(); } }, ...[[0, 'No steps'], [.01, '1 cm steps'], [.05, '5 cm steps'], [.1, '10 cm steps'], [.25, '25 cm steps'], [.5, '50 cm steps']].map(([v, t]) => make('option', { value: v, textContent: t, selected: v === .05 }))); grid.ariaLabel = 'Steps';
     this.sticky = b('Snap', 'Line up with other things while you move something (N). Hold Ctrl to leave it out for a moment', e => { this.magnet(); e.currentTarget.blur(); }); this.sticky.setAttribute('aria-pressed', this.stick);
     this.back = b('Undo', 'Ctrl+Z', () => this.undo()); this.forth = b('Redo', 'Ctrl+Y', () => this.undo(false)); this.state = make('span', { className: 'state', role: 'status' });
-    const bar = make('header', {}, this.where, this.tools, grid, this.sticky, make('div', { className: 'group' }, this.back, this.forth), this.state, b('Walk around', 'Leave the editor (B)', () => this.leave(), { className: 'main' }));
+    const bar = make('header', {}, this.where, this.tools, grid, this.sticky, make('div', { className: 'group' }, this.back, this.forth), this.state, b('Walk around', 'Leave the editor (L)', () => this.leave(), { className: 'main' }));
     const file = make('input', { type: 'file', multiple: true, hidden: true, accept: '.svg,.png,.jpg,.jpeg,.webp,.glb', onchange: e => { const f = [...e.target.files]; e.target.value = ''; this.bring(f); } });
     this.tabs = make('div', { className: 'tabs' }, ...[['models', 'Models'], ['pictures', 'Pictures'], ['designs', 'Rooms']].map(([id, t]) => { const k = b(t, '', () => { this.tab = id; this.shelf(); }); k.dataset.tab = id; return k; }));
     this.search = make('input', { type: 'search', placeholder: 'Search', oninput: e => { this.find = e.target.value.toLowerCase(); this.shelf(); } }); this.search.ariaLabel = 'Search the library'; this.shelves = make('div', { className: 'shelves' });
@@ -250,7 +254,7 @@ export class Editor {
     this.names = make('ul', { className: 'names' }); this.panel = make('div', { className: 'panel' }); const right = make('aside', { className: 'right' }, make('h3', { textContent: 'In this room' }), this.names, this.panel);
     this.tip = make('p', { className: 'tip' }); this.root = make('section', { id: 'editor', hidden: true }, bar, left, right, this.tip); this.root.ariaLabel = 'Level editor'; document.body.append(this.root); this.hint();
   }
-  hint() { this.tip.textContent = this.carry ? 'Click to place, Shift+click to place more. R or the wheel turns it. Green lines show what it lines up with; hold Ctrl to leave that out. Esc puts it back.' : 'Right mouse button looks around, WASD or ZQSD moves, E and Q go up and down. Click a thing to pick it, F flies to it.'; }
+  hint() { this.tip.textContent = this.carry ? 'Click to place, Shift+click to place more. R or the wheel turns it. Green lines show what it lines up with; hold Ctrl to leave that out. Esc puts it back.' : 'Hold the right mouse button to look around and fly: WASD or ZQSD, E and Q for up and down, Shift for faster. Click a thing to pick it, F flies to it.'; }
   told() { this.state.textContent = 'Saved'; clearTimeout(this.telling); this.telling = setTimeout(() => { this.state.textContent = ''; }, 2500); }
   /** Something changed, here or by somebody else. */
   changed() {
@@ -271,15 +275,28 @@ export class Editor {
     if (!ids.length) { if (this.zone === 'studio') this.shell(); else P.append(make('p', { className: 'quiet', textContent: 'Pick something in the room or in the list to change it.' })); return; }
     const acts = make('div', { className: 'row' }, b('Duplicate', () => this.duplicate(), 'Ctrl+D'), b(ids.every(i => i.startsWith('fixed-')) ? 'Hide' : 'Delete', () => this.erase(), 'Delete'));
     const about = this.thing(ids[0])?.about, one = this.thing(ids[0])?.route, home = () => acts.append(b('Put back', () => this.set(k => { const f = this.level.fixed.get(k.id); k.at = [...f.home.at]; k.turn = [...f.home.turn]; delete k.size; }), 'Where it stood at first')), tell = () => { if (about) P.append(make('p', { className: 'quiet', textContent: about })); };
-    if (ids.length > 1) { const same = one && ids.every(id => this.thing(id)?.route === one); if (ids.every(id => this.level.fixed.has(id))) home(); P.append(make('h3', { textContent: same ? `${one}, ${ids.length} points` : `${ids.length} things` })); if (same) tell(); P.append( make('div', { className: 'row' }, b('Same height', () => this.line(1)), b('Line up X', () => this.line(0)), b('Line up Z', () => this.line(2)), b('Spread evenly', () => this.line(0, true))), acts); return; }
+    if (ids.length > 1) { const same = one && ids.every(id => this.thing(id)?.route === one); if (ids.every(id => this.level.fixed.has(id))) home(); P.append(make('h3', { textContent: same ? `${one}, ${ids.length} points` : `${ids.length} things` })); if (same) tell(); P.append( make('div', { className: 'row' }, b('Same height', () => this.line(1)), b('Line up X', () => this.line(0)), b('Line up Z', () => this.line(2)), b('Spread evenly', () => this.line(0, true))), acts); this.choices(); return; }
     const id = ids[0], i = this.item(id), m = this.level.model(i.model), fixed = id.startsWith('fixed-'); acts.append(b(this.locked(id) ? 'Unlock' : 'Lock', () => this.set(k => { k.lock = !this.locked(id); if (!k.lock && id !== 'fixed-carpet') delete k.lock; }), 'A locked thing cannot be clicked in the room'));
     if (fixed) home();
-    P.append(fixed ? make('h3', { textContent: this.level.nameOf(i) }) : make('input', { className: 'title', value: this.level.nameOf(i), maxLength: 40, onchange: e => this.set(k => { const v = e.target.value.trim(); if (v && v !== m?.name) k.name = v; else delete k.name; }) }), acts); tell();
+    P.append(fixed ? make('h3', { textContent: this.level.nameOf(i) }) : make('input', { className: 'title', value: this.level.nameOf(i), maxLength: 40, onchange: e => this.set(k => { const v = e.target.value.trim(); if (v && v !== m?.name) k.name = v; else delete k.name; }) }), acts); tell(); this.choices();
     // Place, turn and size, to the millimetre.
     const cells = {}, row = (label, key, k, step, dflt) => { const l = make('div', { className: 'nums' }, make('span', { textContent: label })); cells[key] = ['X', 'Y', 'Z'].map((axis, n) => { const f = make('input', { type: 'number', step, value: (i[key] || dflt)[n] * k, title: `${label} ${axis}`, onchange: () => { const v = parseFloat(f.value); if (!Number.isFinite(v)) return this.inspect(); this.set(t => { const l = [...(t[key] || dflt)]; if (key === 'size' && this.even) { const by = v / l[n]; l.forEach((q, a) => { l[a] = neat(q * by); }); } else l[n] = v / k; t[key] = l; if (key === 'size' && l.every(q => q === 1)) delete t.size; }); } }); f.ariaLabel = `${label} ${axis}`; l.append(f); return f; }); P.append(l); };
     P.append(make('div', { className: 'nums head' }, make('span'), ...['X', 'Y (up)', 'Z'].map(t => make('b', { textContent: t })))); row('Place (m)', 'at', 1, .01, [0, 0, 0]); row('Turn (°)', 'turn', 1, 1, [0, 0, 0]); row('Size (×)', 'size', 1, .05, [1, 1, 1]); this.even ??= true; P.append(make('label', { className: 'tick' }, make('input', { type: 'checkbox', checked: this.even, onchange: e => { this.even = e.target.checked; } }), 'Keep the proportions'));
     this.numbers = k => { for (const [key, d] of [['at', [0, 0, 0]], ['turn', [0, 0, 0]], ['size', [1, 1, 1]]]) cells[key].forEach((f, n) => { f.value = (k[key] || d)[n]; }); };
     for (const [k, o] of Object.entries(m?.options || {})) P.append(this.option(o.name || k, i.set?.[k] ?? o.is, o, v => this.set(t => { t.set = { ...t.set, [k]: v }; if (v === o.is) delete t.set[k]; if (!Object.keys(t.set).length) delete t.set; }), k === 'picture'));
+  }
+  /** What may stand on the places you picked, such as the cars at Starlite: every model you light up can turn up there. */
+  choices() {
+    const l = this.picked.map(id => this.level.fixed.get(id)?.pick), p = l[0], P = this.panel; if (!p || l.some(q => q?.names !== p.names)) return;
+    const of = id => { const q = this.level.fixed.get(id).pick, s = String(this.item(id).set?.[q.key] || '').split(',').filter(k => q.names[k]); return s.length ? s : [q.first]; }, all = Object.keys(p.names), lists = this.picked.map(of), one = l.length === 1;
+    const flip = k => {
+      const on = lists.every(s => s.includes(k)), next = lists.map(s => on ? s.filter(q => q !== k) : all.filter(q => q === k || s.includes(q))); if (next.some(s => !s.length)) return this.note('At least one has to stay on. Choose “No car” to keep a place empty.');
+      const by = new Map(this.picked.map((id, n) => [id, next[n]])); this.set(t => { const q = this.level.fixed.get(t.id).pick, s = by.get(t.id); t.set = { ...t.set, [q.key]: s.join(',') }; if (s.length === 1 && s[0] === q.first) delete t.set[q.key]; if (!Object.keys(t.set).length) delete t.set; });
+    };
+    P.append(make('h3', { textContent: p.title }), make('div', { className: 'cards may' }, ...all.map(k => { const n = lists.filter(s => s.includes(k)).length, b = make('button', { type: 'button', title: n && n < l.length ? 'On for some of these places' : '', onclick: () => flip(k) }, this.sketch('car ' + k, () => p.draw(k)), make('span', { textContent: p.names[k] })); b.setAttribute('aria-pressed', n === l.length ? 'true' : n ? 'mixed' : 'false'); return b; })));
+    const same = [...this.level.fixed.values()].filter(f => f.pick?.names === p.names && f.zone === this.zone && this.thing(f.id).group.visible).map(f => f.id), days = this.peek(), next = make('button', { type: 'button', textContent: 'Show another day', title: 'Only you see this', onclick: () => { this.peek(1); this.inspect(); } });
+    P.append(make('p', { className: 'quiet', textContent: `${one ? `${days ? `In ${days} ${days === 1 ? 'day' : 'days'}` : 'Today'}: ${p.names[p.now()].toLowerCase()}. ` : days ? `This is what stands there in ${days} ${days === 1 ? 'day' : 'days'}. ` : ''}Every morning each place draws one of its models, the same for everybody. A car somebody sits in stays.` }),
+      make('div', { className: 'row' }, next, ...(days ? [make('button', { type: 'button', textContent: 'Back to today', onclick: () => { this.peek(0); this.inspect(); } })] : []), ...(same.length > l.length ? [make('button', { type: 'button', textContent: 'Pick all places', onclick: () => this.pick(same) })] : [])));
   }
   option(label, value, o, done, picture) {
     if (picture) return make('div', { className: 'opt' }, make('span', { textContent: label }), make('button', { type: 'button', className: 'pic', title: 'Choose another one on the left', onclick: () => { this.tab = 'pictures'; this.find = this.search.value = ''; this.shelf(); } }, value ? make('img', { src: this.url(value), alt: value }) : null, make('span', { textContent: value ? value.replace(/\.\w+$/, '').replace(/-/g, ' ') : 'Choose' })));
@@ -310,18 +327,20 @@ export class Editor {
   url(name) { return `library/pictures/${encodeURIComponent(name)}?${this.level.lib.when[name] || 0}`; }
 
   /* ------------------------------------------------------------ Little portraits of the models, made one at a time */
-  thumb(id) { const key = id + (this.level.lib.when[id + '.json'] || 0); let c = this.thumbs.get(key); if (!c) { c = make('canvas', { width: 144, height: 144 }); this.thumbs.set(key, c); if (!this.level.lib.models[id].file) this.queue.push([id, c, 0]); } return c; }
+  thumb(id) { const key = id + (this.level.lib.when[id + '.json'] || 0); let c = this.thumbs.get(key); if (!c) { c = make('canvas', { width: 144, height: 144 }); this.thumbs.set(key, c); if (!this.level.lib.models[id].file) this.queue.push([id, c]); } return c; }
+  /** The same for something that is not in the library. `draw` makes it; null leaves the picture empty. */
+  sketch(key, draw) { let c = this.thumbs.get(key); if (!c) { c = make('canvas', { width: 144, height: 144 }); this.thumbs.set(key, c); this.queue.push([key, c, draw]); } return c; }
   portrait() {
-    if (this.shooting || !this.queue.length || this.dragging || this.gizmo.dragging) return; const job = this.queue.shift(), [id, canvas] = job; this.shooting = true;
+    if (this.shooting || !this.queue.length || this.dragging || this.gizmo.dragging) return; const [id, canvas, draw] = this.queue.shift(); let own = null; if (draw && !(own = draw())) return; this.shooting = true;
     if (!this.studio) { const s = this.studio = new THREE.Scene(), sun = new THREE.DirectionalLight(0xfff1de, 2.4); sun.position.set(-2, 3, 4); s.add(new THREE.HemisphereLight(0xdfe6ff, 0x4a4238, 1.7), sun, sun.target); this.lens = new THREE.PerspectiveCamera(26, 1, .05, 200); this.film = new THREE.WebGLRenderTarget(144, 144, { type: THREE.HalfFloatType, samples: 4 }); }
-    let made; try { made = build(this.level.model(id), {}, 'thumb', this.level.lib); } catch (e) { console.warn(id, e.message); this.shooting = false; return; }
+    let made; try { made = own ? { group: own, loads: [] } : build(this.level.model(id), {}, 'thumb', this.level.lib); } catch (e) { console.warn(id, e.message); this.shooting = false; return; }
     const maps = new Set(); made.group.traverse(o => { if (o.material?.map?.isDataTexture) maps.add(o.material.map); if (o.material?.isMeshStandardMaterial) { o.material.envMap = this.rooms.lobby.env; o.material.envMapIntensity = .9; } });
     const ready = async () => { await Promise.all(made.loads); for (let i = 0; i < 60 && [...maps].some(t => !(t.image?.width > 1)); i++) await new Promise(r => setTimeout(r, 100)); };
     ready().then(() => {
-      const g = made.group, r = this.renderer, box = new THREE.Box3().setFromObject(g), mid = box.getCenter(V()), far = Math.max(.12, box.getSize(V()).length() / 2) / Math.sin(13 * RAD) * .92, on = this.level.model(id).on; g.position.set(0, -500, 0); this.studio.add(g); mid.y -= 500;
+      const g = made.group, r = this.renderer, box = new THREE.Box3().setFromObject(g), mid = box.getCenter(V()), far = Math.max(.12, box.getSize(V()).length() / 2) / Math.sin(13 * RAD) * .92, on = own ? 'floor' : this.level.model(id).on; g.position.set(0, -500, 0); this.studio.add(g); mid.y -= 500;
       this.lens.position.copy(V(on === 'wall' ? .3 : .55, on === 'ceiling' ? -.25 : on === 'wall' ? .1 : .38, 1).normalize()).multiplyScalar(far).add(mid); this.lens.lookAt(mid); this.studio.updateMatrixWorld(true); this.lens.updateMatrixWorld(true); const was = r.getRenderTarget(), a = r.getClearAlpha(), c = r.getClearColor(new THREE.Color()); r.shadowMap.needsUpdate = false; r.setClearColor(0, 0); r.setRenderTarget(this.film); r.clear(); r.render(this.studio, this.lens);
       const px = new Uint16Array(144 * 144 * 4), im = new ImageData(144, 144); r.readRenderTargetPixels(this.film, 0, 0, 144, 144, px); r.setRenderTarget(was); r.setClearColor(c, a);
-      for (let y = 0; y < 144; y++) for (let x = 0; x < 144; x++) { const s = ((143 - y) * 144 + x) * 4, d = (y * 144 + x) * 4; for (let k = 0; k < 3; k++) { const v = THREE.DataUtils.fromHalfFloat(px[s + k]); im.data[d + k] = 255 * Math.pow(v / (1 + v * .25), 1 / 2.2); } im.data[d + 3] = 255 * Math.min(1, THREE.DataUtils.fromHalfFloat(px[s + 3])); } canvas.getContext('2d').putImageData(im, 0, 0); discard(g);
+      for (let y = 0; y < 144; y++) for (let x = 0; x < 144; x++) { const s = ((143 - y) * 144 + x) * 4, d = (y * 144 + x) * 4; for (let k = 0; k < 3; k++) { const v = THREE.DataUtils.fromHalfFloat(px[s + k]); im.data[d + k] = 255 * Math.pow(v / (1 + v * .25), 1 / 2.2); } im.data[d + 3] = 255 * Math.min(1, THREE.DataUtils.fromHalfFloat(px[s + 3])); } canvas.getContext('2d').putImageData(im, 0, 0); if (own) g.removeFromParent(); else discard(g);
     }).catch(e => console.warn(id, e.message)).finally(() => { this.shooting = false; });
   }
 }

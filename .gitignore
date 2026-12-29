@@ -3,3 +3,5 @@ __pycache__/
 tools/
 .queues-*
 opensubtitles-key.txt
+.reports-*
+github-key.txt

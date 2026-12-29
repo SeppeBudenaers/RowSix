@@ -1,4 +1,4 @@
-// Every sound besides the film itself, synthesised on the spot. Only the car horns are recordings.
+// Every sound besides the film itself, synthesised on the spot. Only the car horns and the cheering crowd are recordings.
 let ac, master, noise;
 const loops = {};
 
@@ -10,7 +10,7 @@ export function startAudio() {
   const d = noise.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 
-  for (const model in VOICES) tape(model);
+  for (const model in VOICES) tape(model); record('crowd');
   // Projector: a filtered whir chopped 24 times a second.
   loops.projector = loop([['bandpass', 1500, 1.2]], 24, 0.75);
   loops.lobby = loop([['lowpass', 420, 0.4], ['highpass', 110, 0.3]], 0.23, 0.35);
@@ -48,6 +48,13 @@ function hiss(dur, vol, type, f0, f1 = f0, q = 1, delay = 0) {
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + Math.min(.01, dur / 4)); g.gain.exponentialRampToValueAtTime(.0005, t + dur);
   s.connect(b).connect(g).connect(master); s.start(t, Math.random() * 2, dur + .05);
 }
+/** Noise that holds on before it fades. */
+function breath(dur, vol, f0, f1, q) {
+  const t = ac.currentTime, s = ac.createBufferSource(), b = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noise; s.loop = true; b.type = 'bandpass'; b.Q.value = q;
+  b.frequency.setValueAtTime(f0, t); b.frequency.linearRampToValueAtTime(f1, t + dur * .25); b.frequency.linearRampToValueAtTime(f0 * .92, t + dur);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .06); g.gain.linearRampToValueAtTime(vol * .8, t + dur * .65); g.gain.linearRampToValueAtTime(0, t + dur);
+  s.connect(b).connect(g).connect(master); s.start(t, Math.random()); s.stop(t + dur + .02);
+}
 function tone(f0, f1, dur, vol, type = 'sine', delay = 0) {
   const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
   o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
@@ -81,6 +88,22 @@ function blast(seconds, model) {
   };
   last(seconds); return last;
 }
+/** Two blades of light that hit each other: a crack, then a hard electric buzz that spits and dies away. No two sound the same. */
+let bite;
+function clash() {
+  const t = ac.currentTime, long = .62 + Math.random() * .25, f = 82 + Math.random() * 26, out = ac.createGain(), body = ac.createGain(), spit = ac.createGain(), hard = ac.createWaveShaper(), high = ac.createBiquadFilter(), voice = ac.createBiquadFilter();
+  bite ??= Float32Array.from({ length: 1024 }, (_, i) => Math.tanh((i / 511.5 - 1) * 7)); hard.curve = bite; high.type = 'highpass'; high.frequency.value = 150; voice.type = 'peaking'; voice.Q.value = 1.4; voice.gain.value = 13; voice.frequency.setValueAtTime(2900, t); voice.frequency.exponentialRampToValueAtTime(620, t + long);
+  for (const [k, vol] of [[1, .5], [1.013, .5], [2.98, .22], [7.03, .12]]) { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f * k * 1.7, t); o.frequency.exponentialRampToValueAtTime(f * k, t + .09); g.gain.value = vol; o.connect(g).connect(body); o.start(t); o.stop(t + long + .05); }
+  const n = ac.createBufferSource(), ng = ac.createGain(); n.buffer = noise; ng.gain.value = .16; n.connect(ng).connect(body); n.start(t, Math.random() * 2, long + .05);
+  // It spits: the loudness jumps about, some sixty times a second.
+  for (let i = 0, at = 0; at < long; i++, at += .009 + Math.random() * .016) spit.gain.setValueAtTime(at < .05 ? 1 : Math.random() < .3 ? .15 : .45 + Math.random() * .55, t + at);
+  out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.2, t + .004); out.gain.exponentialRampToValueAtTime(.11, t + long * .55); out.gain.exponentialRampToValueAtTime(.0005, t + long);
+  body.connect(hard).connect(high).connect(voice).connect(spit).connect(out).connect(master);
+  hiss(.05, .38, 'highpass', 2600, 5200); hiss(.3, .13, 'bandpass', 5200, 1500, 1.2); tone(190, 52, .2, .3);
+}
+/** Other recordings, by name. */
+const taken = {}, record = async name => { try { const r = await fetch(`/sounds/${name}.wav`); if (r.ok) taken[name] = await ac.decodeAudioData(await r.arrayBuffer()); } catch { /* then it stays quiet */ } };
+function replay(name, vol, delay = 0) { if (!taken[name]) return false; const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = taken[name]; g.gain.value = vol; s.connect(g).connect(master); s.start(ac.currentTime + delay); return true; }
 const horns = {};
 /** A horn somebody holds down: sounds for this many seconds more. 0 lets go. */
 export function horn(id, seconds) {
@@ -115,6 +138,8 @@ const sounds = {
     for (let i = 0; i < 9; i++) hiss(1.5 + Math.random(), .15, 'bandpass', 420 + Math.random() * 500, 620 + Math.random() * 700, 1.4, i * .4); for (let i = 0; i < 14; i++) { const f = 170 + Math.random() * 260; tone(f, f * (1.15 + Math.random() * .5), .5 + Math.random() * .6, .025, 'sawtooth', Math.random() * 2.6); }
     for (const d of [.3, 1.3, 2.5]) { tone(1500, 2500, .22, .05, 'sine', d); tone(2500, 1700, .3, .05, 'sine', d + .2); } for (let i = 0; i < 90; i++) hiss(.035, .1 + Math.random() * .1, 'bandpass', 1300 + Math.random() * 2600, 1000, 2.2, .5 + Math.random() ** 1.3 * 4.8); for (let i = 0; i < 34; i++) hiss(.05, .12, 'bandpass', 1000 + Math.random() * 800, 900, 1.2, .2 + i * .1 + Math.random() * .06);
   },
+  // The party in the chat: people who really cheer, and popcorn all over the place.
+  cheer: () => { if (!replay('crowd', .6)) return sounds.riot(); for (let i = 0; i < 70; i++) hiss(.035, .08 + Math.random() * .08, 'bandpass', 1300 + Math.random() * 2600, 1000, 2.2, .5 + Math.random() ** 1.3 * 5); },
   giggle: () => { for (let i = 0; i < 7; i++) tone(620 + i % 2 * 160 + i * 25, 900 + i * 30, .09, .09, 'triangle', i * .105); },
   creak: () => { for (let i = 0; i < 9; i++) tone(210 + Math.random() * 90, 260 + i * 18, .06, .035, 'sawtooth', i * .055); hiss(.3, .12, 'lowpass', 400, 130); },
   power: () => { tone(80, 640, 1.3, .12, 'sawtooth'); tone(523, 523, .5, .09, 'triangle', 1.1); tone(784, 784, .9, .09, 'triangle', 1.25); },
@@ -125,13 +150,16 @@ const sounds = {
   bot: () => { for (let i = 0; i < 6; i++) { const f = 500 + Math.random() * 1300; tone(f, f * (Math.random() > .5 ? 1.6 : .6), .09, .07, 'triangle', i * .11); } },
   coin: () => { tone(988, 988, .08, .1, 'square'); tone(1319, 1319, .35, .1, 'square', .08); },
   clap: () => { for (let i = 0; i < 12; i++) hiss(.05, .16, 'bandpass', 1100 + Math.random() * 700, 900, 1.2, i * .11 + Math.random() * .05); },
+  // "Shhh": breath through the teeth. From a hint to the whole row turning round.
+  shush: (n = 0) => { const d = [.5, .85, 1.3][n], v = [.34, .56, .82][n]; breath(d, v, 2500, 3300, 1.1); breath(d * .94, v * .5, 5200, 6000, .8); },
   ring: () => { for (const d of [0, .55]) for (let i = 0; i < 9; i++) { tone(1180, 1180, .04, .06, 'triangle', d + i * .042); tone(1480, 1480, .04, .05, 'triangle', d + i * .042 + .02); } },
   line: () => { tone(425, 425, 1.4, .05); },
   award: () => { [0, 4, 7, 12].forEach((n, i) => tone(hz(15 + n), hz(15 + n), i > 2 ? .9 : .16, .07, 'triangle', i * .09)); },
   snap: () => { hiss(.05, .7, 'bandpass', 2300, 1500, 2); hiss(.2, .16, 'bandpass', 1300, 700, 1, .03); tone(62, 34, 2.6, .34, 'sine', .25); },
   dust: () => hiss(2.6, .11, 'highpass', 2600, 5200, .7),
   ignite: () => { tone(60, 132, .5, .11, 'sawtooth'); hiss(.4, .2, 'bandpass', 500, 2600, 1.5); tone(98, 98, 5, .035, 'sawtooth', .35); tone(101, 100, 5, .035, 'sawtooth', .35); },
-  swish: () => { tone(96, 150, .16, .09, 'sawtooth'); tone(150, 92, .22, .08, 'sawtooth', .14); },
+  clash,
+  swish: () => { tone(96, 150, .16, .15, 'sawtooth'); tone(150, 92, .24, .14, 'sawtooth', .14); },
   patter: () => { for (let i = 0; i < 26; i++) tone(330 + i % 2 * 60, 230, .05, .05, 'square', i * .16); for (let i = 0; i < 5; i++) { const f = 700 + Math.random() * 500; tone(f, f * 1.5, .12, .07, 'triangle', i * .8); } },
   fall: () => { tone(620, 70, 1.1, .12, 'triangle'); hiss(1.1, .2, 'bandpass', 2400, 180, 1); },
   hum: () => { tone(120, 119, 4.4, .035, 'sawtooth'); tone(240, 239, 4.4, .012, 'square'); },

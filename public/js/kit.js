@@ -254,6 +254,9 @@ export function instanced(geometry, material, spots, shadow = true) {
   return m;
 }
 
+/** A number from 0 to 1 that is the same for everybody: number `n` of draw `k`. */
+export const luck = (n, k) => { let h = Math.imul(n | 0, 374761393) + Math.imul(k, 668265263) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
+
 /** For the level editor: everything built between `open` and the function it returns hangs together and can be moved, with its
  * shapes, lamps, seats, walls and what you can do there. `piece` does the same for one function. */
 export function pieces(r, b, group, prefix = '') {

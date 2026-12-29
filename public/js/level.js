@@ -133,7 +133,7 @@ export class Level {
   /** Places a thing, or changes it. The shapes are only made again if they have to be. */
   put(item, quiet) {
     const t = this.things.get(item.id), r = this.rooms[item.zone]; if (!r) return;
-    if (t?.fixed) { this.items.set(item.id, item); this.move(t, item); t.group.visible = !item.gone; if (!quiet) this.settle(item.zone); return; }
+    if (t?.fixed) { this.items.set(item.id, item); this.fixed.get(item.id).tune?.(item.set); this.move(t, item); t.group.visible = !item.gone; if (!quiet) this.settle(item.zone); return; }
     const key = JSON.stringify([item.model, item.zone, item.set, this.stamp(item)]); let zone = null;
     if (t && t.key === key) this.move(t, item); else {
       if (t) { zone = t.zone; this.drop(t); }
@@ -148,13 +148,13 @@ export class Level {
   stamp(i) { const m = this.lib.models[i.model], set = { ...(m && !m.file ? defaults(m) : {}), ...i.set }; return [m?.file ? this.lib.when[m.file] : this.lib.when[i.model + '.json'], ...Object.values(set).map(v => this.lib.when[v]).filter(Boolean)]; }
   move(t, i) { t.group.position.set(...i.at); t.group.rotation.set(...i.turn.map(v => v * RAD), 'YXZ'); t.group.scale.set(...(i.size || [1, 1, 1])); t.group.updateMatrix(); }
   drop(t) { discard(t.group); this.things.delete(t.id); }
-  remove(id, quiet) { const t = this.things.get(id), i = this.items.get(id); this.items.delete(id); if (!t) return; if (t.fixed) { const f = this.fixed.get(id); this.move(t, f.home); t.group.visible = true; } else this.drop(t); if (!quiet) this.settle(t.zone || i.zone); }
+  remove(id, quiet) { const t = this.things.get(id), i = this.items.get(id); this.items.delete(id); if (!t) return; if (t.fixed) { const f = this.fixed.get(id); f.tune?.(); this.move(t, f.home); t.group.visible = true; } else this.drop(t); if (!quiet) this.settle(t.zone || i.zone); }
   /** The files changed: shows the level as it is there now. */
   async again() { const was = this.lib; await this.read(); const now = new Set(this.lib.items.map(i => i.id)); for (const id of [...this.items.keys()]) if (!now.has(id)) this.remove(id, true); for (const i of this.lib.items) this.put(i, true); for (const r of Object.values(this.rooms)) this.settle(r.name); return JSON.stringify(was.room) !== JSON.stringify(this.lib.room); }
 
   /** Works out for one room where everything ended up: seats, lamps, walls, floors, and what F does. */
   settle(zone) {
-    const r = this.rooms[zone], add = { lamps: [], seats: [], interact: [], colliders: [], floors: [] }; r.group.updateMatrixWorld(true); if (zone === 'lobby') r.dancer = null;
+    const r = this.rooms[zone]; r.before?.(); const add = { lamps: [], seats: [], interact: [], colliders: [], floors: [] }; r.group.updateMatrixWorld(true); if (zone === 'lobby') r.dancer = null;
     for (const t of this.things.values()) {
       if (t.zone !== zone || !t.group.visible) continue; const i = this.items.get(t.id) || t, f = this.fixed.get(t.id), at = matrixOf(i.at ? i : f.home); if (f) at.multiply(f.undo);
       const spot = (x, y, z) => V(x, y, z).applyMatrix4(at), e = at.elements, yaw = Math.atan2(e[8], e[10]);

@@ -1,7 +1,7 @@
 // The Character app on the tablet: your figure on a turntable, with everything it can wear beside it.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { COLORS, SKIN, HAIR_COLORS, OUTFITS, HAIRS, BEARDS, HATS, GLASSES, figure, wear, surprise } from './looks.js';
+import { COLORS, SKIN, HAIR_COLORS, OUTFITS, HAIRS, BEARDS, HATS, GLASSES, HOUSES, houseOf, figure, wear, surprise } from './looks.js';
 
 const named = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v.name || v]));
 // swatches: [slot, { value: css colour }, title]; cards: [slot, { value: name }, close-up of the head]
@@ -53,8 +53,8 @@ export function characterApp(root, { get, set }) {
   }
 
   const dressed = (look, slot, k) => slot === 'outfit' ? wear(look, k) : { ...look, [slot]: k };
-  function choose(look) { set(look); rebuild(); mark(); }
-  function mark() { const look = get(); for (const b of box.querySelectorAll('[data-slot]')) b.setAttribute('aria-pressed', look[b.dataset.slot] === b.dataset.value); pictures(); }
+  function choose(look) { set(look); rebuild(); if (tab === 'Outfit' && houses !== (look.outfit === 'school')) row().scrollIntoView({ block: 'nearest' }); mark(); }
+  function mark() { const look = get(); for (const b of box.querySelectorAll('[data-slot]')) b.setAttribute('aria-pressed', (houses && b.dataset.slot === 'color' ? houseOf(look.color) : look[b.dataset.slot]) === b.dataset.value); pictures(); }
   /** Cards show the choice on you, so they are taken again when the rest of you changes. */
   function pictures() {
     const look = get(); queue = [];
@@ -63,12 +63,18 @@ export function characterApp(root, { get, set }) {
       const key = JSON.stringify(l); if (b.shot !== key) queue.push({ canvas: b.firstChild, look: l, close, key });
     }
   }
+  const button = (s, v, cls) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.dataset.slot = s; b.dataset.value = v; b.onclick = () => choose(dressed(get(), s, v)); return b; };
+  /** The colours above the cards. In the school uniform they are its four houses, by name. */
+  let houses = false;
+  function row() {
+    houses = tab === 'Outfit' && get().outfit === 'school'; const [slot, colors, title] = houses ? ['color', Object.fromEntries(Object.entries(HOUSES).map(([k, h]) => [k, h[1]])), 'House'] : TABS[tab].swatches, el = document.createElement('div'); el.className = 'swatches'; el.role = 'group'; el.ariaLabel = title;
+    el.append(...Object.entries(colors).map(([k, css]) => { const b = button(slot, k, houses ? 'house' : 'swatch'); b.style.setProperty('--c', css); if (houses) { b.style.setProperty('--d', HOUSES[k][2]); b.textContent = HOUSES[k][0]; } else b.title = b.ariaLabel = label(slot, k); return b; }));
+    const old = box.querySelector('.swatches'); if (old) old.replaceWith(el); return el;
+  }
   function build() {
-    const { swatches: [slot, colors, title], cards } = TABS[tab]; for (const c of chips.children) c.setAttribute('aria-pressed', c.textContent === tab);
-    const button = (s, v, cls) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.dataset.slot = s; b.dataset.value = v; b.onclick = () => choose(dressed(get(), s, v)); return b; };
-    const row = document.createElement('div'); row.className = 'swatches'; row.role = 'group'; row.ariaLabel = title; row.append(...Object.entries(colors).map(([k, css]) => { const b = button(slot, k, 'swatch'); b.style.setProperty('--c', css); b.title = b.ariaLabel = label(slot, k); return b; }));
+    const { cards } = TABS[tab]; for (const c of chips.children) c.setAttribute('aria-pressed', c.textContent === tab);
     const grids = cards.map(([s, names, close]) => { const g = document.createElement('div'); g.className = 'wear'; g.append(...Object.entries(names).map(([k, name]) => { const b = button(s, k, 'card'), c = document.createElement('canvas'); c.width = c.height = SHOT; b.dataset.close = close; b.append(c, name); return b; })); return g; });
-    box.replaceChildren(row, ...grids); box.scrollTop = 0; mark();
+    box.replaceChildren(); box.append(row(), ...grids); box.scrollTop = 0; mark();
   }
 
   chips.replaceChildren(...Object.keys(TABS).map(t => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.onclick = () => { tab = t; build(); }; return b; }));
