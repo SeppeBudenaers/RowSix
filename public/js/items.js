@@ -150,7 +150,7 @@ export function station(room, group, kind, x, y, z, { row = 3, gap = .24, turn =
 const BITS = { corn: { n: 1800, g: () => kernels(true), m: () => [corn] }, chip: { n: 200, g: chipGeo, c: [0xe2a13c] }, sweet: { n: 360, g: () => new THREE.SphereGeometry(.012, 12, 8), c: [0xd81e3a, 0xf6b400, 0x2fa84f, 0x2c6fd6, 0xe85f9c, 0xf07a1c] }, soda: { n: 400, g: () => new THREE.SphereGeometry(.009, 8, 6), c: [0x3a1408], wet: true }, shake: { n: 400, g: () => new THREE.SphereGeometry(.011, 8, 6), c: [0xe9b7c6], wet: true } };
 const tint = new THREE.Color(), STEP = 1 / 90, G = 9.81, X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), Q = new THREE.Quaternion(), O = new THREE.Object3D();
 
-const STORM = 4200;
+const STORM = 7000;
 export class Toss {
   constructor(scene, world) {
     this.scene = scene; this.w = world; this.bodies = []; this.left = 0; this.pools = {}; this.clock = 0;
@@ -173,7 +173,7 @@ export class Toss {
       // Half goes up at once, the rest follows for a few seconds. Lower ceilings get flatter throws.
       for (let k = 0; k < 9; k++) { up = (q.y - p.y) / T + G * T / 2; if (p.y + up * up / 2 / G < top) break; T *= .88; }
       const late = i < n * .45 ? Math.random() * .45 : .4 + Math.random() ** 1.5 * 4.6;
-      S.bits[S.next] = { p, q, vx: (q.x - p.x) / T, vy: up, vz: (q.z - p.z) / T, T, t: -late, end: 13 + Math.random() * 7, a: Math.random() * 6, w: 5 + Math.random() * 12, s: .9 + Math.random() * .45 }; S.next = (S.next + 1) % STORM; S.mesh.count = Math.max(S.mesh.count, S.next || STORM);
+      S.bits[S.next] = { p, q, vx: (q.x - p.x) / T, vy: up, vz: (q.z - p.z) / T, T, t: -late, end: 13 + Math.random() * 7, a: Math.random() * 6, w: 5 + Math.random() * 12, s: 1.15 + Math.random() * .6 }; S.next = (S.next + 1) % STORM; S.mesh.count = Math.max(S.mesh.count, S.next || STORM);
     }
     S.mesh.visible = true;
   }

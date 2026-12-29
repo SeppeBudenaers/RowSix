@@ -239,8 +239,8 @@ function jockey() {
     if (!seats.length) return ground(wide(LOBBY.x * 1.9), wide(LOBBY.z * 1.9));
     const s = any(seats).world; if (R() < .3) return new THREE.Vector3(s.x + wide(.36), s.y + (zone === 'drivein' ? .66 : .54), s.z + wide(.3)); const x = s.x + wide(3), z = s.z + wide(3); return inside(zone, x, z, -.3) ? ground(x, z) : ground(s.x, s.z);
   };
-  toss.storm(from, to, low ? 1500 : 3600);
-  for (let i = 0; i < 14; i++) setTimeout(() => { if (me.zone !== zone) return; const p = from(), q = to(), T = 1.2; toss.throw('popcorn', p, new THREE.Vector3((q.x - p.x) / T, Math.min(6.5, (q.y - p.y) / T + 5.9), (q.z - p.z) / T).clampLength(0, 13), new THREE.Vector3(wide(14), wide(14), wide(14)), `jockey-${performance.now()}-${i}`, 'crowd', .8, 0); }, R() * 2200);
+  toss.storm(from, to, low ? 1800 : 6500);
+  for (let i = 0; i < 20; i++) setTimeout(() => { if (me.zone !== zone) return; const p = from(), q = to(), T = 1.2; toss.throw('popcorn', p, new THREE.Vector3((q.x - p.x) / T, Math.min(6.5, (q.y - p.y) / T + 5.9), (q.z - p.z) / T).clampLength(0, 13), new THREE.Vector3(wide(14), wide(14), wide(14)), `jockey-${performance.now()}-${i}`, 'crowd', .8, 0); }, R() * 2200);
   for (const p of here) { p.cheer = 3.5; p.fling = 1; } gesture.kick = 1; sfx.play('riot');
 }
 /** The horn of the car you drive: everybody at the drive-in hears it. */
