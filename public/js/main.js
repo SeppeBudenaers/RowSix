@@ -68,7 +68,7 @@ function build() {
     for (const s of r.seats) { s.world = g.localToWorld(new THREE.Vector3(s.x, s.y, s.z)); s.yaw = v.rot; }
   }
   // The secrets hang their own things in the rooms, before anything is counted or photographed.
-  secrets = eggs({ scene, camera, rooms, foyer, me, people, keys, sfx, note, post, now, near, toss: () => toss, id: () => myId, found: id => awards.found(id), complete: () => awards.complete, prop: n => actions.prop(n), lock: v => { gameLock = v; }, walking: () => mode === 'walk', filled: () => fill, playing: () => !!shows[me.zone]?.playing, show: () => show, state: () => shows[me.zone],
+  secrets = eggs({ scene, camera, rooms, foyer, me, people, keys, sfx, note, post, now, near, toss: () => toss, id: () => myId, found: id => awards.found(id), complete: () => awards.complete, prop: n => actions.prop(n), lock: v => { gameLock = v; }, walking: () => mode === 'walk', editing: () => mode === 'edit', filled: () => fill, playing: () => !!shows[me.zone]?.playing, show: () => show, state: () => shows[me.zone],
     kick: () => { gesture.kick = 1; me.pitch = clamp(me.pitch + .06, -1.45, 1.45); }, drop: () => hold(null), spill: k => { me.load *= k; inHand()?.userData.fill?.(me.load); }, storm: (from, to, n) => toss.storm(from, to, low ? n / 3 | 0 : n) });
   rooms.starship.code = STAR_CODE; for (const s of rooms.drivein.seats) if (!s.world) { s.world = rooms.drivein.group.localToWorld(new THREE.Vector3(s.x, s.y, s.z)); s.yaw = rooms.drivein.rot; }
   level.open(); layout(); built = true;
@@ -864,7 +864,7 @@ function chooseFilm() {
   if (me.zone !== 'drivein') sfx.hush();
   if (want !== filmRoom) { filmRoom = want; if (clip) { show.loaded = null; show.enter(want, clip.state, clip.screen, clip.group); } else if (want && shows[want]) show.enter(want, shows[want], rooms[want].screen, rooms[want].group); else show.leave(); }
   if (filmRoom && !show.state && shows[filmRoom]) show.enter(filmRoom, shows[filmRoom], rooms[filmRoom].screen, rooms[filmRoom].group);
-  if (clip) return show.setVolume(volume * (ducked ? .12 : me.zone !== 'lobby' ? 1 : clamp(1.15 - camera.position.distanceTo(clip.group.position) / 32, .3, 1)) * (secrets.below.on ? .1 : 1));
+  if (clip) return show.setVolume(volume * (ducked ? .12 : me.zone !== 'lobby' ? 1 : clamp(1.15 - camera.position.distanceTo(clip.group.getWorldPosition(new THREE.Vector3())) / 32, .3, 1)) * (secrets.below.on ? .1 : 1));
   const open = foyer.doors[filmRoom]?.open ?? 0;
   show.setVolume(ducked ? volume * .12 : me.zone !== 'lobby' ? volume * (secrets.below.on ? .1 : 1) : filmRoom ? volume * clamp(1 - d / 9) * (.12 + open * .4) : 0);
 }

@@ -267,3 +267,11 @@ export function pieces(r, b, group, prefix = '') {
   };
   const piece = (id, name, x, z, ry, build, more) => { const close = open(id, name, x, z, ry, more); build(); close(); }; piece.open = open; return piece;
 }
+/** The same for something that is already made: `group` hangs in the room and moves as a whole. `more` says what comes along. */
+export function movable(r, id, name, group, more = {}) {
+  (r.pieces ??= []).push({ id: `fixed-${id}`, name, at: group.position.toArray().map(v => Math.round(v * 1e3) / 1e3 + 0), turn: [0, Math.round(group.rotation.y * 18000 / Math.PI) / 100 + 0, 0], group, lamps: [], solids: [], interact: [], seats: [], ...more }); return group;
+}
+/** A place to turn and move around, for things made in the measures of the room: what goes into `inner` stays where it was. */
+export function hung(parent, x, y, z, ry = 0) {
+  const pivot = new THREE.Group(), inner = new THREE.Group(); pivot.position.set(x, y, z); pivot.rotation.set(0, ry, 0, 'YXZ'); pivot.updateMatrix(); inner.matrix.copy(pivot.matrix).invert(); inner.matrix.decompose(inner.position, inner.quaternion, inner.scale); pivot.add(inner); parent.add(pivot); return { pivot, inner };
+}

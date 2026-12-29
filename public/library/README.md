@@ -34,7 +34,11 @@ One thing per line:
   line it is where it was. In the halls: `fixed-imax-row-a-left` (rows a to l, `left` or `right`), `fixed-imax-speaker-1-left`,
   `fixed-imax-letters-left`, `fixed-imax-railing-left`; `fixed-palace-row-a-left` (a to h), `fixed-palace-niche-1-left`,
   `fixed-palace-box-low-left`, `fixed-palace-chandelier`; `fixed-starship-row-a-left` (a to h), `-helm`, `-chart`, `-phone`,
-  `-robot`, `-eye`, `-screen-1` to `10`; `fixed-drivein-car-1` to `12`, `-snack-bar`, `-sign`.
+  `-robot`, `-eye`, `-screen-1` to `10`; `fixed-drivein-car-1` to `12`, `-snack-bar`, `-sign`. The exit signs: `fixed-imax-exit`,
+  `fixed-palace-exit` and `fixed-drivein-exit`.
+- The easter eggs too: `fixed-phone`, `fixed-shelf`, `fixed-roll` (the screen that comes down), `fixed-shark-1` to `16` (its route),
+  `fixed-starship-ducks`, `fixed-drivein-overtime-1` to `4` (where the time machine can stand), `fixed-drivein-slime-1` to `14`,
+  `fixed-drivein-clock-tower`, `-banner-1955` and `-pennants`.
 
 `room` holds the size of Room 5 (`w`, `d`, `h`), the screen (`screen` is its width, `up` its height above the floor), the
 materials and the light. While the editor is open, let the editor write this file.

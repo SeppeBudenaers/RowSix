@@ -1,7 +1,7 @@
 // The secrets of the building. Everybody sees them at the same moment: what somebody sets off travels as a prop or as a
 // line in the chat, and what comes by itself goes by the clock that all visitors share.
 import * as THREE from 'three';
-import { Builder, mat, mats, neon, glowMat, canvasTex, textTex, plane, instanced, cushion, clamp, damp, GLOW, holeMat } from './kit.js';
+import { Builder, mat, mats, neon, glowMat, canvasTex, textTex, plane, instanced, cushion, clamp, damp, GLOW, holeMat, movable, hung } from './kit.js';
 import { lamp } from './lamps.js';
 import { MOON, GAP } from './lobby.js';
 import { dancer } from './posters.js';
@@ -34,6 +34,17 @@ export function eggs(w) {
   /** Seconds since it began, or -1 while it is not there. */
   const round = (k, busy) => { const T = w.now() + E.skew, n = Math.floor(T / SLOT), t = T - startOf(k, n); return t >= 0 && t < LONG[k] && turnOf(k, n, busy) ? t : -1; };
   const sees = (p, reach, k = .8) => { const d = p.clone().sub(camera.position), l = d.length(); return l < reach && d.divideScalar(l).dot(camera.getWorldDirection(V(0, 0, 0))) > k; };
+
+  /* ---------------------------------------------------------------- For the level editor: where the secrets are */
+  // Whoever edits sees ghosts of what is not there now. Nobody else does, and nothing of it is in the way.
+  const ghost = new THREE.MeshBasicMaterial({ color: 0x7ce8ff, transparent: true, opacity: .45, depthWrite: false }), ghosts = [], routes = [], thread = new THREE.LineBasicMaterial({ color: 0x7ce8ff, transparent: true, opacity: .8 });
+  /** A path through points that can each be moved or hidden. Returns what gives the curve, or null with fewer than two left. */
+  function route(r, id, name, points, on, about) {
+    const spots = points.map((p, i) => { const g = new THREE.Group(), m = new THREE.Mesh(new THREE.SphereGeometry(i ? .13 : .24, 20, 14), ghost); m.position.y = on === 'floor' ? .15 : 0; m.visible = false; ghosts.push(m); g.add(m); g.position.copy(p); r.group.add(g); return movable(r, `${id}-${i + 1}`, `${name}, point ${i + 1}`, g, { egg: true, route: name, on, about }); });
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 201 }, () => V(0, 0, 0))), thread); line.visible = false; line.frustumCulled = false; r.group.add(line); let key = null, curve = null;
+    const now = () => { const l = spots.filter(g => g.visible).map(g => g.position), k = l.map(p => p.toArray().join()).join(' '); if (k === key) return curve; key = k; curve = l.length > 1 ? new THREE.CatmullRomCurve3(l.map(p => p.clone()), false, 'centripetal') : null; if (curve) line.geometry.setFromPoints(curve.getPoints(200)); return curve; };
+    routes.push([line, now]); return now;
+  }
 
   /* ---------------------------------------------------------------- Snap: half of everything turns to dust */
   const dustMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: { value: 0 } }, vertexShader: 'attribute vec3 go; attribute float born; attribute vec3 tint; uniform float t; varying vec3 c; varying float a; void main(){ float k = max(0.,t-born); vec3 p = position+go*k+vec3(sin(k*3.+position.y*5.)*.12*k,.12*k*k,0.); c = tint; a = step(born,t)*smoothstep(2.6,.4,k); vec4 m = modelViewMatrix*vec4(p,1.); gl_Position = projectionMatrix*m; gl_PointSize = min(9.,26./-m.z)*(1.-k*.2); }', fragmentShader: 'varying vec3 c; varying float a; void main(){ if (a < .01 || length(gl_PointCoord-.5) > .5) discard; gl_FragColor = vec4(c,a); }' });
@@ -125,11 +136,12 @@ export function eggs(w) {
     const k = new Builder(tray); k.box(steel, .5, .02, .2, 0, 1.1, .16, { round: .006 }); k.flush(); for (const [s2, col] of [[-1, 0xff1a1a], [1, 0x1f5cff]]) { const m = mat(col, .15, 0, { emissive: col, emissiveIntensity: 1.1 }), pill = new THREE.Mesh(new THREE.CapsuleGeometry(.024, .05, 8, 18), m); pill.position.set(s2 * .15, 1.15, .17); pill.rotation.z = 1.2; tray.add(pill); }
   }
   let offer = 0, answered = -99, rang = 0; const clockS = () => performance.now() / 1000;
-  const onPhone = (x, y, z) => ({ x: PX - z, y, z: PZ + x });
+  const onPhone = (x, y, z) => ({ x: PX - z, y, z: PZ + x }), calls = foyer.interact.length;
   foyer.interact.push({ ...onPhone(0, 1.55, .1), box: [.2, .5, .4], reach: 2.4, label: () => clockS() < offer ? null : round('ring') >= 0 && clockS() - answered > 20 ? 'Answer the phone' : 'Pick up the phone', act: a => {
     if (round('ring') < 0 || clockS() - answered < 20) { a.sound('line'); a.say('Only a dial tone. It rings when it wants to.'); return; }
     answered = clockS(); offer = answered + 25; a.sound('drop'); w.note('You have questions. I have two pills. Blue: you go and sit down, and it was all a film. Red: I show you what this place is made of.', 'The phone'); } });
   for (const [s, color] of [[-1, 'red'], [1, 'blue']]) foyer.interact.push({ ...onPhone(s * .15, 1.15, .17), reach: 2.4, label: () => clockS() < offer ? `Take the ${color} pill` : null, act: a => { offer = 0; a.sound('gulp'); if (color === 'red') { a.prop('pill:red'); w.found('pill'); } else { blink = 1; w.note('You feel like sitting down. The film is about to start, probably.'); } } });
+  movable(foyer, 'phone', 'Telephone', phone, { egg: true, on: 'wall', lift: 1.5, interact: foyer.interact.slice(calls), about: 'Rings now and then. Whoever answers may choose a pill.' });
   let blink = 0; foyer.props.pill = () => { start('code'); };
 
   /* ---------------------------------------------------------------- Something under the floor */
@@ -137,14 +149,14 @@ export function eggs(w) {
     const s = new THREE.Shape(); s.moveTo(-.42, 0); s.quadraticCurveTo(-.16, .5, .3, .66); s.quadraticCurveTo(.16, .3, .34, 0); fin.add(new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: .03, bevelEnabled: true, bevelSize: .025, bevelThickness: .025, bevelSegments: 4, curveSegments: 20 }).translate(0, -.03, -.015).rotateY(-Math.PI / 2), mat(0x46525d, .28, .1)));
   }
   // In between everything that stands in the hall: along the aisle, down the carpet, around, and away again.
-  const swim = E.swim = new THREE.CatmullRomCurve3([[-10.5, -.7], [-7.4, .2], [-5.4, 2.4], [-3.4, 5.6], [-.6, 5.8], [.4, 3], [.2, -.6], [1, -3.8], [3.6, -5.6], [6.2, -3.6], [6.8, -.2], [4.6, -.7], [.6, -.6], [-4, -.7], [-6.2, -2.6], [-9, -5.2]].map(([x, z]) => V(x, 0, z)), false, 'centripetal');
+  const swim = route(foyer, 'shark', 'Shark route', [[-10.5, -.7], [-7.4, .2], [-5.4, 2.4], [-3.4, 5.6], [-.6, 5.8], [.4, 3], [.2, -.6], [1, -3.8], [3.6, -5.6], [6.2, -3.6], [6.8, -.2], [4.6, -.7], [.6, -.6], [-4, -.7], [-6.2, -2.6], [-9, -5.2]].map(([x, z]) => V(x, 0, z)), 'floor', 'The fin swims along these points, from the large one to the last. Hide them all and there is no shark.');
   let swam = false, bit = 0, looked = 0;
   function shark(dt) {
-    const t = here('lobby') ? round('fin') : -1; if (t < 0) { if (swam) { swam = false; fin.visible = false; sfx.music(null); } return; }
+    const path = swim(), t = here('lobby') && path ? round('fin') : -1; if (t < 0) { if (swam) { swam = false; fin.visible = false; sfx.music(null); } return; }
     if (!swam) { swam = true; looked = 0; bit = 0; if (!left('dance') && !E.clip) sfx.music('deep'); }
     // It glides, then gives a few strokes: never quite the same speed, always nose first, leaning into its turns.
-    const at = q => clamp((q - 5) / 29 + Math.sin(q * .9) * .008), up = clamp(Math.min((t - 5) / 2.5, (34 - t) / 2)), u = at(t), p = swim.getPointAt(u), a = swim.getTangentAt(u), b = swim.getTangentAt(clamp(u + .02)), x = p.x, z = p.z, yaw = Math.atan2(-a.x, -a.z), bend = Math.atan2(a.z * b.x - a.x * b.z, a.x * b.x + a.z * b.z), stroke = .5 + .5 * Math.sin(t * .9 + 1);
-    fin.visible = up > 0; fin.position.set(x, -.75 * (1 - ease(up)) - .07 + Math.sin(t * .8) * .06, z); fin.rotation.set(0, yaw + Math.sin(t * 4.2) * .07 * stroke, clamp(bend * 1.6, -.3, .3), 'YXZ');
+    const at = q => clamp((q - 5) / 29 + Math.sin(q * .9) * .008), up = clamp(Math.min((t - 5) / 2.5, (34 - t) / 2)), u = at(t), p = path.getPointAt(u), a = path.getTangentAt(u), b = path.getTangentAt(clamp(u + .02)), x = p.x, z = p.z, yaw = Math.atan2(-a.x, -a.z), bend = Math.atan2(a.z * b.x - a.x * b.z, a.x * b.x + a.z * b.z), stroke = .5 + .5 * Math.sin(t * .9 + 1);
+    fin.visible = up > 0; fin.position.set(x, p.y - .75 * (1 - ease(up)) - .07 + Math.sin(t * .8) * .06, z); fin.rotation.set(0, yaw + Math.sin(t * 4.2) * .07 * stroke, clamp(bend * 1.6, -.3, .3), 'YXZ');
     if (up > .5 && sees(V(x, .4, z), 14, .75)) { looked += dt; if (looked > 1.2) w.found('shark'); } bit -= dt; if (up > .9 && bit < 0 && Math.hypot(me.pos.x - x, me.pos.z - z) < .9 && me.pos.y < .4 && !me.seat) { bit = 6; sfx.play('boom', .4); w.kick(); w.note('It took a bite. Out of your shoe, luckily.'); }
   }
 
@@ -175,14 +187,15 @@ export function eggs(w) {
 
   /* ---------------------------------------------------------------- Do not press F */
   const show = document.createElement('canvas'); show.width = 640; show.height = 360; const sg = show.getContext('2d'), st = new THREE.CanvasTexture(show); st.colorSpace = THREE.SRGBColorSpace; E.stage = show;
-  const roll = secret(foyer.group, new THREE.Group()), sheet = plane(new THREE.MeshBasicMaterial({ map: st }), 5.2, 2.925, 0, -1.4625, 0); sheet.material.color.setScalar(1.25); roll.add(sheet); { const b = new Builder(roll); b.cyl(mats.metal(0x2a2c31, .4), .07, .07, 5.5, 0, -2.75, 0, { rz: Math.PI / 2 }); b.flush(); } roll.position.set(0, 6.35, -4.2); let danced = 0;
+  const loft = new THREE.Group(); loft.position.set(0, 6.35, -4.2); foyer.group.add(loft); movable(foyer, 'roll', 'Screen that comes down', loft, { egg: true, on: 'air', about: 'Comes down when somebody presses F at the poster that says not to. That poster is an ordinary one, so you can hang it anywhere too.' });
+  const roll = secret(loft, new THREE.Group()), sheet = plane(new THREE.MeshBasicMaterial({ map: st }), 5.2, 2.925, 0, -1.4625, 0); sheet.material.color.setScalar(1.25); roll.add(sheet); { const b = new Builder(roll); b.cyl(mats.metal(0x2a2c31, .4), .07, .07, 5.5, 0, -2.75, 0, { rz: Math.PI / 2 }); b.flush(); } let danced = 0, shown = false;
   // In the entrance it is the real video, on YouTube's own player. It borrows the player from the rooms: their queues know nothing of it.
   const hole = new THREE.Mesh(sheet.geometry, holeMat()); hole.position.z = .002; hole.visible = false; roll.add(hole); let pressed = 0;
   let rest = 0; const ago = E.ago = {};
   function dancers() { E.clip = null; start('dance'); if (here('lobby') || !w.playing()) sfx.music('dance'); }
   function dance() {
-    if (left('dance') || E.clip) return; rest = clockS() + REST; if (here('lobby') || !w.playing()) w.found('dance'); if (!here('lobby') && w.playing()) return; if (!here('lobby') || !w.show()?.tubeReady) return dancers();
-    w.note('Look up, above the red carpet.'); sfx.music(null); E.clip = { group: roll, screen: { w: 5.2, y: -1.4625, z: 0 }, t0: performance.now() / 1000, seen: false, began: 0, state: { ids: [RICK], index: 0, t: 0, stamp: w.now(), playing: true, started: true, rev: 'roll' + ++pressed, clip: { fail: dancers, end: () => { E.clip = null; } } } };
+    if (left('dance') || E.clip || !loft.visible) return; rest = clockS() + REST; if (here('lobby') || !w.playing()) w.found('dance'); if (!here('lobby') && w.playing()) return; if (!here('lobby') || !w.show()?.tubeReady) return dancers();
+    w.note('Look up: a screen is coming down.'); sfx.music(null); E.clip = { group: roll, screen: { w: 5.2, y: -1.4625, z: 0 }, t0: performance.now() / 1000, seen: false, began: 0, state: { ids: [RICK], index: 0, t: 0, stamp: w.now(), playing: true, started: true, rev: 'roll' + ++pressed, clip: { fail: dancers, end: () => { E.clip = null; } } } };
   }
   /** A room that is watching YouTube gets it too: the server says since when, and holds the video for that long. Never a film of your own. */
   let inRoom = null;
@@ -199,25 +212,27 @@ export function eggs(w) {
     }
     const l = c.began ? RICK_FOR - (w.now() - c.state.stamp) : 9; if (l <= 0) { E.clip = null; return 0; } return ease(clamp(Math.min(age, l) * 1.6));
   }
-  foyer.props.dance = dance; foyer.interact.push({ get x() { return foyer.dancer?.x ?? 0; }, get y() { return foyer.dancer?.y ?? -50; }, get z() { return foyer.dancer?.z ?? 0; }, box: [1.2, 2, 1.2], reach: 2.8, label: () => left('dance') || E.clip ? null : 'Do not press this', act: a => { const m = Math.ceil((rest - clockS()) / 60); if (m > 0) a.say(`Already pressed. It needs ${m === 1 ? 'another minute' : `another ${m} minutes`} to recover.`); else a.prop('dance'); } });
+  foyer.props.dance = dance; foyer.interact.push({ get x() { return foyer.dancer?.x ?? 0; }, get y() { return foyer.dancer?.y ?? -50; }, get z() { return foyer.dancer?.z ?? 0; }, box: [1.2, 2, 1.2], reach: 2.8, label: () => left('dance') || E.clip || !loft.visible ? null : 'Do not press this', act: a => { const m = Math.ceil((rest - clockS()) / 60); if (m > 0) a.say(`Already pressed. It needs ${m === 1 ? 'another minute' : `another ${m} minutes`} to recover.`); else a.prop('dance'); } });
   function stage(t) {
     const v = E.clip ? video() : 0; if (E.clip) { roll.visible = true; hole.visible = E.clip.seen; sheet.visible = !hole.visible; for (const m of [sheet, hole]) { m.scale.y = Math.max(.01, v); m.position.y = -1.4625 * m.scale.y; } if (!danced) { danced = 1; sg.fillStyle = '#020203'; sg.fillRect(0, 0, 640, 360); st.needsUpdate = true; } return; }
-    hole.visible = false; sheet.visible = true; const l = left('dance'); roll.visible = l > 0; E.dancing = l > 0; if (!l) { danced = 0; return; } const k = clamp(Math.min((STAY.dance - l) * 1.6, l * 1.6)); sheet.scale.y = Math.max(.01, ease(k)); sheet.position.y = -1.4625 * sheet.scale.y; if (t - danced < 1 / 30) return; danced = t;
+    hole.visible = false; sheet.visible = true; const l = left('dance'); roll.visible = l > 0; E.dancing = l > 0; if (!l) { danced = 0; if (!w.editing()) { shown = false; return; } roll.visible = true; sheet.scale.y = 1; sheet.position.y = -1.4625; if (!shown) { shown = true; sg.fillStyle = '#20306e'; sg.fillRect(0, 0, 640, 360); sg.save(); sg.translate(320, 334); sg.scale(2.05, 2.05); dancer(sg, 0); sg.restore(); st.needsUpdate = true; } return; }
+    shown = false; const k = clamp(Math.min((STAY.dance - l) * 1.6, l * 1.6)); sheet.scale.y = Math.max(.01, ease(k)); sheet.position.y = -1.4625 * sheet.scale.y; if (t - danced < 1 / 30) return; danced = t;
     const beat = (STAY.dance - l) / .53, scene = Math.floor(beat / 8) % 3, g = sg; g.fillStyle = ['#20306e', '#7a2f4f', '#1f5a57'][scene]; g.fillRect(0, 0, 640, 360); g.strokeStyle = '#ffffff22'; g.lineWidth = 18; for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(320, 300, 110 + i * 62 + (beat % 1) * 8, Math.PI, 0); g.stroke(); } g.fillStyle = '#0000003d'; g.fillRect(0, 316, 640, 44);
     for (const [x, s, o] of scene === 1 ? [[150, 1.35, 0], [490, 1.35, 0], [320, 1.95, 1]] : scene === 2 ? [[110, 1.5, 0], [250, 1.5, 1], [390, 1.5, 0], [530, 1.5, 1]] : [[320, 2.05, 0]]) { g.save(); g.translate(x, 334); g.scale(s, s); dancer(g, beat / 2 + o); g.restore(); } st.needsUpdate = true;
   }
 
   /* ---------------------------------------------------------------- Eighty-eight, and the summer of 1955 */
-  const D = rooms.drivein, year = secret(D.group, new THREE.Group()), clockFace = canvasTex(512, 512, g => { g.fillStyle = '#f7edcf'; g.beginPath(); g.arc(256, 256, 250, 0, 7); g.fill(); g.strokeStyle = '#2a2018'; g.lineWidth = 16; g.beginPath(); g.arc(256, 256, 236, 0, 7); g.stroke(); for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; g.lineWidth = i % 3 ? 8 : 18; g.beginPath(); g.moveTo(256 + Math.sin(a) * 222, 256 - Math.cos(a) * 222); g.lineTo(256 + Math.sin(a) * 186, 256 - Math.cos(a) * 186); g.stroke(); } g.lineCap = 'round'; g.lineWidth = 22; g.beginPath(); g.moveTo(256, 256); g.lineTo(256 - 104, 256 - 60); g.stroke(); g.lineWidth = 13; g.beginPath(); g.moveTo(256, 256); g.lineTo(256 + 60, 256 + 178); g.stroke(); }); {
-    const b = new Builder(year), stone = mats.plaster(0xb9a78a), roofM = mat(0x5b4636, .8), gold = neon(0xffc56a, 2.2); // the town behind the fence
+  const D = rooms.drivein, year = secret(D.group, new THREE.Group()), town = hung(year, -25, 0, -56.5), banner = hung(year, 0, 17, -44), flags = hung(year, 0, 4, -23), clockFace = canvasTex(512, 512, g => { g.fillStyle = '#f7edcf'; g.beginPath(); g.arc(256, 256, 250, 0, 7); g.fill(); g.strokeStyle = '#2a2018'; g.lineWidth = 16; g.beginPath(); g.arc(256, 256, 236, 0, 7); g.stroke(); for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; g.lineWidth = i % 3 ? 8 : 18; g.beginPath(); g.moveTo(256 + Math.sin(a) * 222, 256 - Math.cos(a) * 222); g.lineTo(256 + Math.sin(a) * 186, 256 - Math.cos(a) * 186); g.stroke(); } g.lineCap = 'round'; g.lineWidth = 22; g.beginPath(); g.moveTo(256, 256); g.lineTo(256 - 104, 256 - 60); g.stroke(); g.lineWidth = 13; g.beginPath(); g.moveTo(256, 256); g.lineTo(256 + 60, 256 + 178); g.stroke(); }); {
+    const b = new Builder(town.inner), stone = mats.plaster(0xb9a78a), roofM = mat(0x5b4636, .8), gold = neon(0xffc56a, 2.2); // the town behind the fence
     b.box(stone, 16, 9, 6, -25, 0, -58).box(stone, 4.6, 19, 4.6, -25, 0, -56.5).geo(roofM, new THREE.ConeGeometry(3.6, 4, 4, 1).rotateY(Math.PI / 4), -25, 21, -56.5).box(roofM, 17, .6, 7, -25, 9, -58); for (let i = 0; i < 7; i++) if (i !== 3) b.box(gold, 1, 2.2, .05, -25 + (i - 3) * 2.2, 4.4, -54.98);
-    b.flush(false); const f = plane(new THREE.MeshBasicMaterial({ map: clockFace, transparent: true }), 3.7, 3.7, -25, 16, -54.17); f.material.color.setScalar(1.5); year.add(f);
+    b.flush(false); const f = plane(new THREE.MeshBasicMaterial({ map: clockFace, transparent: true }), 3.7, 3.7, -25, 16, -54.17); f.material.color.setScalar(1.5); town.inner.add(f);
     const sign = canvasTex(1400, 360, (g, W, H) => { g.fillStyle = '#c4272f'; g.fillRect(0, 0, W, H); g.strokeStyle = '#ffe9b8'; g.lineWidth = 14; g.strokeRect(22, 22, W - 44, H - 44); g.fillStyle = '#ffe9b8'; g.textAlign = 'center'; g.font = '400 150px Yellowtail'; g.fillText('Grand opening', W / 2, 170); g.font = '900 96px Urbanist'; g.fillText('SUMMER 1955   POPCORN 5 ¢', W / 2, 300, W - 110); }), m = new THREE.MeshBasicMaterial({ map: sign, side: THREE.DoubleSide }); m.color.setScalar(1.1);
-    year.add(plane(m, 9, 2.3, 0, 17, -44)); // above the screen
-    const pennants = [0xd8443c, 0xf6e7c1, 0x3a86a8].map(() => []); for (const x of [-15.3, 15.3]) for (let i = 0; i < 56; i++) { const t = i / 55; pennants[i % 3].push({ x, y: 4 - Math.abs(Math.sin(t * Math.PI * 3)) * .7, z: -5 - t * 36, ry: Math.PI / 2 }); } /* along the fences, never in front of the film */ pennants.forEach((l, i) => year.add(instanced(new THREE.ConeGeometry(.17, .42, 3).rotateX(Math.PI).scale(1, 1, .08), mat([0xd8443c, 0xf6e7c1, 0x3a86a8][i], .8, 0, { side: THREE.DoubleSide }), l, false)));
+    banner.inner.add(plane(m, 9, 2.3, 0, 17, -44)); // above the screen
+    const pennants = [0xd8443c, 0xf6e7c1, 0x3a86a8].map(() => []); for (const x of [-15.3, 15.3]) for (let i = 0; i < 56; i++) { const t = i / 55; pennants[i % 3].push({ x, y: 4 - Math.abs(Math.sin(t * Math.PI * 3)) * .7, z: -5 - t * 36, ry: Math.PI / 2 }); } /* along the fences, never in front of the film */ pennants.forEach((l, i) => flags.inner.add(instanced(new THREE.ConeGeometry(.17, .42, 3).rotateX(Math.PI).scale(1, 1, .08), mat([0xd8443c, 0xf6e7c1, 0x3a86a8][i], .8, 0, { side: THREE.DoubleSide }), l, false)));
+    for (const [id, name, o, on] of [['clock-tower', '1955: the clock tower', town, 'floor'], ['banner-1955', '1955: the banner', banner, 'air'], ['pennants', '1955: the pennants', flags, 'air']]) movable(D, 'drivein-' + id, name, o.pivot, { egg: true, on, about: 'Only there for the minute after somebody reached 88 in the Overtime.' });
   }
-  let mph = 0, flash = 0, sky = null, tower = 0; const speedo = document.getElementById('speedo'), digits = speedo.querySelector('b');
-  const machine = E.machine = overtime(D, { now: () => w.now() + E.skew, luck, eye: camera.position, seated: f => (me.seat && f(me.seat.id)) || [...people.values()].some(p => p.seat && f(p.seat)) });
+  let mph = 0, flash = 0, sky = null, tower = 0, back = false; const speedo = document.getElementById('speedo'), digits = speedo.querySelector('b');
+  const machine = E.machine = overtime(D, { now: () => w.now() + E.skew, luck, eye: camera.position, editing: w.editing, ghost, seated: f => (me.seat && f(me.seat.id)) || [...people.values()].some(p => p.seat && f(p.seat)) });
   D.props.flux = (play, i) => {
     machine.go(i); const old = left('year'); start('year'); if (!here('drivein')) return; flash = 1.4; sfx.play('boom'); w.kick(); w.found('flux'); if (!old) { w.note('That is not the car park you parked in. The sign says 1955.'); if (!w.playing()) setTimeout(() => { if (here('drivein')) sfx.music('slow'); }, 1800); }
   };
@@ -225,7 +240,7 @@ export function eggs(w) {
     const car = me.seat?.flux, gas = car && w.walking() && w.keys.has('f') && !left('year'); mph = clamp(mph + dt * (gas ? 11.5 : -34), 0, 88); sfx.engine(mph > 1 ? mph / 88 : 0); speedo.hidden = mph < 1; if (mph >= 1) { const s = String(Math.floor(mph)); if (digits.textContent !== s) digits.textContent = s; }
     if (mph > 30) { const k = (mph - 30) / 58 * .006; camera.position.x += (Math.random() - .5) * k; camera.position.y += (Math.random() - .5) * k; } if (mph >= 88) { mph = 0; w.prop('flux:' + machine.spot); }
     machine.update(dt, t, mph, came => { if (!here('drivein') || !w.walking()) return; if (w.playing()) return sfx.play('chime', .5); flash = Math.max(flash, .5); sfx.play('thunder', .5); w.note(came ? 'That car was not there a moment ago.' : 'The strange car is gone. Or it has not been here yet.'); });
-    const l = left('year'), on = l > 0; if (year.visible !== on) { year.visible = on; const G = D.sky.material.uniforms.uGlow.value; sky ??= G.clone(); if (on) G.set(.62, .24, .13); else { G.copy(sky); if (here('drivein')) { flash = 1; sfx.music(null); sfx.play('thunder'); w.note('And back again. Nobody will believe you.'); } } }
+    const l = left('year'), on = l > 0; year.visible = on || w.editing(); if (back !== on) { back = on; const G = D.sky.material.uniforms.uGlow.value; sky ??= G.clone(); if (on) G.set(.62, .24, .13); else { G.copy(sky); if (here('drivein')) { flash = 1; sfx.music(null); sfx.play('thunder'); w.note('And back again. Nobody will believe you.'); } } }
     if (on && !here('drivein') && drive.was) sfx.music(null); drive.was = here('drivein'); if (on && here('drivein')) { tower -= dt; if (tower < 0) { tower = 9 + Math.random() * 9; flash = Math.max(flash, .22); sfx.play('thunder', .5); } }
   }
 
@@ -237,24 +252,24 @@ export function eggs(w) {
     for (const s of [-1, 1]) { const a = new THREE.Group(), k = new Builder(a); a.position.set(s * .44, .02, -.1); k.geo(goo, new THREE.CapsuleGeometry(.075, .3, 8, 16), 0, -.05, -.16, 1.15).geo(goo, new THREE.SphereGeometry(.11, 18, 14), 0, .0, -.38); k.flush(false); slime.add(a); claws.push(a); }
     const b2 = new Builder(slime); b2.box(mat(0xf4f0e4, .5), .36, .03, .22, 0, -.2, -.56, { round: .01 }); for (let i = 0; i < 9; i++) b2.geo(mat(0xe5a63f, .7), new THREE.CylinderGeometry(.05, .05, .008, 3), -.12 + i % 3 * .12, -.15 + (i % 2) * .02, -.6 + Math.floor(i / 3) * .05, .6 + i, i); b2.flush(false);
   } const glow = lamp(0, -5, 0, 0x6dff3c, 2.4, { reach: 5, kind: 'accent', roams: true }); D.lamps.push(glow);
-  const way = new THREE.CatmullRomCurve3([[19, 4.2, -9], [13, 2.1, -5], [10.4, 1.75, -3.1], [6.4, 1.6, -5.5], [0, 1.7, -8], [-6.5, 1.9, -8.6], [-13, 1.7, -13], [-6.5, 1.9, -17], [0, 1.6, -17], [6.5, 1.8, -17], [13, 1.9, -12], [10.4, 1.75, -3.4], [14, 2.6, -8], [19, 4.6, -20]].map(p => V(...p))); let scare = 0, seenGhost = false, stole = 0, fled = false;
+  const way = route(D, 'drivein-slime', 'Slime route', [[19, 4.2, -9], [13, 2.1, -5], [10.4, 1.75, -3.1], [6.4, 1.6, -5.5], [0, 1.7, -8], [-6.5, 1.9, -8.6], [-13, 1.7, -13], [-6.5, 1.9, -17], [0, 1.6, -17], [6.5, 1.8, -17], [13, 1.9, -12], [10.4, 1.75, -3.4], [14, 2.6, -8], [19, 4.6, -20]].map(p => V(...p)), 'air', 'The slime floats along these points, from the large one to the last. Hide them all and it stays away.'); let scare = 0, seenGhost = false, stole = 0, fled = false;
   /** Any horn at the drive-in. */
   E.honked = () => { if (slime.visible && !scare && here('drivein')) { scare = 2.4; fled = true; sfx.play('fright'); w.found('ghost'); w.note('It dropped the nachos and ran. Floated. Whatever it does.'); } };
   function haunt(dt, t) {
-    const k = here('drivein') ? round('ghost', w.playing()) : -1; if (k < 0) { slime.visible = false; seenGhost = fled = false; scare = 0; return; } if (fled && scare <= 0) { slime.visible = false; return; }
-    if (!seenGhost) { seenGhost = true; stole = 0; sfx.play('moan', .8); } slime.visible = true; if (!scare) { const u = clamp(k / 45), p = way.getPointAt(u), q = way.getPointAt(Math.min(1, u + .012)); slime.position.copy(p); slime.position.y += Math.sin(t * 2.3) * .12; if (p.distanceTo(q) > .001) slime.rotation.y += Math.atan2(Math.sin(Math.atan2(-(q.x - p.x), -(q.z - p.z)) - slime.rotation.y), Math.cos(Math.atan2(-(q.x - p.x), -(q.z - p.z)) - slime.rotation.y)) * Math.min(1, dt * 3); const s = 1 + Math.sin(t * 4.1) * .04; slime.scale.set(s, 2 - s, s); }
+    const path = way(), k = here('drivein') && path ? round('ghost', w.playing()) : -1; if (k < 0) { slime.visible = false; seenGhost = fled = false; scare = 0; return; } if (fled && scare <= 0) { slime.visible = false; return; }
+    if (!seenGhost) { seenGhost = true; stole = 0; sfx.play('moan', .8); } slime.visible = true; if (!scare) { const u = clamp(k / 45), p = path.getPointAt(u), q = path.getPointAt(Math.min(1, u + .012)); slime.position.copy(p); slime.position.y += Math.sin(t * 2.3) * .12; if (p.distanceTo(q) > .001) slime.rotation.y += Math.atan2(Math.sin(Math.atan2(-(q.x - p.x), -(q.z - p.z)) - slime.rotation.y), Math.cos(Math.atan2(-(q.x - p.x), -(q.z - p.z)) - slime.rotation.y)) * Math.min(1, dt * 3); const s = 1 + Math.sin(t * 4.1) * .04; slime.scale.set(s, 2 - s, s); }
     else { scare = Math.max(0, scare - dt); const q = 1 - scare / 2.4; slime.position.y += dt * 9 * q; slime.position.z -= dt * 5 * q; slime.rotation.y += dt * 13; slime.scale.set(1 - q * .5, 1 + q * .9, 1 - q * .5); }
     claws.forEach((a, i) => { a.rotation.x = scare ? 1.9 + Math.sin(t * 30 + i) * .4 : .1 + Math.sin(t * 2 + i) * .12; });
     if (!stole && me.held && !scare && slime.position.distanceTo(at(camera.position, D)) < 2.6) { stole = 1; w.drop(); sfx.play('gulp'); w.note('It ate your snack. It ate the packaging too. Somebody should honk at it.'); }
   }
 
   /* ---------------------------------------------------------------- Ducks on Deck Nine */
-  const S = rooms.starship, flock = secret(S.group, new THREE.Group()), ducks = []; {
+  const S = rooms.starship, pond = hung(S.group, 0, 2.7, -12), flock = secret(pond.inner, new THREE.Group()), ducks = []; movable(S, 'starship-ducks', 'Ducks', pond.pivot, { egg: true, on: 'air', about: 'They float around while the ship is at Bathtub, the seventh stop.' }); {
     const m = new THREE.Group(), b = new Builder(m), y = mat(0xffc51f, .22), o = mat(0xff6a13, .3), k = mat(0x08080a, .1); b.geo(y, new THREE.SphereGeometry(.15, 26, 18), 0, 0, 0, 0, 0, 0, [.8, .62, 1.1]).geo(y, new THREE.SphereGeometry(.095, 24, 16), 0, .125, -.085).geo(y, new THREE.ConeGeometry(.055, .12, 16), 0, .055, .155, 1.0).geo(o, new THREE.SphereGeometry(.042, 16, 10), 0, .112, -.178, 0, 0, 0, [1, .42, 1]); for (const s of [-1, 1]) b.geo(k, new THREE.SphereGeometry(.013, 10, 8), s * .045, .152, -.158).geo(y, new THREE.SphereGeometry(.075, 18, 12), s * .105, .015, .02, 0, 0, 0, [.35, .55, 1]); b.flush();
     for (let i = 0; i < 16; i++) { const d = m.clone(); flock.add(d); ducks.push([d, (i * 2.63) % 11 - 5.5, 1.2 + (i * 1.37) % 3, -2.2 - (i * 1.61) % 20]); }
   }
   S.landed = p => { if (p === 6 && here('starship')) { w.found('duck'); sfx.play('quack'); w.note('You have arrived at Bathtub. It squeaks.'); } };
-  function float(t) { flock.visible = S.place === 6; if (!flock.visible || !here('starship')) return; const film = w.playing(); ducks.forEach(([d, x, y, z], i) => { d.visible = !film || Math.abs(x) > 4; d.position.set(x + Math.sin(t * .21 + i) * .7, y + Math.sin(t * .33 + i * 2) * .35 + S.floor(x, z), z + Math.cos(t * .17 + i * 3) * .7); d.rotation.set(Math.sin(t * .3 + i) * .7, t * .2 + i, Math.cos(t * .26 + i) * .7); }); }
+  function float(t) { flock.visible = S.place === 6 || w.editing(); if (!flock.visible || !here('starship')) return; const film = w.playing() && !w.editing(), at = pond.pivot.position; ducks.forEach(([d, x, y, z], i) => { d.visible = !film || Math.abs(x) > 4; d.position.set(x + Math.sin(t * .21 + i) * .7, y + Math.sin(t * .33 + i * 2) * .35 + S.floor(x + at.x, z + at.z + 12), z + Math.cos(t * .17 + i * 3) * .7); d.rotation.set(Math.sin(t * .3 + i) * .7, t * .2 + i, Math.cos(t * .26 + i) * .7); }); }
 
   /* ---------------------------------------------------------------- Pink next to black and white */
   let checked = 0, pair = false, duo = 0, cast = null; const cut = { a: 0, x: 0, z: 0 };
@@ -271,17 +286,17 @@ export function eggs(w) {
   }
 
   /* ---------------------------------------------------------------- The old code on the arcade */
-  let typed = [];
+  let typed = []; const cab = foyer.pieces.find(p => p.id === 'fixed-arcade').group;
   addEventListener('keydown', e => {
-    if (e.repeat || !here('lobby') || !w.walking() || me.pos.distanceTo(foyer.game.at) > 3) return; typed.push(e.key.toLowerCase()); typed = typed.slice(-CODE.length);
+    if (e.repeat || !here('lobby') || !w.walking() || !cab.visible || me.pos.distanceTo(cab.localToWorld(V(0, 1.2, 0))) > 3) return; typed.push(e.key.toLowerCase()); typed = typed.slice(-CODE.length);
     if (typed.length === CODE.length && CODE.every((k, i) => k === typed[i])) { typed = []; w.prop('arcade'); const g = foyer.game; Object.assign(g, { on: 1, gold: 1, left: 45, score: 0, drops: [] }); w.lock(true); w.found('arcade'); w.note('The golden level. The bucket has teeth now, and the record hangs on the machine for everybody.'); }
   });
-  foyer.props.arcade = () => { if (here('lobby')) { sfx.music('win'); party = 4; } }; let party = 0; const beam = lamp(15.8, 2.6, 6.2, 0xffffff, 0, { reach: 9, kind: 'accent' }); foyer.lamps.push(beam);
+  foyer.props.arcade = () => { if (here('lobby')) { sfx.music('win'); party = 4; } }; let party = 0; const beam = lamp(15.8, 2.6, 6.2, 0xffffff, 0, { reach: 9, kind: 'accent', roams: true }); foyer.lamps.push(beam);
 
   /* ---------------------------------------------------------------- An exit sign that means it */
   const under = E.below = below({ camera, sfx, note: w.note, keys: w.keys, me, found: () => w.found('below') }); let stare = 0, buzzed = false; const signAt = V(0, 0, 0);
   function exits(dt) {
-    const r = rooms[me.zone]; let on = false; if (r.exit && r !== D && !under.on && !under.falling && w.walking() && !me.seat && !w.filled() && (me.moving || 0) < .4) { r.group.localToWorld(signAt.set(...r.exit)); const d = signAt.distanceTo(camera.position); signAt.sub(camera.position).divideScalar(d); on = d < 7 && signAt.dot(camera.getWorldDirection(V(0, 0, 0))) > .986; }
+    const r = rooms[me.zone]; let on = false; if (r.exit?.visible && r !== D && !under.on && !under.falling && w.walking() && !me.seat && !w.filled() && (me.moving || 0) < .4) { r.exit.getWorldPosition(signAt); const d = signAt.distanceTo(camera.position); signAt.sub(camera.position).divideScalar(d); on = d < 7 && signAt.dot(camera.getWorldDirection(V(0, 0, 0))) > .986; }
     stare = on ? stare + dt : Math.max(0, stare - dt * 3); if (!stare) buzzed = false; if (stare > .9 && !buzzed) { buzzed = true; sfx.play('buzz'); } if (r.exitLight) r.exitLight.color.setScalar(stare > .9 ? (Math.random() < .4 ? .15 : 1.8) : 1); if (stare > 2.4) { stare = 0; if (r.exitLight) r.exitLight.color.setScalar(1); under.fall(); }
   }
 
@@ -291,15 +306,16 @@ export function eggs(w) {
   /** A line in the chat; `zone` is where it was said. */
   E.chat = (text, zone, id) => { const s = flat(text); if (WORDS.snap.test(s)) { snap(); if (here(zone)) w.found('snap'); } if (WORDS.banana.test(s)) banana(zone, id); if (WORDS.father.test(s) && here(zone)) father(id); };
   E.update = (dt, t) => {
+    const edit = w.editing(); for (const m of ghosts) m.visible = edit; for (const [line, now] of routes) line.visible = edit && !!now();
     const l = left('snap'); crumble(l ? clamp(Math.min((STAY.snap - l) / 2.4, l / 2)) : 0); if (dust) { dustMat.uniforms.t.value = STAY.snap - l; if (!l || STAY.snap - l > 6) { dust.parent.remove(dust); dust.geometry.dispose(); dust = null; } }
     runBarry(dt, t); swords(dt, t); shark(dt); ride(dt); stage(t); drive(dt, t); haunt(dt, t); float(t); match(dt, t); exits(dt); books(dt, t); room.update(dt, t);
-    const ringing = here('lobby') && round('ring') >= 0 && clockS() - answered > 20; if (ringing && t - rang > 2.4) { rang = t; sfx.play('ring', w.near(V(PX, 1.5, PZ))); } horn.rotation.z = ringing && t - rang < 1 ? Math.sin(t * 60) * .09 : 0; tray.visible = clockS() < offer;
-    if (here('drivein')) { glow.p = [slime.position.x, slime.visible ? slime.position.y : -5, slime.position.z]; } party = Math.max(0, party - dt); beam.power = party ? 26 * (Math.sin(t * 22) > 0 ? 1 : .2) : 0; if (party) beam.c.setHSL(t * 1.7 % 1, 1, .55);
+    const ringing = here('lobby') && phone.visible && round('ring') >= 0 && clockS() - answered > 20; if (ringing && t - rang > 2.4) { rang = t; sfx.play('ring', w.near(phone.localToWorld(V(0, 1.5, 0)))); } horn.rotation.z = ringing && t - rang < 1 ? Math.sin(t * 60) * .09 : 0; tray.visible = clockS() < offer;
+    if (here('drivein')) { glow.p = [slime.position.x, slime.visible ? slime.position.y : -5, slime.position.z]; } party = Math.max(0, party - dt); beam.power = party ? 26 * (Math.sin(t * 22) > 0 ? 1 : .2) : 0; if (party) { beam.c.setHSL(t * 1.7 % 1, 1, .55); beam.p = V(0, 2.6, 1.3).applyMatrix4(cab.matrix).toArray(); }
     blink = Math.max(0, blink - dt * .8); flash = Math.max(0, flash - dt * 1.1); F.uFlash.value = clamp(flash); F.uCode.value = damp(F.uCode.value, here('lobby') && left('code') ? 1 : 0, 4, dt); if (F.uCode.value < .004) F.uCode.value = 0; F.uYear.value = damp(F.uYear.value, here('drivein') && left('year') ? 1 : 0, 3, dt); if (F.uYear.value < .004) F.uYear.value = 0;
     E.dim = 1 - Math.sin(blink * Math.PI) * .97;
   };
   /** Before the first picture is taken everything secret is out of sight; its shaders are ready anyway. */
   E.hide = () => { for (const o of hidden) o.visible = false; };
-  E.debug = { start, until, LONG, startOf, turnOf, next: k => { let n = Math.floor(w.now() / SLOT) + 1; while (!turnOf(k, n)) n++; return startOf(k, n); }, snap, banana, father, round, set mph(v) { mph = v; }, way };
+  E.debug = { start, until, LONG, startOf, turnOf, next: k => { let n = Math.floor(w.now() / SLOT) + 1; while (!turnOf(k, n)) n++; return startOf(k, n); }, snap, banana, father, round, set mph(v) { mph = v; }, swim, way };
   return E;
 }

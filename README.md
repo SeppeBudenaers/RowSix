@@ -68,13 +68,18 @@ around: they see every change. Friends themselves cannot edit.
 - **Place**: pick a model or a poster on the left and click where it goes. Floors, walls and other things all count.
 - **Change**: click a thing. Drag it, use Move, Turn and Size, or type exact numbers on the right, together with its colours,
   number of seats and so on. Shift+click picks several, to line them up or spread them evenly.
+- **Snap**: while you move something it lines up with what is near: edges, middles, against each other, and the same distance as
+  between its neighbours. Green lines show with what. The Snap button or N turns it off; hold Ctrl to leave it out for a moment.
+- **Easter eggs**: they have their own heading in the list on the right, also those that are not there all the time. Move them,
+  or hide one to switch it off. The shark and the slime follow a route: pick it as a whole, or point by point. An achievement
+  cannot be found while its egg is hidden.
 - **Posters**: drop an SVG on the window, or choose *Add your own files*. 3D models work the same way, as .glb.
 - **Rooms**: with nothing picked in Room 5, the right side sets its size, screen, walls, floor and light. The Rooms tab has
   ready-made designs to start from.
 
 Move around with W A S D, E and Q for up and down, and the right mouse button to look. R turns, F flies to what you picked,
 Delete removes, Ctrl+D doubles, Ctrl+Z undoes. Changes are saved right away in `public/library/level.json`. Seat rows,
-cars and most of the decoration of the four halls can be moved or hidden too. Walls, floors, stairs, screens and doors of the
+cars, exit signs and most of the decoration of the four halls can be moved or hidden too. Walls, floors, stairs, screens and doors of the
 lobby and those halls are still code and stay where they are.
 
 To add models or posters as files: [public/library/README.md](public/library/README.md).

@@ -1,6 +1,6 @@
 // The Overtime: a time machine somebody built in a shed, from half a rocket. Some evenings it stands at the drive-in, between the ordinary cars.
 import * as THREE from 'three';
-import { glowMat, textTex, plane, clamp } from './kit.js';
+import { glowMat, textTex, plane, clamp, movable } from './kit.js';
 import { MODELS } from './garage.js';
 import { Kit, carMaterial, bolt } from './cars.js';
 import { voiceOf } from './audio.js';
@@ -12,7 +12,7 @@ const SPOTS = [[0, -21], [0, -29], [13.75, -17], [-13.75, -25]], FIRST = 48;
 /** Every slot it comes half of the time, and then it stays five minutes. The same for everybody. */
 const SLOT = 420, STAY = 300;
 
-export function overtime(D, { now, luck, seated, eye }) {
+export function overtime(D, { now, luck, seated, eye, editing, ghost }) {
   const g = new THREE.Group(), M = MODELS.overtime(); g.visible = false; D.group.add(g); const solid = carMaterial(), hull = new THREE.Mesh(M.kit.bake(), solid); g.add(hull);
   // The bubble, the lamps on the fins, and the little planet on the back.
   const lid = new THREE.Group(), glass = new THREE.MeshStandardMaterial({ color: 0xa9b6c8, transparent: true, opacity: .13, roughness: .03, metalness: .2, depthWrite: false, side: THREE.DoubleSide }), pane = new THREE.Mesh(M.pane, glass); pane.renderOrder = 3; lid.add(pane, new THREE.Mesh(M.lid.bake(), solid)); lid.position.copy(M.hinge); for (const m of lid.children) m.position.copy(M.hinge).negate(); g.add(lid);
@@ -25,24 +25,26 @@ export function overtime(D, { now, luck, seated, eye }) {
   const trail = wake(M.jets); D.group.add(trail.group);
   const light = lamp(0, -5, 0, 0x7dffcf, 0, { reach: 6, kind: 'accent', roams: true }); D.lamps.push(light);
 
+  // Where it may stand. In the level editor there is a ghost of it at every place, whether it is there or not.
+  const ghosts = [], bays = SPOTS.map(([x, z]) => { const p = new THREE.Group(), m = new THREE.Mesh(hull.geometry, ghost); m.visible = false; ghosts.push(m); p.add(m); p.position.set(x, 0, z); p.updateMatrix(); D.group.add(p); return p; });
   const O = { group: g, spot: -1, force: null, doors: SPOTS.map(() => ({ open: 1 })) }, on = k => O.spot === k;
-  SPOTS.forEach(([x, z], s) => M.seats.forEach((q, k) => D.seats.push({ id: `drivein:${FIRST + s * 2 + k}`, x: x + q.x, y: q.y, z: z + q.z, label: k ? 'the Overtime, passenger' : 'the Overtime, driver', eye: q.eye, horn: k ? null : 'horn' + (12 + s), flux: !k, get taken() { return !on(s); }, exit: { x: x + (q.x < 0 ? -1.5 : 1.5), z: z + q.z } })));
+  SPOTS.forEach(([x, z], s) => { const from = D.seats.length; M.seats.forEach((q, k) => D.seats.push({ id: `drivein:${FIRST + s * 2 + k}`, x: x + q.x, y: q.y, z: z + q.z, label: k ? 'the Overtime, passenger' : 'the Overtime, driver', eye: q.eye, horn: k ? null : 'horn' + (12 + s), flux: !k, get taken() { return !on(s); }, exit: { x: x + (q.x < 0 ? -1.5 : 1.5), z: z + q.z } })); movable(D, `drivein-overtime-${s + 1}`, `The Overtime, place ${s + 1}`, bays[s], { egg: true, on: 'floor', seats: D.seats.slice(from), about: 'One of the places where the time machine can turn up. Hide a place and it never stands there.' }); });
   SPOTS.forEach((_, s) => { voiceOf['horn' + (12 + s)] = 'overtime'; D.props['horn' + (12 + s)] = play => play('honk:overtime'); });
-  O.at = s => SPOTS[clamp(Math.floor(s) || 0, 0, SPOTS.length - 1)];
+  O.at = s => bays[clamp(Math.floor(s) || 0, 0, SPOTS.length - 1)];
   /** Boxes to walk against, in the world. They count only where the car stands. */
-  O.walls = () => { D.group.updateMatrixWorld(true); return SPOTS.map(([x, z], s) => { const a = D.group.localToWorld(V(x - 1, 0, z - 2.7)), c = D.group.localToWorld(V(x + 1, 0, z + 2.4)); return { x0: Math.min(a.x, c.x), x1: Math.max(a.x, c.x), z0: Math.min(a.z, c.z), z1: Math.max(a.z, c.z), y0: 0, y1: 1.4, door: O.doors[s] }; }); };
-  const due = () => { if (O.force !== null) return O.force; const T = now(), n = Math.floor(T / SLOT), t = T - n * SLOT - luck(n, 21) * (SLOT - STAY); return luck(n, 22) < .5 && t >= 0 && t < STAY ? Math.floor(luck(n, 23) * SPOTS.length) : -1; };
+  O.walls = () => { D.group.updateMatrixWorld(true); return bays.map((bay, s) => { const l = [[-1, -2.7], [1, -2.7], [-1, 2.4], [1, 2.4]].map(([x, z]) => bay.localToWorld(V(x, 0, z))), xs = l.map(p => p.x), zs = l.map(p => p.z); return { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), y0: 0, y1: 1.4, door: O.doors[s] }; }); };
+  const due = () => { if (O.force !== null) return O.force; const free = bays.flatMap((b, i) => b.visible ? [i] : []), T = now(), n = Math.floor(T / SLOT), t = T - n * SLOT - luck(n, 21) * (SLOT - STAY); return free.length && luck(n, 22) < .5 && t >= 0 && t < STAY ? free[Math.floor(luck(n, 23) * free.length)] : -1; };
   const at = V(0, 0, 0), taken = () => O.spot >= 0 && seated(id => { const k = +id.split(':')[1] - FIRST; return id.startsWith('drivein:') && k >= 0 && k >> 1 === O.spot; }); let lift = 0;
   /** It was at 88: what comes out of the engines stays behind the car for a while. */
-  O.go = i => { const [x, z] = O.at(i); trail.start(x, z); };
+  O.go = i => trail.start(O.at(i));
   /** `mph` is how fast it goes, for whoever drives. Tells when it comes and goes. */
   O.update = (dt, t, mph, change) => {
-    trail.update(dt, t); const want = due(); if (want !== O.spot && !taken()) { O.spot = want; O.doors.forEach((d, i) => { d.open = i === want ? 0 : 1; }); if (want >= 0) g.position.set(SPOTS[want][0], 0, SPOTS[want][1]); change(want >= 0); }
-    g.visible = O.spot >= 0; light.power = 0; if (!g.visible) return; const k = clamp(mph / 88), n = k ? k * 6 : (t * 1.5) % 9; bulbs.forEach((m, i) => { const h = i >> 1; m.material.color.copy(k ? (h < n ? LIT : DIM) : Math.abs(h - n + .5) < .7 ? LIT : DIM); });
+    trail.update(dt, t); const want = due(); if (want !== O.spot && !taken()) { O.spot = want; O.doors.forEach((d, i) => { d.open = i === want ? 0 : 1; }); change(want >= 0); }
+    const edit = editing(); for (const m of ghosts) m.visible = edit; g.visible = O.spot >= 0 && !edit; light.power = 0; if (!g.visible) return; const bay = bays[O.spot]; g.position.copy(bay.position); g.quaternion.copy(bay.quaternion); g.scale.copy(bay.scale); const k = clamp(mph / 88), n = k ? k * 6 : (t * 1.5) % 9; bulbs.forEach((m, i) => { const h = i >> 1; m.material.color.copy(k ? (h < n ? LIT : DIM) : Math.abs(h - n + .5) < .7 ? LIT : DIM); });
     // The bubble opens for whoever comes near, and closes over whoever sits in it.
-    const [sx, sz] = SPOTS[O.spot], near = eye && D.group.worldToLocal(at.copy(eye)), wide = near && Math.hypot(near.x - sx, near.z - sz) < 3.6 && !taken() ? 1 : 0; lift += (wide - lift) * Math.min(1, dt * 2.4); lid.rotation.x = lift * .82;
-    light.p = [g.position.x, .9, g.position.z + 2.9]; light.power = 2 + k * 16 + Math.sin(t * 9) * .4; plumes.forEach((m, i) => { const f = .1 + k * 1.5; m.scale.set(1, 1, f * (.85 + .15 * Math.sin(t * 41 + i * 2.1))); m.material.opacity = .35 + k * .65; });
-    orb.rotation.y = t * (.5 + k * 9); g.position.y = k > .3 ? Math.random() * .01 * k : 0;
+    const near = eye && g.worldToLocal(at.copy(eye)), wide = near && Math.hypot(near.x, near.z) < 3.6 && !taken() ? 1 : 0; lift += (wide - lift) * Math.min(1, dt * 2.4); lid.rotation.x = lift * .82;
+    light.p = V(0, .9, 2.9).applyMatrix4(bay.matrix).toArray(); light.power = 2 + k * 16 + Math.sin(t * 9) * .4; plumes.forEach((m, i) => { const f = .1 + k * 1.5; m.scale.set(1, 1, f * (.85 + .15 * Math.sin(t * 41 + i * 2.1))); m.material.opacity = .35 + k * .65; });
+    orb.rotation.y = t * (.5 + k * 9); g.position.y = bay.position.y + (k > .3 ? Math.random() * .01 * k : 0);
   };
   return O;
 }
@@ -56,5 +58,5 @@ function wake(jets) {
   const N = 210, p = new Float32Array(N * 3), seed = new Float32Array(N * 4); for (let i = 0; i < N; i++) { const [x, y] = jets[i % 3]; p.set([x, y, 0], i * 3); seed.set([Math.random(), Math.random(), Math.random(), Math.random()], i * 4); }
   const dots = new THREE.BufferGeometry(); dots.setAttribute('position', new THREE.BufferAttribute(p, 3)); dots.setAttribute('seed', new THREE.BufferAttribute(seed, 4)); const sparks = new THREE.Points(dots, new THREE.ShaderMaterial({ ...ADD, uniforms: uni, vertexShader: `attribute vec4 seed; varying vec3 c; uniform float t, k, age; void main(){ float f = fract(seed.x+t*(.12+seed.y*.16)); vec3 p = position; p.z += f*13.; p.x += (seed.z-.5)*(.1+f*1.5); p.y = mix(p.y,.06,min(1.,f*1.6))+abs(sin(f*(14.+seed.w*16.)+seed.w*6.))*.42*(1.-f); float pop = pow(abs(sin(t*(3.+seed.y*5.)+seed.z*40.)),6.); c = mix(seed.w < .5 ? vec3(.2,1.5,1.) : vec3(1.5,.95,.3), vec3(2.2), pop)*(1.-f)*k*step(f,age*1.7); vec4 q = modelViewMatrix*vec4(p,1.); gl_Position = projectionMatrix*q; gl_PointSize = clamp((26.+44.*pop)/-q.z, 1., 40.); }`,
     fragmentShader: 'varying vec3 c; void main(){ float d = length(gl_PointCoord-.5)*2.; gl_FragColor = vec4(c*pow(max(0.,1.-d),1.6),1.); }' })); sparks.frustumCulled = false; group.add(sparks);
-  let left = 0; return { group, start(x, z) { group.position.set(x, 0, z + jets[0][2]); left = 14; uni.age.value = 0; }, update(dt, t) { left = Math.max(0, left - dt); group.visible = left > 0; uni.t.value = t; uni.age.value += dt; uni.k.value = Math.min(1, left / 5); } };
+  let left = 0; return { group, start(bay) { group.quaternion.copy(bay.quaternion); group.position.set(0, 0, jets[0][2]).applyQuaternion(bay.quaternion).add(bay.position); left = 14; uni.age.value = 0; }, update(dt, t) { left = Math.max(0, left - dt); group.visible = left > 0; uni.t.value = t; uni.age.value += dt; uni.k.value = Math.min(1, left / 5); } };
 }

@@ -1,7 +1,7 @@
 // IMAX, The Palace and Starlite; Deck Nine is in starship.js. Each is built in its own coordinates: you enter at the
 // origin and face -z, the screen hangs at the far end, the projector is above the door.
 import * as THREE from 'three';
-import { Builder, mat, mats, neon, glowMat, textTex, canvasTex, plane, halo, seatParts, strip, cushion, instanced, pieces, rand } from './kit.js';
+import { Builder, mat, mats, neon, glowMat, textTex, canvasTex, plane, halo, seatParts, strip, cushion, instanced, pieces, hung, movable, rand } from './kit.js';
 import { lamp } from './lamps.js';
 import { station } from './items.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -84,7 +84,8 @@ export function exitFrame(r, b, material, edge) {
   const w = DOOR.w / 2, z = -.36; for (const s of [-1, 1]) b.box(material, .22, DOOR.h + .22, .13, s * (w + .11), 0, z); b.box(material, DOOR.w, .22, .13, 0, DOOR.h, z);
   if (edge) { for (const s of [-1, 1]) b.box(edge, .02, DOOR.h + .24, .02, s * (w + .23), 0, z - .055); b.box(edge, DOOR.w + .48, .02, .02, 0, DOOR.h + .23, z - .055); }
   const map = canvasTex(512, 200, (g, W, H) => { g.fillStyle = '#0a7d3c'; g.fillRect(0, 0, W, H); g.fillStyle = '#fff'; g.font = '900 120px Urbanist'; g.textBaseline = 'middle'; g.fillText('exit', 215, 104); g.lineWidth = 17; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#fff'; g.beginPath(); g.arc(118, 44, 15, 0, 7); g.fill(); for (const l of [[[108, 74], [92, 120], [116, 142], [104, 176]], [[92, 120], [70, 146], [40, 146]], [[106, 80], [138, 96], [160, 86]], [[104, 78], [72, 84], [58, 108]]]) { g.beginPath(); l.forEach(p => g.lineTo(...p)); g.stroke(); } });
-  r.exit = [0, DOOR.h + .47, z]; r.exitLight = new THREE.MeshBasicMaterial({ map }); b.box(mat(0x101114, .5), .6, .26, .07, 0, DOOR.h + .34, z + .02); r.group.add(plane(r.exitLight, .56, .22, 0, DOOR.h + .47, z - .017, Math.PI));
+  const { pivot, inner } = hung(r.group, 0, DOOR.h + .47, z, Math.PI), k = new Builder(inner); r.exit = pivot; r.exitLight = new THREE.MeshBasicMaterial({ map }); k.box(mat(0x101114, .5), .6, .26, .07, 0, DOOR.h + .34, z + .02); k.flush(); inner.add(plane(r.exitLight, .56, .22, 0, DOOR.h + .47, z - .017, Math.PI));
+  movable(r, r.name + '-exit', 'Exit sign', pivot, { egg: r.name !== 'drivein', on: 'wall', about: r.name === 'drivein' ? '' : 'Stand still and stare at it for a moment, and it means it.' });
 }
 
 function speaker(b, body, grille, x, y, z, ry, rx = 0.22) {

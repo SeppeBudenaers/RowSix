@@ -154,7 +154,7 @@ export class Level {
 
   /** Works out for one room where everything ended up: seats, lamps, walls, floors, and what F does. */
   settle(zone) {
-    const r = this.rooms[zone], add = { lamps: [], seats: [], interact: [], colliders: [], floors: [] }; r.group.updateMatrixWorld(true);
+    const r = this.rooms[zone], add = { lamps: [], seats: [], interact: [], colliders: [], floors: [] }; r.group.updateMatrixWorld(true); if (zone === 'lobby') r.dancer = null;
     for (const t of this.things.values()) {
       if (t.zone !== zone || !t.group.visible) continue; const i = this.items.get(t.id) || t, f = this.fixed.get(t.id), at = matrixOf(i.at ? i : f.home); if (f) at.multiply(f.undo);
       const spot = (x, y, z) => V(x, y, z).applyMatrix4(at), e = at.elements, yaw = Math.atan2(e[8], e[10]);
