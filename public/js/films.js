@@ -8,7 +8,10 @@ export const fileName = id => names.get(id) || 'A shared film';
 const REEL = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="320" height="180"><rect width="320" height="180" fill="#14256e"/><g fill="#ffb52a"><circle cx="160" cy="90" r="54"/></g><g fill="#14256e"><circle cx="160" cy="60" r="13"/><circle cx="160" cy="120" r="13"/><circle cx="130" cy="90" r="13"/><circle cx="190" cy="90" r="13"/><circle cx="160" cy="90" r="6"/></g></svg>');
 export const still = (id, n = 'mqdefault') => isFile(id) ? REEL : `https://i.ytimg.com/vi/${id}/${n}.jpg`;
 
-export const source = id => mine.get(id)?.url || `/media/${id}`, own = id => mine.has(id);
+export const stem = f => f.name.replace(/\.[^.]+$/, '');
+export const source = id => mine.get(id)?.url || `/media/${id}`, own = id => mine.has(id), ownIds = () => [...mine.keys()];
+/** Only whoever shares a film has the key to add subtitles to it. */
+export async function sendSubs(id, label, text) { const r = await fetch(`/subs/${id}?label=${encodeURIComponent(label)}`, { method: 'PUT', headers: { 'X-Key': mine.get(id).key }, body: text }); if (!r.ok) throw new Error('The subtitles could not be added.'); }
 
 /** A <video> that answers to the same calls as the YouTube player. */
 export class FilePlayer {
@@ -39,7 +42,7 @@ export class FilePlayer {
 }
 
 const KINDS = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/mp4', webm: 'video/webm', mkv: 'video/x-matroska', ogv: 'video/ogg' };
-export const ACCEPT = 'video/*,' + Object.keys(KINDS).map(k => '.' + k).join();
+export const ACCEPT = 'video/*,' + Object.keys(KINDS).map(k => '.' + k).join() + ',.srt,.vtt';
 
 /** Plays a second of the file, silently, to see whether browsers can show it. */
 async function inspect(url) {
@@ -71,8 +74,8 @@ export async function shareFile(file, ask, added, tell) {
   tell({ stage: 'check' }); const url = URL.createObjectURL(file); let info;
   try { info = await inspect(url); } catch { URL.revokeObjectURL(url); throw new Error('Browsers cannot play this file. Convert it to .mp4 with H.264 video and AAC sound, for example with HandBrake.'); }
   const table = kind === 'video/mp4' ? await contents(file).catch(() => undefined) : undefined;
-  let spot; try { spot = await ask({ table, name: file.name.replace(/\.[^.]+$/, ''), size: file.size, kind, duration: info.seconds }); } catch (e) { URL.revokeObjectURL(url); throw e; }
-  mine.set(spot.id, { url, done: 0 }); added(spot.id);
+  let spot; try { spot = await ask({ table, name: stem(file), size: file.size, kind, duration: info.seconds }); } catch (e) { URL.revokeObjectURL(url); throw e; }
+  mine.set(spot.id, { url, done: 0, key: spot.key }); added(spot.id);
 
   const count = Math.ceil(file.size / spot.part), todo = new Set(Array.from({ length: count }, (_, i) => i)), started = performance.now(); let want = [0], bytes = 0, next = 0, stopped = null;
   if (table) for (let p = Math.floor(table[0] / spot.part); p <= table[1] / spot.part; p++) want.push(p); want.push(count - 1);

@@ -79,6 +79,7 @@ const sounds = {
   bot: () => { for (let i = 0; i < 6; i++) { const f = 500 + Math.random() * 1300; tone(f, f * (Math.random() > .5 ? 1.6 : .6), .09, .07, 'triangle', i * .11); } },
   coin: () => { tone(988, 988, .08, .1, 'square'); tone(1319, 1319, .35, .1, 'square', .08); },
   clap: () => { for (let i = 0; i < 12; i++) hiss(.05, .16, 'bandpass', 1100 + Math.random() * 700, 900, 1.2, i * .11 + Math.random() * .05); },
+  chime: () => { tone(660, 658, 1.1, .1); tone(880, 878, 1.1, .08, 'sine', .28); tone(1320, 1316, 1.6, .07, 'sine', .56); },
   pop: () => tone(520, 880, .09, .08),
 };
 /** near: 0..1 loudness, for things friends do further away. */

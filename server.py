@@ -41,6 +41,9 @@ KEEP_FREE = 5 * 1024 ** 3         # disk space that sharing never touches
 FILM_TYPES = {"video/mp4", "video/webm", "video/x-matroska", "video/ogg"}
 LEAD_IN = 6.0      # seconds of film-leader countdown before a programme
 GAP = 3.0          # seconds between two films
+MAX_BREAK = 24 * 3600
+MAX_SUBS = 2 * 1024 * 1024        # characters in one subtitle file
+KEEP_DAYS = 60     # how long an unused party keeps its queues
 
 mimetypes.add_type("text/javascript", ".js")
 
@@ -68,6 +71,7 @@ class Show:
         self.t, self.stamp = 0.0, time.time()
         self.playing, self.started, self.held = False, False, False
         self.waiting = False    # for a shared film that is still coming in
+        self.until = None       # when a break ends and the film goes on by itself
         self.loaded, self.since = set(), None   # who has the picture ready, and since when it could go on
         self.rev, self.told = 0, 0
 
@@ -87,6 +91,7 @@ class Show:
         self.waiting, self.loaded, self.since = True, set(), None
 
     def resume(self):
+        self.until = None
         if self.ids[self.index] in files:
             self.wait()
         else:
@@ -96,7 +101,45 @@ class Show:
         self.index = index % len(self.ids)
         self.started = True
         self.held = self.waiting = False
+        self.until = None
         self.set(-lead, True)
+
+    def rest(self, seconds):
+        """A break, or a start at a set time: the film goes on by itself afterwards."""
+        t = max(self.position(), -LEAD_IN) if self.started else -LEAD_IN
+        self.started, self.held, self.waiting = True, False, False
+        self.until = time.time() + seconds
+        self.set(t, False)
+
+    def reset(self, name):
+        """Back to the programme of the house, waiting for somebody to sit down."""
+        rev = self.rev
+        self.__init__(PROGRAMMES[name])
+        self.rev = rev + 1
+
+    def saved(self):
+        """What to remember, or None when nobody changed anything. Shared films are gone by then."""
+        kept = [i for i, v in enumerate(self.ids) if v[0] != "~" and (i >= self.index or not self.by[i])]
+        if not self.started and not any(self.by) or not kept:
+            return None
+        index = next((k for k, i in enumerate(kept) if i >= self.index), 0)
+        same = kept[index] == self.index
+        return {"ids": [self.ids[i] for i in kept], "by": [self.by[i] for i in kept], "index": index,
+                "t": round(max(0, self.position()), 1) if same else 0, "started": self.started, "until": self.until,
+                "held": bool(self.playing or self.waiting or self.held)}
+
+    def restore(self, old):
+        ids, by = old["ids"], old["by"]
+        if not ids or len(ids) != len(by) or len(ids) > MAX_FILMS or not all(isinstance(v, str) and VIDEO_ID.match(v) for v in ids):
+            return
+        self.ids, self.by = ids, [str(b)[:20] if b else None for b in by]
+        self.index, self.t = int(number(old["index"], 0, len(ids) - 1)), number(old["t"], 0, 86400)
+        self.started, self.held = old["started"] is True, old["held"] is True
+        until = number(old["until"], 0, time.time() + MAX_BREAK)
+        if until > time.time():
+            self.until = until
+        elif until:
+            self.held = True
 
     def add(self, ids, name, first=False):
         """Queued films play after the current one and earlier requests, before the programme."""
@@ -119,16 +162,25 @@ class Show:
 
     def state(self):
         return {"ids": self.ids, "by": self.by, "index": self.index, "t": self.t, "stamp": self.stamp,
-                "playing": self.playing, "started": self.started, "waiting": self.waiting, "rev": self.rev,
+                "playing": self.playing, "started": self.started, "waiting": self.waiting, "until": self.until, "rev": self.rev,
+                "subs": {i: [name for name, _ in files[i].subs] for i in self.ids if i in files and files[i].subs},
                 "names": {i: files[i].name for i in self.ids if i in files}}
 
 
 class Party:
-    def __init__(self):
+    def __init__(self, code):
         self.members = {}
         self.shows = {name: Show(ids) for name, ids in PROGRAMMES.items()}
         self.moved = set()
         self.place = 0      # where Deck Nine is, for whoever comes in later
+        for name, old in Memory.parties.get(code, {}).get("shows", {}).items():
+            try:
+                self.shows[name].restore(old)
+            except (KeyError, TypeError, AttributeError):
+                pass    # a damaged entry: that room opens with the programme of the house
+
+    def occupied(self, room):
+        return any(m.zone == room for m in self.members.values())
 
     def send(self, message, skip=None):
         data = frame(json.dumps(message, separators=(",", ":")).encode())
@@ -142,7 +194,7 @@ class Party:
     def update_audience(self):
         """Hold the film while a room is empty, resume when somebody walks in."""
         for name, show in self.shows.items():
-            occupied = any(m.zone == name for m in self.members.values())
+            occupied = self.occupied(name)
             if not occupied and (show.playing or show.waiting):
                 show.set(playing=False)
                 show.held, show.waiting = True, False
@@ -151,6 +203,45 @@ class Party:
                 show.held = False
                 show.resume()
                 self.send_show(name)
+
+
+class Memory:
+    """Remembers what every party queued and where the film was, so that closing RowSix loses nothing."""
+    path, parties, wrote, at = None, {}, "", 0.0
+
+    @classmethod
+    def load(cls, path):
+        cls.path = path
+        try:
+            found = json.loads(path.read_text("utf-8"))
+            cls.parties = {k: v for k, v in found.items() if isinstance(v, dict) and time.time() - number(v.get("at"), 0, 1e12) < KEEP_DAYS * 86400}
+        except (OSError, ValueError, AttributeError):
+            cls.parties = {}
+
+    @classmethod
+    def keep(cls, code, party):
+        shows = {name: old for name, show in party.shows.items() if (old := show.saved())}
+        cls.parties.pop(code, None)
+        if shows:
+            cls.parties[code] = {"at": int(time.time()), "shows": shows}
+        while len(cls.parties) > MAX_PARTIES:
+            cls.parties.pop(next(iter(cls.parties)))
+
+    @classmethod
+    def save(cls):
+        for code, party in parties.items():
+            cls.keep(code, party)
+        cls.at = time.time()
+        text = json.dumps(cls.parties, separators=(",", ":"))
+        if not cls.path or text == cls.wrote:
+            return
+        try:
+            temp = cls.path.with_suffix(".tmp")
+            temp.write_text(text, "utf-8")
+            temp.replace(cls.path)
+            cls.wrote = text
+        except OSError as e:
+            print("Could not save the queues:", e, flush=True)
 
 
 parties = {}
@@ -176,6 +267,7 @@ class Film:
         self.arrived, self.gone = asyncio.Event(), False
         self.touched = self.used = time.time()
         self.told = 0
+        self.subs = []      # (label, text) of each subtitle file
         self.path = Film.folder / self.id[1:]
         self.path.mkdir(parents=True)
 
@@ -342,8 +434,16 @@ async def projectionist():
     while True:
         await asyncio.sleep(.25)
         now = time.time()
+        if now - Memory.at > 10:
+            Memory.save()
         for party in list(parties.values()):
             for name, show in party.shows.items():
+                if show.until and now >= show.until:
+                    if party.occupied(name):
+                        show.resume()
+                    else:
+                        show.until, show.held = None, True      # goes on when somebody walks in
+                    party.send_show(name)
                 film = files.get(show.ids[show.index])
                 position = show.position()
                 if film and show.playing and position > -1.5 and not film.ready(position, 6):
@@ -476,6 +576,8 @@ def control(party, member, msg):
             return
         if now:
             show.goto(show.index + 1, GAP)
+            if at := number(msg.get("t"), 0, 86400):
+                show.set(at)
         party.send({"type": "queued", "now": now, "room": room, "name": member.name, "id": ids[0], "count": len(ids),
                     "title": files[ids[0]].name if ids[0] in files else None})
     elif op in ("remove", "next"):
@@ -512,6 +614,18 @@ def control(party, member, msg):
         return
     elif op == "jump":
         show.goto(int(number(msg.get("index"), 0, len(show.ids) - 1)), GAP)
+    elif op == "rest":
+        seconds = number(msg.get("seconds"), 0, MAX_BREAK)
+        if seconds < 5:
+            if not show.until:
+                return
+            show.until = None
+        else:
+            show.rest(seconds)
+            party.send({"type": "rest", "room": room, "name": member.name, "until": show.until})
+    elif op == "reset":
+        show.reset(room)
+        party.send({"type": "note", "text": f"{member.name} put the programme of the house back on", "room": room})
     elif op == "ended":
         # Every viewer reports the end of a film; only the first one counts.
         if msg.get("rev") != show.rev or not show.playing:
@@ -630,7 +744,7 @@ async def websocket(reader, writer, headers, query):
                 if full or (code in parties and len(parties[code].members) >= MAX_PER_PARTY):
                     member.send({"type": "full"})
                     break
-                party = parties.setdefault(code, Party())
+                party = parties.get(code) or parties.setdefault(code, Party(code))
                 member.name = str(msg.get("name", "")).strip()[:20] or "Guest"
                 member.dress(msg)
                 party.members[member.id] = member
@@ -647,6 +761,7 @@ async def websocket(reader, writer, headers, query):
             party.send({"type": "leave", "id": member.id})
             party.update_audience()
             if not party.members and parties.get(code) is party:
+                Memory.keep(code, party)
                 del parties[code]
 
 
@@ -839,6 +954,35 @@ async def receive_part(reader, writer, headers, path, query):
     respond(writer, 200, json.dumps({"want": film.want()}).encode(), "application/json")
 
 
+async def receive_subs(reader, writer, headers, path, query):
+    """Subtitles for a shared film, from whoever shares it."""
+    film = files.get(path.rsplit("/", 1)[-1])
+    if not film or not secrets.compare_digest(headers.get("x-key", ""), film.key):
+        return respond(writer, 404, b"Not found")
+    try:
+        size = int(headers.get("content-length", ""))
+    except ValueError:
+        size = 0
+    if not 0 < size <= MAX_SUBS:
+        return respond(writer, 400, b"Bad request")
+    text = await asyncio.wait_for(reader.readexactly(size), 60)
+    label = re.sub(r"[\x00-\x1f]", "", query.get("label", [""])[0]).strip()[:40] or "Subtitles"
+    kept = [s for s in film.subs if s[0] != label]
+    if len(kept) >= 8:
+        return respond(writer, 400, b"Bad request")
+    film.subs = kept + [(label, text)]
+    respond(writer, 200, b"{}", "application/json")
+    for name, show in film.party.shows.items():
+        if film.id in show.ids:
+            film.party.send_show(name)
+
+
+def send_subs(writer, path, query):
+    film = files.get(path.rsplit("/", 1)[-1])
+    text = next((t for label, t in film.subs if label == query.get("label", [""])[0]), None) if film else None
+    respond(writer, 404 if text is None else 200, text or b"Not found")
+
+
 async def send_film(reader, writer, headers, path):
     film = files.get(path.rsplit("/", 1)[-1])
     if not film:
@@ -879,6 +1023,10 @@ async def client(reader, writer):
         elif url.path == "/api/youtube" and method == "GET":
             found = await YouTube.answer(urllib.parse.parse_qs(url.query))
             respond(writer, 200 if found else 503, json.dumps(found or {}).encode(), "application/json")
+        elif url.path.startswith("/subs/") and method == "PUT":
+            await receive_subs(reader, writer, headers, url.path, urllib.parse.parse_qs(url.query))
+        elif url.path.startswith("/subs/") and method == "GET":
+            send_subs(writer, url.path, urllib.parse.parse_qs(url.query))
         elif url.path.startswith("/media/") and method == "PUT":
             await receive_part(reader, writer, headers, url.path, urllib.parse.parse_qs(url.query))
         elif url.path.startswith("/media/") and method == "GET":
@@ -1007,6 +1155,7 @@ async def main():
         if args.open:
             webbrowser.open(f"http://localhost:{args.port}")
         return
+    Memory.load(Path(__file__).resolve().parent / f".queues-{args.port}.json")
     # Whatever an earlier run left behind is of no use: its queues are gone.
     Film.folder = Path(tempfile.gettempdir()) / f"rowsix-films-{args.port}"
     shutil.rmtree(Film.folder, ignore_errors=True)
@@ -1023,6 +1172,7 @@ async def main():
         try:
             await server.serve_forever()
         finally:
+            Memory.save()
             mover.cancel()
             films.cancel()
             shutil.rmtree(Film.folder, ignore_errors=True)

@@ -7,7 +7,7 @@ const LENGTHS = [['', 'Any length'], ['short', 'Under 4 minutes'], ['medium', '4
 const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
 /** `playing()` is the YouTube id on screen, `queue(ids, when)` returns why it cannot, or nothing. */
-export function youtubeApp(root, { playing, queue, replace, duck }) {
+export function youtubeApp(root, { playing, queue, replace, duck, saved, save }) {
   const $ = q => root.querySelector(q), feed = $('.feed'), list = $('.cards'), end = $('.end'), chips = $('.chips'), box = $('input[type=search]'), length = $('select'), look = $('.preview'), bar = $('.found');
   let ask = null, more = null, busy = false, run = 0, seen = new Set(), current = null;
   length.append(...LENGTHS.map(([value, text]) => make('option', { value, textContent: text })));
@@ -58,12 +58,13 @@ export function youtubeApp(root, { playing, queue, replace, duck }) {
   $('form').onsubmit = e => { e.preventDefault(); const q = box.value.trim(); if (!q) return; box.blur(); if (/^(https?:\/\/|www\.|youtu\.?be)/i.test(q)) openLink(q); else start(words(q)); };
   length.onchange = () => { if (ask?.q) start(words(ask.q), [...chips.children].find(c => c.getAttribute('aria-pressed') === 'true')); };
 
+  const keep = v => { const b = make('button', { type: 'button', textContent: saved(v.id) ? 'Saved' : 'Save' }); b.onclick = () => { b.textContent = save(v) ? 'Saved' : 'Save'; }; return b; };
   /** Try a video on the tablet; the film on the big screen turns down meanwhile. */
   function preview(v) {
     current = v; duck(true); const go = (label, when, cls = '') => { const b = make('button', { type: 'button', className: cls, textContent: label }); b.onclick = () => { send(v, when, b); if (when === 'now') closePreview(); }; return b; };
     look.replaceChildren(make('iframe', { src: `https://www.youtube.com/embed/${v.id}?autoplay=1&playsinline=1&rel=0`, allow: 'autoplay; encrypted-media', title: v.title, referrerPolicy: 'strict-origin-when-cross-origin' }),
       make('div', { className: 'about' }, make('h3', { textContent: v.title }), make('p', { textContent: [v.channel, v.views && (/view/.test(v.views) ? v.views : v.views + ' views'), v.age].filter(Boolean).join(', ') }),
-        make('div', { className: 'row' }, go('Add to queue', 'last', 'main'), go('Play next', 'next'), go('Play now for everyone', 'now')),
+        make('div', { className: 'row' }, go('Add to queue', 'last', 'main'), go('Play next', 'next'), go('Play now for everyone', 'now'), keep(v)),
         make('div', { className: 'row' }, make('button', { type: 'button', textContent: 'More like this', onclick: () => { box.value = ''; start({ like: v.id }); } }), make('button', { type: 'button', textContent: 'Back to the list', onclick: closePreview }))));
     look.hidden = false; feed.hidden = true;
   }
