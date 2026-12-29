@@ -32,6 +32,7 @@ MAX_PARTIES = 200
 MAX_FILMS = 200
 VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 ITEMS = {"popcorn", "soda", "shake", "nachos", "sweets"}
+LOOK_PARTS = ("outfit", "skin", "hair", "tint", "beard", "hat", "glasses")
 SEAT_ID = re.compile(r"^(palace|imax|starship|drivein):\d{1,3}$")
 PART = 1024 * 1024                # shared films travel in pieces of this size
 MAX_FILE = 20 * 1024 ** 3
@@ -391,6 +392,7 @@ class Member:
         self.name, self.color = "Guest", "#e8b04a"
         self.p, self.r, self.zone, self.seat = [0, 0, 6], 0.0, "lobby", None
         self.item, self.flavor = None, 0
+        self.look = {}
         self.budget, self.budget_at = 60.0, time.time()
 
     def write(self, data):
@@ -414,9 +416,17 @@ class Member:
         self.budget -= 1
         return True
 
+    def dress(self, msg):
+        """Clothes, hair and hat go to the others as short names; each browser knows what they look like."""
+        if re.fullmatch(r"#[0-9a-f]{6}", str(msg.get("color"))):
+            self.color = msg["color"]
+        look = msg.get("look")
+        if isinstance(look, dict):
+            self.look = {k: v for k in LOOK_PARTS if isinstance(v := look.get(k), str) and re.fullmatch(r"[a-z0-9]{1,16}", v)}
+
     def info(self):
         return {"id": self.id, "name": self.name, "color": self.color, "p": self.p,
-                "r": self.r, "zone": self.zone, "seat": self.seat, "item": self.item, "flavor": self.flavor}
+                "r": self.r, "zone": self.zone, "seat": self.seat, "item": self.item, "flavor": self.flavor, "look": self.look}
 
 
 async def read_frame(reader):
@@ -573,6 +583,9 @@ def handle(party, member, msg):
         party.send({"type": "eat", "id": member.id}, skip=member)
     elif kind == "share":
         share(party, member, msg)
+    elif kind == "look":
+        member.dress(msg)
+        party.send({"type": "look", "id": member.id, "color": member.color, "look": member.look}, skip=member)
     elif kind == "prop":
         # Doors, horns, the red button, picking things up: everyone sees it happen.
         name = str(msg.get("name", ""))[:32]
@@ -616,8 +629,7 @@ async def websocket(reader, writer, headers, query):
                     break
                 party = parties.setdefault(code, Party())
                 member.name = str(msg.get("name", "")).strip()[:20] or "Guest"
-                if re.match(r"^#[0-9a-f]{6}$", str(msg.get("color"))):
-                    member.color = msg["color"]
+                member.dress(msg)
                 party.members[member.id] = member
                 member.send({"type": "welcome", "id": member.id, "now": time.time(), "lan": ONLINE_URL or LAN_URL, "online": ONLINE,
                              "players": [m.info() for m in party.members.values() if m is not member],
