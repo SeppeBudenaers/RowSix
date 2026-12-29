@@ -16,8 +16,8 @@ body.touch .film iframe { pointer-events: auto; }
 #dot { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #fff; opacity: .55; transition: width .14s, height .14s, margin .14s, background .14s, opacity .14s; box-shadow: 0 0 3px #0009; }
 #dot.on { width: 22px; height: 22px; margin: -11px; background: #ffffff1a; opacity: 1; outline: 2px solid var(--gold); }
 #dot::after { content: ''; position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px; border-radius: 50%; background: conic-gradient(var(--gold) calc(var(--wind, 0) * 360deg), #0000 0); -webkit-mask: radial-gradient(circle, #0000 18px, #000 19px); mask: radial-gradient(circle, #0000 18px, #000 19px); }
-.free #dot { opacity: 0; } #free { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-weight: 700; font-size: 22px; } .free #prompt { display: none; }
-#view { cursor: default; } .free #view { cursor: pointer; }
+.away #dot { opacity: 0; } #free { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-weight: 700; font-size: 22px; } .away #prompt { display: none; }
+#view { cursor: default; } .free #view { cursor: none; } .away #view { cursor: pointer; }
 body.drop::after { content: 'Drop the film here to share it'; position: fixed; inset: 16px; display: grid; place-items: center; background: #0b1440e6; border: 3px dashed var(--gold); border-radius: 12px; font-size: 30px; font-weight: 800; pointer-events: none; z-index: 9; }
 .seated #dot { opacity: 0; }
 #prompt { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); display: flex; align-items: center; gap: .6em; white-space: nowrap; font-weight: 600; }
@@ -85,7 +85,7 @@ dt { font-weight: 700; color: var(--gold); } dd { margin: 0; }
 #h-now { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 28px; align-items: center; } #h-now > div { display: grid; gap: 12px; }
 #h-still { width: 100%; aspect-ratio: 16/9; object-fit: cover; border-radius: 14px; background: #ffffff14; }
 #h-now.lobby { grid-template-columns: 1fr; padding-top: 5vh; } .lobby #h-still, .lobby #h-subs, .lobby .scrub, .lobby .row, #remote.lobby > :not(h2, #r-now) { display: none; }
-#h-room { color: var(--gold); font-weight: 700; } #tablet #h-title { font-size: clamp(24px, 3vw, 36px); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; } #h-next { color: var(--dim); }
+#h-now .row { flex-wrap: wrap; } #h-room { color: var(--gold); font-weight: 700; } #tablet #h-title { font-size: clamp(24px, 3vw, 36px); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; } #h-next { color: var(--dim); }
 /* The timeline of the film. */
 .scrub { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; font-variant-numeric: tabular-nums; font-weight: 600; font-size: 15px; } .scrub[hidden] { display: none; } .scrub > span { color: var(--dim); } .scrub > div { position: relative; display: flex; }
 .scrub input { appearance: none; width: 100%; height: 30px; margin: 0; background: none; cursor: pointer; touch-action: none; }

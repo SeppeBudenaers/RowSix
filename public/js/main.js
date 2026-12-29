@@ -26,7 +26,7 @@ import * as sfx from './audio.js';
 const $ = id => document.getElementById(id);
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('rowsix.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('rowsix.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const EMOTES = ['👏', '😂', '😱', '😭', '❤️', '🤫'];
-const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T or Enter', 'chat'], ['1 to 6', 'react'], ['H', 'hold to honk, behind the wheel of a car'], ['G', 'ask somebody to take their hat off'], ['V', 'fill your view with the film'], ['Wheel', 'zoom'], ['C', 'mouse on the film, to skip an ad']];
+const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T or Enter', 'chat'], ['1 to 6', 'react'], ['H', 'hold to honk, behind the wheel of a car'], ['G', 'ask somebody to take their hat off'], ['V', 'fill your view with the film'], ['Wheel', 'zoom']];
 
 /* ---------------------------------------------------------------- Scene */
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, alpha: true, powerPreference: 'high-performance' });
@@ -480,7 +480,7 @@ const ease = t => t * t * (3 - 2 * t), arc = new THREE.Vector3(), MOUTH = new TH
 function moveHand(dt) {
   const rate = { take: 1.9, eat: ITEMS[me.held]?.eat === 'sip' ? .85 : 1.35, fling: 3, fill: 1.1 }; for (const k in act) act[k] = Math.max(0, act[k] - dt * rate[k]);
   if (winding) wind = Math.min(1, wind + dt * 1.5); else wind = damp(wind, 0, 12, dt); gesture.kick = damp(gesture.kick, 0, 7, dt); document.body.style.setProperty('--wind', winding && wind > .12 ? wind.toFixed(2) : 0);
-  if (eating) bite();
+  if (eating) bite(); if (edge && !fill) me.yaw += edge * dt * 1.5; // a browser that never holds the mouse: the side of the window keeps turning
   down = damp(down, me.held || act.fling ? 0 : 1, me.held ? 9 : 6, dt); hand.visible = down < .98;
   // The hand trails a little behind quick turns.
   const turn = Math.atan2(Math.sin(me.yaw - lastYaw), Math.cos(me.yaw - lastYaw)), tilt = me.pitch - lastPitch; lastYaw = me.yaw; lastPitch = me.pitch; lagX = damp(clamp(lagX + turn * .22, -.07, .07), 0, 9, dt); lagY = damp(clamp(lagY - tilt * .2, -.05, .05), 0, 9, dt);
@@ -511,20 +511,21 @@ function helpKeys(list, ms) {
   const el = $('keys'); el.classList.remove('quiet'); el.replaceChildren(...list.flatMap(([k, t]) => { const b = document.createElement('kbd'); b.textContent = k; return [b, t]; }));
   clearTimeout(quietTimer); quietTimer = setTimeout(() => el.classList.add('quiet'), ms);
 }
-/* The browser refuses the mouse for about a second after Esc, and until you click after
- * switching windows. So: keep trying for a moment, and otherwise say what to do. */
-let wanted = 0, refusals = 0, lockedAt = 0, loose = false;
+/* While the tablet and the chat are closed, the mouse looks around. The browser refuses to hold on to it for about a second
+ * after Esc, and until you click or press a key after switching windows. The view follows the pointer all the same then, and
+ * the next click or key takes hold of it. */
+let wanted = 0, refusals = 0, lockedAt = 0, loose = false, blurredAt = -1e9, escDown = false, afterEsc = false, edge = 0;
 /** We give the mouse back ourselves, for a panel or the chat. That is not somebody pressing Esc. */
 function letLoose() { if (document.pointerLockElement) { loose = true; document.exitPointerLock(); } }
 async function grab(clicked) {
-  if (locked) return; const mine = ++wanted; clearTimeout(grab.hint);
+  if (locked || !document.hasFocus()) return; const mine = ++wanted;
   for (let i = 0; i < 9 && mine === wanted && mode === 'walk' && !locked; i++) {
-    try { await $('view').requestPointerLock(); refusals = 0; return; } catch { if (i === 1) grab.hint = setTimeout(() => showFree(), 100); await new Promise(r => setTimeout(r, 200)); }
+    try { await $('view').requestPointerLock(); refusals = 0; return; } catch { if (i === 1) showFree(); await new Promise(r => setTimeout(r, 200)); }
   }
   if (mine === wanted && !locked) { if (clicked) refusals++; showFree(); }
 }
-/** The mouse is loose while you walk: the pointer shows, and a click takes it back. */
-function showFree() { const free = mode === 'walk' && !locked; document.body.classList.toggle('free', free); $('free').textContent = refusals > 1 ? 'Drag to look around' : 'Click to look around'; $('free').hidden = !free; }
+/** Not held while you walk: the view follows the pointer without showing it. In another window the pointer shows, and we say how to come back. */
+function showFree() { const free = mode === 'walk' && !locked, away = free && !document.hasFocus(); if (!free) edge = 0; document.body.classList.toggle('free', free); document.body.classList.toggle('away', away); $('free').hidden = !away; }
 /* The tablet: Esc brings it up on its home screen. */
 /** One line typed at a machine in the room, in the place of the chat. */
 let asked = null;
@@ -539,7 +540,10 @@ function openPanel(id) {
   mode = 'panel'; wanted++; winding = eating = false; showFree(); keys.clear(); held.clear(); letLoose(); $('t-home').disabled = id === 'home';
   $('t-place').textContent = me.zone === 'lobby' ? 'Lobby' : VENUES[me.zone].title; tick(); refreshRemote(); if (id === 'youtube') tube.show(); if (id === 'socials') { fillInvite(); socials.show(); talk.show(); } if (id === 'mylist') mine.show(); if (id === 'remote') captions?.show(); if (id === 'character') wardrobe.show(); if (id === 'awards') awards.show();
 }
-function resume() { if (asked) $('chat-text').value = ''; asked = null; $('chat-text').placeholder = 'Say something'; tube.closePreview(); $('tablet').hidden = true; for (const a of APPS) $(a).hidden = true; talk.close(); talk.back(); mode = 'walk'; document.body.classList.remove('touch'); $('touch-done').hidden = true; document.activeElement?.blur?.(); grab(); }
+/** Everything closed, and you walk around again. */
+function shut() { if (asked) $('chat-text').value = ''; asked = null; $('chat-text').placeholder = 'Say something'; tube.closePreview(); $('tablet').hidden = true; for (const a of APPS) $(a).hidden = true; talk.close(); talk.back(); mode = 'walk'; document.body.classList.remove('touch'); $('touch-done').hidden = true; document.activeElement?.blur?.(); showFree(); }
+// While Esc is still down, holding the mouse would make the same press let go of it again and open the tablet.
+function resume() { shut(); if (escDown) afterEsc = true; else grab(); }
 /** What moves by itself on the tablet: the clock and the progress of the film. */
 function tick() {
   if ($('tablet').hidden) return; socials.refresh(); refreshExtras(); $('t-time').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -570,11 +574,11 @@ document.addEventListener('pointerlockchange', () => {
   const was = locked; locked = document.pointerLockElement === $('view'); if (locked) { lockedAt = performance.now(); wanted++; if (mode !== 'walk') letLoose(); }
   else if (loose) { loose = false; if (mode === 'walk') grab(); return showFree(); }
   else if (!was) return showFree();
-  // Esc opens the menu. Switching to another window only lets go of the mouse.
-  if (!locked && mode === 'walk') { winding = eating = false; keys.clear(); held.clear(); if (document.hasFocus()) openPanel('home'); }
+  // Esc opens the tablet. Switching to another window only lets go of the mouse, but the browser can tell us that a moment later.
+  if (!locked && mode === 'walk') { winding = eating = false; keys.clear(); held.clear(); const at = performance.now(); setTimeout(() => { if (mode === 'walk' && !locked && document.hasFocus() && !document.hidden && blurredAt < at - 300) openPanel('home'); }, 120); }
   showFree();
 });
-addEventListener('focus', () => { if (mode === 'walk' && !locked) showFree(); });
+addEventListener('focus', () => { fresh = true; showFree(); });
 // A click next to a panel closes it and gives the mouse straight back.
 $('view').addEventListener('click', () => { if (mode === 'panel' || mode === 'chat') resume(); });
 
@@ -608,7 +612,7 @@ function refreshRemote() {
   }
 }
 function refreshHome(s) {
-  const film = s?.ids[s.index]; $('h-save').hidden = !film || isFile(film); $('h-save').textContent = mine.has(film) ? 'Saved' : 'Save';
+  const film = s?.ids[s.index]; $('h-save').hidden = !film || isFile(film); $('h-touch').hidden = !(secrets.clip || s?.started && film && !isFile(film)); $('h-save').textContent = mine.has(film) ? 'Saved' : 'Save';
   $('h-room').textContent = s ? s.until ? `On at ${clockTime(s.until)}` : s.waiting ? 'The film is coming in' : s.started ? s.playing ? 'Now showing' : 'Paused' : 'Up first' : 'RowSix'; $('h-now').classList.toggle('lobby', !s);
   $('h-toggle').textContent = s?.playing || s?.waiting ? 'Pause' : 'Play'; if (!s) { $('h-title').textContent = 'Welcome to the cinema'; $('h-next').textContent = 'Walk into a room to choose what is on. You can already look around on YouTube.'; $('h-still').removeAttribute('src'); return; }
   const id = s.ids[s.index], next = s.ids[s.index + 1], src = still(id); if ($('h-still').getAttribute('src') !== src) $('h-still').src = src; title(id).then(t => { if (shows[me.zone]?.ids[shows[me.zone].index] === id) $('h-title').textContent = t; });
@@ -761,8 +765,11 @@ $('p-keys').replaceChildren(...KEYS.map(([k, t]) => { const d = document.createE
 $('chat').addEventListener('submit', () => { const then = asked, t = $('chat-text').value.trim(); if (then) { resume(); then(t); } });
 
 addEventListener('keydown', e => {
+  // A held Esc counts once. Alt on its own would send the keyboard to the browser's menu.
+  if (e.key === 'Escape') { escDown = true; if (e.repeat) return e.preventDefault(); }
+  if (e.key === 'Alt' && mode === 'walk') e.preventDefault();
   if (mode === 'panel' || mode === 'chat') { if (e.key === 'Escape') { e.preventDefault(); if (!tube.closePreview()) resume(); } return; }
-  if (mode === 'touch') { if (e.key === 'Escape' || e.key.toLowerCase() === 'c') { e.preventDefault(); resume(); } return; }
+  if (mode === 'touch') { if (e.key === 'Escape') { e.preventDefault(); resume(); } return; }
   if (mode !== 'walk' || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase(), a = MOVE[e.code] || LETTER[k];
   if (a) { e.preventDefault(); if (fill && !me.seat) setFill(false); held.set(e.code, a); keys.add(a); return; }
@@ -776,27 +783,35 @@ addEventListener('keydown', e => {
   else if (k === 't' || k === 'enter') { e.preventDefault(); openChat(); }
   else if (k === 'e' && me.held) { eating = true; bite(); }
   else if (k === 'x' && me.held) { hold(null); }
-  else if (k === 'c') { if (me.zone === 'lobby' && !secrets.clip) return; mode = 'touch'; keys.clear(); held.clear(); letLoose(); document.body.classList.add('touch'); $('touch-done').hidden = false; }
   else if (/^Digit[1-6]$/.test(e.code)) { const n = +e.code[5] - 1; send({ type: 'emote', n }); if (n === 0) sfx.play('clap'); if (n === 1) foyer.laugh(playIn('lobby')); note(EMOTES[n], me.name); }
   else if (k === 'escape') openPanel('home');
 });
-addEventListener('keyup', e => { if (e.key.toLowerCase() === 'h') letGo(); if (e.key.toLowerCase() === 'e') eating = false; const a = held.get(e.code); held.delete(e.code); if (a && ![...held.values()].includes(a)) keys.delete(a); });
-addEventListener('blur', () => { letGo(); keys.clear(); held.clear(); eating = winding = false; });
-let drag = null;
+// Any key takes hold of the mouse again, unless it opened something.
+addEventListener('keydown', e => { if (mode === 'walk' && !locked && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !['Escape', 'Tab', 'CapsLock'].includes(e.key) && !/^F\d+$/.test(e.key)) grab(); });
+/** Hands the mouse to the YouTube player, for an ad or a button in it. */
+function touchFilm() { shut(); mode = 'touch'; letLoose(); showFree(); document.body.classList.add('touch'); $('touch-done').hidden = false; }
+$('h-touch').onclick = touchFilm;
+// A player that was clicked keeps the keyboard, so Esc would not reach us. We take it back once the click is through, or the pointer leaves.
+const unframe = () => { if (document.activeElement?.tagName === 'IFRAME') { document.activeElement.blur(); window.focus(); } };
+$('tablet').addEventListener('mouseover', e => { if (e.target.tagName !== 'IFRAME') unframe(); });
+addEventListener('keyup', e => { if (e.key === 'Escape') { escDown = false; if (afterEsc) { afterEsc = false; if (mode === 'walk') grab(); } } if (e.key.toLowerCase() === 'h') letGo(); if (e.key.toLowerCase() === 'e') eating = false; const a = held.get(e.code); held.delete(e.code); if (a && ![...held.values()].includes(a)) keys.delete(a); });
+addEventListener('blur', () => { blurredAt = performance.now(); escDown = afterEsc = false; edge = 0; if (mode === 'touch') setTimeout(() => { if (mode === 'touch') unframe(); }, 500); showFree(); letGo(); keys.clear(); held.clear(); eating = winding = false; });
+/** The first move after coming back into the window is a jump from wherever the pointer was. */
+let fresh = true;
+document.addEventListener('mouseleave', () => { fresh = true; edge = 0; });
 $('view').addEventListener('mousedown', e => {
   if (mode !== 'walk') return;
-  if (!locked) { if (e.button === 0) drag = 0; return; }
+  // The click that takes hold of the mouse never throws anything. Where the browser will not give the mouse at all, clicks throw.
+  if (!locked) { if (e.button === 0) { if (refusals > 1) throwHeld(); grab(true); } return; }
   if (performance.now() - lockedAt < 200) return;
   if (e.button === 0 && target?.pad && !me.held) return target.act();
   if (e.button === 2) throwHeld(true); else if (e.button === 0 && me.held && act.take < .4) { winding = true; wind = 0; }
 });
-// The click that takes hold of the mouse never throws anything. Where the browser will not give the mouse at all, clicks throw.
-addEventListener('mouseup', e => {
-  if (winding && e.button === 0) { const p = wind; winding = false; throwHeld(false, p < .15 ? 0 : p); }
-  if (drag !== null && drag < 4 && mode === 'walk' && !locked) { if (refusals > 1) throwHeld(); else grab(true); } drag = null;
-});
+addEventListener('mouseup', e => { if (winding && e.button === 0) { const p = wind; winding = false; throwHeld(false, p < .15 ? 0 : p); } });
 addEventListener('mousemove', e => {
-  if (mode !== 'walk' || fill || (!locked && drag === null) || (locked && performance.now() - lockedAt < 60)) return; if (drag !== null) drag += Math.abs(e.movementX) + Math.abs(e.movementY);
+  if (mode !== 'walk' || (!locked && !document.hasFocus()) || (locked && performance.now() - lockedAt < 60)) return;
+  if (!locked) { const x = e.clientX / innerWidth; edge = refusals > 1 ? x < .04 ? 1 : x > .96 ? -1 : 0 : 0; if (fresh) { fresh = false; if (Math.hypot(e.movementX, e.movementY) > 80) return; } }
+  if (fill) return;
   const k = .0021 * speed / 100 * me.fov / 68; me.yaw -= clamp(e.movementX, -250, 250) * k; me.pitch = clamp(me.pitch - clamp(e.movementY, -250, 250) * k, -1.45, 1.45);
 });
 $('view').addEventListener('contextmenu', e => e.preventDefault());

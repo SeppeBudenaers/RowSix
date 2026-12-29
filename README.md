@@ -36,7 +36,10 @@ Add `?party=some-name` to the address for a separate cinema with its own program
 | G | ask whoever you look at to take their hat off; they press G to do it or N to refuse |
 | V | fill your view with the film; V again to go back |
 | Mouse wheel | zoom |
-| C | free the mouse to click the YouTube player, for instance to skip an ad; C again to go back |
+
+With the tablet and the chat closed, the mouse looks around; with one of them open, you have the pointer. Esc closes
+them again. After switching windows the view follows the pointer right away, and your first click or key takes hold of
+the mouse. To click the YouTube player itself, for instance to skip an ad, press Esc and choose *Click the player*.
 
 ## Rooms
 

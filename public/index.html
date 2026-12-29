@@ -55,7 +55,7 @@
 <div id="hud" hidden>
   <i id="dot"></i>
   <p id="prompt" hidden></p>
-  <p id="free" hidden></p>
+  <p id="free" hidden>Click to go on</p>
   <p id="venue"></p>
   <div id="corner">
     <div id="notes" aria-live="polite"></div>
@@ -89,7 +89,7 @@
 
   <div id="home" class="app" hidden>
     <div id="h-now"><img id="h-still" alt=""><div><p id="h-room"></p><h2 id="h-title"></h2><div class="scrub" hidden><output></output><div><input type="range" min="0" step="1" value="0" aria-label="Place in the film"><b hidden><i hidden></i><span></span></b></div><span></span></div><p id="h-next"></p>
-      <div class="row"><button type="button" class="main" data-op="toggle" id="h-toggle">Play</button><button type="button" data-op="back">Back 30 s</button><button type="button" data-op="forward">On 30 s</button><button type="button" data-op="next">Next</button><button type="button" id="h-save">Save</button></div>
+      <div class="row"><button type="button" class="main" data-op="toggle" id="h-toggle">Play</button><button type="button" data-op="back">Back 30 s</button><button type="button" data-op="forward">On 30 s</button><button type="button" data-op="next">Next</button><button type="button" id="h-save">Save</button><button type="button" id="h-touch" hidden>Click the player</button></div>
       <label class="slide">Film volume <input class="volume" type="range" min="0" max="100"></label>
       <div class="line" id="h-subs" hidden><span>Subtitles</span><select class="track" aria-label="Subtitles"></select><button type="button">Line up</button></div></div></div>
     <nav>
@@ -206,7 +206,7 @@
 
   <footer><button type="button" id="t-home">Home</button><button type="button" id="t-full">Full screen</button><button type="button" class="close">Back to the cinema</button></footer>
 </section>
-<button id="touch-done" hidden>Back to my seat</button>
+<button id="touch-done" hidden>Back to the cinema <kbd>Esc</kbd></button>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>
