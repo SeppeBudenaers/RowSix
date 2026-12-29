@@ -1238,6 +1238,12 @@ async def websocket(reader, writer, headers, query):
             elif msg.get("type") == "hello":
                 if isinstance(msg.get("token"), str) and lobbies.TOKEN.match(msg["token"]):
                     member.token = msg["token"]
+                if "party" in query and not wish:
+                    # A page from before there were lobbies, still open somewhere: it only knows how to show a note.
+                    for room in ("lobby", *PROGRAMMES):
+                        member.send({"type": "note", "room": room, "text": "RowSix has been renewed. Reload this page to come back in."})
+                    await asyncio.sleep(45)
+                    break
                 code, why = find_lobby(wish, member)
                 if why:
                     if why == "missing":
