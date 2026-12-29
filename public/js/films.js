@@ -15,7 +15,7 @@ export class FilePlayer {
   constructor(parent, { ended, error }) {
     const v = this.v = document.createElement('video'); v.playsInline = true; v.preload = 'auto'; v.disablePictureInPicture = true; v.hidden = true; parent.append(v);
     v.onended = ended; v.onerror = () => { if (this.id) error(v.error?.code === 2 ? 'the connection dropped' : 'this browser cannot play that kind of file'); };
-    this.cued = false;
+    this.cued = false; this.lag = 0;
   }
   load(id, at, play) {
     this.id = id; this.cued = !play; this.v.src = source(id); this.v.currentTime = at || 0; if (play) this.playVideo(); else this.v.pause();
@@ -25,7 +25,11 @@ export class FilePlayer {
   playVideo() { this.cued = false; this.v.play().catch(() => { /* the next sync tries again */ }); }
   pauseVideo() { this.v.pause(); }
   stop() { if (!this.id) return; this.id = null; this.v.pause(); this.v.removeAttribute('src'); this.v.load(); }
-  seekTo(t) { this.v.currentTime = t; }
+  seekTo(t) { this.v.playbackRate = 1; this.v.currentTime = t; const from = performance.now(); this.v.addEventListener('canplay', () => { this.lag = Math.min(4, (performance.now() - from) / 1000); }, { once: true }); }
+  /** Has the picture at second t, with enough behind it to go on. */
+  has(t) { const v = this.v; return !v.seeking && v.readyState >= 3 && Math.abs(v.currentTime - t) < .7; }
+  /** Closes a small gap by playing a touch faster or slower, which nobody notices. */
+  drift(gap) { const r = Math.abs(gap) < .12 ? 1 : 1 + Math.max(-.08, Math.min(.08, gap * .08)); if (Math.abs(this.v.playbackRate - r) > .004) this.v.playbackRate = r; }
   getPlayerState() { const v = this.v; return v.ended ? 0 : this.cued ? 5 : v.paused ? 2 : v.readyState < 3 || v.seeking ? 3 : 1; }
   getCurrentTime() { return this.v.currentTime; }
   getDuration() { return Number.isFinite(this.v.duration) ? this.v.duration : 0; }

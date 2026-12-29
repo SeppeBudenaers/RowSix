@@ -71,6 +71,8 @@ the window. It joins the queue like any other video.
 - Watching starts after a few seconds of film are in, or about 25 when it comes in slowly; the rest
   follows while you watch, from wherever you skip to. If it catches up with the upload, the
   film waits and goes on by itself. Whoever shares it keeps the page open until it is all in.
+- After a skip or a pause everybody goes on together, once the new place has loaded for all in the
+  room. Somebody whose connection hangs holds up the rest for ten seconds at most.
 - The film goes to the computer that runs RowSix, and from there to every viewer. That computer's
   upload speed is the limit: a 5 Mbit/s film for four friends needs about 20 Mbit/s.
 - Files stay in the temporary folder and are deleted ten minutes after they leave the queue, and

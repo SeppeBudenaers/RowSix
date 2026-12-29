@@ -86,8 +86,8 @@ export function title(id) {
 }
 
 export class Show {
-  constructor(layer, camera, { now, ended, notice }) {
-    Object.assign(this, { camera, now, onEnded: ended, notice });
+  constructor(layer, camera, { now, ended, loaded, notice }) {
+    Object.assign(this, { camera, now, onEnded: ended, onLoaded: loaded, notice });
     this.css = new CSS3DRenderer(); layer.append(this.css.domElement);
     this.scene = new THREE.Scene();
     this.wrap = document.createElement('div'); this.wrap.className = 'film';
@@ -146,7 +146,7 @@ export class Show {
   }
   setState(state) {
     // Queue changes leave the film alone; only a new revision may move it.
-    learn(state.names); const old = this.state, moved = !old || old.rev !== state.rev; this.state = state;
+    this.told = null; learn(state.names); const old = this.state, moved = !old || old.rev !== state.rev; this.state = state;
     if (this.stuck === state.rev && old && state.ids.length > old.ids.length) { this.stuck = null; this.errors = 0; this.finish(); }
     this.sync(moved);
   }
@@ -162,8 +162,9 @@ export class Show {
       if (s.playing && pos >= 0) p.loadVideoById(this.id, Math.max(0, pos)); else p.cueVideoById(this.id, Math.max(0, pos));
       return;
     }
-    const st = p.getPlayerState?.();
-    if (!s.playing || pos < 0) { if (st === 1 || st === 3) p.pauseVideo(); if (force && !s.playing && s.started && st !== 5) p.seekTo(Math.max(0, pos), true); return; }
+    const st = p.getPlayerState?.(), own = isFile(this.id);
+    if (own && s.waiting && this.told !== s.rev && p.has(Math.max(0, pos))) { this.told = s.rev; this.onLoaded(this.room, s.rev); }
+    if (!s.playing || pos < 0) { if (st === 1 || st === 3) p.pauseVideo(); if (force && !s.playing && s.started && (st !== 5 || own)) p.seekTo(Math.max(0, pos), true); return; }
     if (this.stuck === s.rev) return;
     if (st !== 1 && st !== 3 && st !== 0 && t - this.lastPoke > 1500) { this.lastPoke = t; p.playVideo(); }
     const dur = p.getDuration?.() || 0;
@@ -171,6 +172,11 @@ export class Show {
     if (dur && pos > dur + 1.5) return this.finish();
     // Somebody moved the film: follow at once, however soon after the last time.
     if (force && dur && (st === 1 || st === 3) && Math.abs(p.getCurrentTime() - pos) > .7) { this.lastSeek = t; p.seekTo(pos, true); return; }
+    if (own && st === 1) {
+      const gap = pos - p.getCurrentTime();
+      if (Math.abs(gap) < 4) p.drift(gap); else if (t - this.lastSeek > 8000) { this.lastSeek = t; p.seekTo(pos + p.lag, true); }
+      return;
+    }
     // Otherwise seeking costs a rebuffer, so only do it when clearly out of step.
     if (st === 1 && dur && Math.abs(p.getCurrentTime() - pos) > 1.6 && t - this.lastSeek > 5000) { this.lastSeek = t; p.seekTo(pos, true); }
   }

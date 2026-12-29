@@ -67,7 +67,8 @@ class Show:
         self.t, self.stamp = 0.0, time.time()
         self.playing, self.started, self.held = False, False, False
         self.waiting = False    # for a shared film that is still coming in
-        self.rev = 0
+        self.loaded, self.since = set(), None   # who has the picture ready, and since when it could go on
+        self.rev, self.told = 0, 0
 
     def position(self):
         return self.t + (time.time() - self.stamp if self.playing else 0)
@@ -78,6 +79,17 @@ class Show:
         if playing is not None:
             self.playing = playing
         self.rev += 1
+
+    def wait(self, t=None):
+        """Stop until everybody has a shared film loaded from here."""
+        self.set(t, False)
+        self.waiting, self.loaded, self.since = True, set(), None
+
+    def resume(self):
+        if self.ids[self.index] in files:
+            self.wait()
+        else:
+            self.set(playing=True)
 
     def goto(self, index, lead):
         self.index = index % len(self.ids)
@@ -135,7 +147,7 @@ class Party:
                 self.send_show(name)
             elif occupied and show.held:
                 show.held = False
-                show.set(playing=True)
+                show.resume()
                 self.send_show(name)
 
 
@@ -316,24 +328,32 @@ def withdraw(film, why):
     film.remove()
 
 
+def settled(party, name, show, film):
+    """Can everybody in the room go on together? One slow viewer holds up the rest for ten seconds at most."""
+    show.since = show.since or time.time()
+    there = {m.id for m in party.members.values() if m.zone == name}
+    return not film or there <= show.loaded or time.time() - show.since > 10
+
+
 async def projectionist():
     """Pauses for films that have not arrived far enough, and clears away old ones."""
     while True:
-        await asyncio.sleep(1)
+        await asyncio.sleep(.25)
         now = time.time()
         for party in list(parties.values()):
             for name, show in party.shows.items():
                 film = files.get(show.ids[show.index])
                 position = show.position()
                 if film and show.playing and position > -1.5 and not film.ready(position, 6):
-                    show.set(playing=False)
-                    show.waiting = True
+                    show.wait()
                     party.send_show(name)
                 elif show.waiting and (not film or film.ready(position, film.ahead())):
-                    show.waiting = False
-                    show.set(playing=True)
-                    party.send_show(name)
-                elif show.waiting:
+                    if settled(party, name, show, film):
+                        show.waiting = False
+                        show.set(playing=True)
+                        party.send_show(name)
+                elif show.waiting and now - show.told >= 1:
+                    show.told = now
                     pace = film.pace()
                     left = len(film.needs(position, film.ahead())) * PART
                     party.send({"type": "sharing", "id": film.id, "done": int(len(film.parts) / film.count * 100), "slow": 0 < pace < 1 and time.time() - film.began > 8,
@@ -462,14 +482,23 @@ def control(party, member, msg):
     elif op == "play" and not show.playing:
         if show.started:
             show.held = show.waiting = False
-            show.set(playing=True)
+            show.resume()
         else:
             show.goto(show.index, LEAD_IN)
     elif op == "pause" and (show.playing or show.waiting):
         show.waiting = False
         show.set(playing=False)
     elif op == "seek":
-        show.set(number(msg.get("t"), 0, 86400))
+        t = number(msg.get("t"), 0, 86400)
+        # Whoever shares the film has it on disk; the others need a moment to load the new place.
+        if show.ids[show.index] in files and (show.playing or show.waiting):
+            show.wait(t)
+        else:
+            show.set(t)
+    elif op == "loaded":
+        if show.waiting and msg.get("rev") == show.rev:
+            show.loaded.add(member.id)
+        return
     elif op == "jump":
         show.goto(int(number(msg.get("index"), 0, len(show.ids) - 1)), GAP)
     elif op == "ended":

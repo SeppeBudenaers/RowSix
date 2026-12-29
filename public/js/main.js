@@ -123,9 +123,9 @@ function drawSlide(name, time) {
     if (active && s.beep !== v) { s.beep = v; if (me.zone === name) sfx.play('beep', .5); }
   } else {
     const v = VENUES[name], grad = g.createLinearGradient(0, 0, 0, H); g.textAlign = 'center'; g.textBaseline = 'middle';
-    if (want === 'arrive') { grad.addColorStop(0, '#0b1030'); grad.addColorStop(1, '#04050e'); g.fillStyle = grad; g.fillRect(0, 0, W, H); const c = coming.get(st.ids[st.index]), eta = c?.eta;
-      g.fillStyle = '#fff'; g.font = '800 62px Urbanist'; g.fillText(eta > 90 ? `Starts in about ${Math.round(eta / 60)} minutes` : eta > 2 ? `Starts in about ${eta} seconds` : (eta >= 0 && eta !== null ? 'Almost there' : 'The film is coming in') + '.'.repeat(Math.floor(time * 3) % 4), W / 2, 270);
-      g.fillStyle = '#aab4dc'; g.font = '600 34px Urbanist'; g.fillText(c?.slow ? 'It comes in slower than it plays, so expect pauses.' : 'The rest of the film comes in while you watch.', W / 2, 350); }
+    if (want === 'arrive') { grad.addColorStop(0, '#0b1030'); grad.addColorStop(1, '#04050e'); g.fillStyle = grad; g.fillRect(0, 0, W, H); const c = coming.get(st.ids[st.index]), eta = c?.eta, all = !(arriving.get(st.ids[st.index]) < 100);
+      g.fillStyle = '#fff'; g.font = '800 62px Urbanist'; g.fillText(all ? 'One moment' + '.'.repeat(Math.floor(time * 3) % 4) : eta > 90 ? `Starts in about ${Math.round(eta / 60)} minutes` : eta > 2 ? `Starts in about ${eta} seconds` : (eta >= 0 && eta !== null ? 'Almost there' : 'The film is coming in') + '.'.repeat(Math.floor(time * 3) % 4), W / 2, 270);
+      g.fillStyle = '#aab4dc'; g.font = '600 34px Urbanist'; g.fillText(all ? 'Going on as soon as everybody is ready.' : c?.slow ? 'It comes in slower than it plays, so expect pauses.' : 'The rest of the film comes in while you watch.', W / 2, 350); }
     else if (want === 'wait') { g.fillStyle = '#030303'; g.fillRect(0, 0, W, H); g.fillStyle = '#7d808a'; g.font = '600 30px Urbanist'; g.fillText('One moment' + '.'.repeat(Math.floor(time * 3) % 4), W / 2, H / 2); }
     else if (want === 'pause') {
       grad.addColorStop(0, '#1a34b4'); grad.addColorStop(1, '#0a1550'); g.fillStyle = grad; g.fillRect(0, 0, W, H); g.fillStyle = '#fff'; g.font = '900 190px Urbanist'; g.fillText('Pauze', W / 2, 262);
@@ -581,6 +581,7 @@ addEventListener('wheel', e => { if (mode === 'walk') me.fov = clamp(me.fov + Ma
 
 /* ---------------------------------------------------------------- Every frame */
 let filmRoom = null;
+let drawn = 0;
 function chooseFilm() {
   let want = me.zone === 'lobby' ? null : me.zone;
   // From the lobby you hear the film of the nearest door, muffled.
@@ -644,7 +645,7 @@ function frame() {
   // Doors stay open while somebody stands in them.
   const all = [me.pos, ...[...people.values()].map(p => p.pos)];
   for (const d of Object.values(foyer.doors)) if (d.open > .3 && all.some(p => Math.hypot(p.x - d.x, p.z - d.z) < 1.5)) d.until = Math.max(d.until, performance.now() + 700);
-  chooseFilm(); show.sync(); show.paint(t);
+  drawn = performance.now(); chooseFilm(); show.sync(); show.paint(t);
 
   for (const [name, r] of Object.entries(rooms)) {
     const door = foyer.doors[name], out = name !== 'lobby';
@@ -705,7 +706,10 @@ async function start() {
   await Promise.race([Promise.all(['400 40px Limelight', '400 40px Michroma', '400 40px Yellowtail', '600 40px Urbanist', '700 40px Urbanist', '800 40px Urbanist', '900 40px Urbanist'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 5000))]).catch(() => {});
   build(); makeHand();
   for (const g of hand.userData.grip) g.castShadow = false;
-  show = new Show($('film'), camera, { now, notice: note, ended: (room, rev) => { if (room === me.zone) send({ type: 'ctl', room, op: 'ended', rev }); } });
+  show = new Show($('film'), camera, { now, notice: note, ended: (room, rev) => { if (room === me.zone) send({ type: 'ctl', room, op: 'ended', rev }); },
+    loaded: (room, rev) => { if (room === me.zone) send({ type: 'ctl', room, op: 'loaded', rev }); } });
+  // A tab in the background draws nothing, but must keep up with the film.
+  setInterval(() => { if (mode !== 'start' && performance.now() - drawn > 400) { chooseFilm(); show.sync(); } }, 500);
   quality();
   // Compile everything up front: no hitch at the first door.
   for (const r of Object.values(rooms)) if (r.mirror) polish(r.mirror, mirror);
