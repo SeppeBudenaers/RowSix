@@ -1,6 +1,6 @@
 // Subtitles: files that come with a shared film, and the captions YouTube has itself.
 // Everybody picks their own language, so they are drawn per viewer, on the screen in the room.
-import { isFile, stem, own, source } from './films.js';
+import { isFile, stem, here, source } from './films.js';
 import { lineUp, through } from './lineup.js';
 
 /** Subtitle files come in every encoding there is; the older ones are Windows text. */
@@ -68,7 +68,7 @@ export class Subtitles {
   heard(cue) { const s = this.timing, film = Math.max(0, this.film - (this.show.state.playing ? .35 : 0)); this.sync(through(film, cue[0], s, s.by === 'auto' ? null : s.anchor)); }
   another() { const t = this.track; this.trouble = ''; if (t?.lang) this.send('subget', { id: this.id, lang: t.lang, label: t.label, another: true }); }
   /** Listening needs the film at hand, so whoever shares it does it for all. */
-  get canListen() { return own(this.id) && this.show.file.getDuration() > 240; }
+  get canListen() { return here(this.id) && this.show.file.getDuration() > 240; }
   async lineUp() {
     if (this.busy !== null || !this.canListen || !this.current?.length) return; const of = { id: this.id, chosen: this.chosen, timing: this.timing }, cues = this.current; this.busy = 0; this.unsure = false;
     try { const r = await lineUp(source(of.id), this.show.file.getDuration(), cues, p => { this.busy = p; }); this.heardAs = r; if (r.sure) this.sync(r, true, of); else if (this.id === of.id) this.unsure = true; }

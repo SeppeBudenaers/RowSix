@@ -132,6 +132,18 @@ the window. It joins the queue like any other video.
   when RowSix closes or next starts. The limits are 20 GB per film and 8 films per party.
 - Only share films you are allowed to show.
 
+### From a magnet link
+
+Anyone in a room can paste one in Movies. The computer that runs RowSix fetches the film. It joins the queue and plays while the rest comes in, with subtitles like any shared film.
+
+- It needs libtorrent, once: run `Add magnet links.bat`. That puts it in `tools/torrent`; delete that folder
+  to be rid of it. On a Raspberry Pi: `python3 -m pip install --target tools/torrent libtorrent==2.1.3`.
+- Three films come in at a time. Start RowSix with `--no-magnets` to switch magnet links off.
+- Only the biggest video file is fetched, with the limits above. A link cannot make RowSix contact your home network. RowSix uses the trackers in the link and the
+  public peer network, and does not search for films.
+- Others who have the film can see the internet address of this computer. It sends them at most 60 KB a second,
+  and nothing once the film is in or taken out of the queue.
+
 ## Good to know
 
 - Public and unlisted playlists open, up to 200 videos. So do YouTube mixes, about 25 videos
