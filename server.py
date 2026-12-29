@@ -674,6 +674,7 @@ class Member:
         self.item, self.flavor = None, 0
         self.look = {}
         self.budget, self.budget_at = 60.0, time.time()
+        self.searches = {}  # magnet links that are still being looked up, by the number the browser gave them
         self.langs = []     # languages of the browser, to find subtitles in
 
     def write(self, data):
@@ -913,8 +914,13 @@ def handle(party, member, msg):
     elif kind == "magnet":
         if "id" in msg:
             looked(party, member, msg)
-        else:
-            Finder.start(magnet(party, member, msg))
+        elif isinstance(ref := msg.get("ref"), int):
+            if msg.get("cancel") is True:
+                if ref in member.searches:
+                    member.searches.pop(ref).cancel()
+            elif ref not in member.searches:
+                member.searches[ref] = task = Finder.start(magnet(party, member, msg))
+                task.add_done_callback(lambda _: member.searches.pop(ref, None))
     elif kind == "share":
         share(party, member, msg)
     elif kind == "look":
@@ -996,6 +1002,8 @@ async def websocket(reader, writer, headers, query):
     finally:
         if party:
             party.members.pop(member.id, None)
+            for search in list(member.searches.values()):
+                search.cancel()
             party.moved.discard(member.id)
             party.send({"type": "leave", "id": member.id})
             party.update_audience()
@@ -1036,6 +1044,7 @@ class Finder:
         task = asyncio.create_task(job)
         cls.tasks.add(task)
         task.add_done_callback(cls.tasks.discard)
+        return task
 
     @classmethod
     def call(cls, path, params=None, body=None):
