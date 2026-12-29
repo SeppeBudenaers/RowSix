@@ -33,6 +33,7 @@ Add `?party=some-name` to the address for a separate cinema with its own program
 | X | put away what you hold |
 | T | chat |
 | 1 to 6 | react |
+| H | honk, when you sit behind the wheel at the drive-in |
 | V | fill your view with the film; V again to go back |
 | Mouse wheel | zoom |
 | C | free the mouse to click the YouTube player, for instance to skip an ad; C again to go back |
@@ -42,7 +43,8 @@ Add `?party=some-name` to the address for a separate cinema with its own program
 The foyer borrows from Kinepolis Hasselt: glass front, navy ticket wall, candy shop. The
 posters beside each door show what is on in that room and what is next. The other posters are for
 films that will never come out. There is a small museum of film props, and a popcorn bucket
-shaped like a sandworm. You can sit on the sofas by the window. Typing "chicken jockey" in the chat has consequences.
+shaped like a sandworm. You can sit on the sofas by the window. Gus from
+the night shift lives behind the closet door on the left. The place runs on laughter: every 😂 fills its canister. Typing "chicken jockey" in the chat has consequences.
 
 - **IMAX**: steep stadium rows, a 21 metre screen and blue light along the stairs
 - **The Palace**: golden age velvet, gilding and curtains that open for the film
@@ -130,7 +132,7 @@ the window. It joins the queue like any other video.
 
 `server.py` serves the page and keeps everyone in sync. In `public/js`: `main.js` ties it
 together, `lobby.js`, `rooms.js` and `starship.js` build the spaces, `kit.js` has the shapes and materials they share,
-`posters.js` draws the posters, `museum.js` the glass cases, `beam.js` is the projector light,
+`posters.js` draws the posters, `museum.js` the glass cases, `closet.js` the closet door, `beam.js` is the projector light,
 `show.js` the screen, `films.js` films from your own computer, `lamps.js` the lighting, `post.js` glow and reflections,
 `subs.js` subtitles, `friends.js` and `mylist.js` those two apps,
 `items.js` everything you can throw, `people.js` the visitors, `looks.js` their outfits, `character.js` the Character app, `audio.js` the sound effects.

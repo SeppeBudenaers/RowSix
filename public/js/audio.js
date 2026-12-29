@@ -72,6 +72,21 @@ const sounds = {
   splash: () => hiss(.4, .2, 'bandpass', 1500, 500, .8),
   beep: () => tone(1000, 1000, .09, .13),
   horn: () => { tone(392, 390, .55, .1, 'sawtooth'); tone(494, 491, .55, .1, 'sawtooth'); },
+  // A big old two-note car horn, by far the loudest thing here: brassy, held for a moment, with a short echo off the wall.
+  honk: () => {
+    const t = ac.currentTime, out = ac.createGain(), b = ac.createBiquadFilter(), echo = ac.createDelay(1), back = ac.createGain(); b.type = 'lowpass'; b.frequency.value = 2600; b.Q.value = .8; echo.delayTime.value = .19; back.gain.value = .22;
+    out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.42, t + .02); out.gain.setValueAtTime(.42, t + .62); out.gain.exponentialRampToValueAtTime(.0005, t + .78);
+    for (const [f, type] of [[311, 'sawtooth'], [392, 'sawtooth'], [313.5, 'square']]) { const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f * .96, t); o.frequency.exponentialRampToValueAtTime(f, t + .05); g.gain.value = type === 'square' ? .35 : .8; o.connect(g).connect(out); o.start(t); o.stop(t + .85); }
+    out.connect(b); b.connect(master); b.connect(echo).connect(back).connect(master);
+  },
+  // A whole room going wild: a roar that swells and fades, whistles, clapping, and popcorn coming down everywhere.
+  riot: () => {
+    for (let i = 0; i < 9; i++) hiss(1.5 + Math.random(), .15, 'bandpass', 420 + Math.random() * 500, 620 + Math.random() * 700, 1.4, i * .4); for (let i = 0; i < 14; i++) { const f = 170 + Math.random() * 260; tone(f, f * (1.15 + Math.random() * .5), .5 + Math.random() * .6, .025, 'sawtooth', Math.random() * 2.6); }
+    for (const d of [.3, 1.3, 2.5]) { tone(1500, 2500, .22, .05, 'sine', d); tone(2500, 1700, .3, .05, 'sine', d + .2); } for (let i = 0; i < 90; i++) hiss(.035, .1 + Math.random() * .1, 'bandpass', 1300 + Math.random() * 2600, 1000, 2.2, .5 + Math.random() ** 1.3 * 4.8); for (let i = 0; i < 34; i++) hiss(.05, .12, 'bandpass', 1000 + Math.random() * 800, 900, 1.2, .2 + i * .1 + Math.random() * .06);
+  },
+  giggle: () => { for (let i = 0; i < 7; i++) tone(620 + i % 2 * 160 + i * 25, 900 + i * 30, .09, .09, 'triangle', i * .105); },
+  creak: () => { for (let i = 0; i < 9; i++) tone(210 + Math.random() * 90, 260 + i * 18, .06, .035, 'sawtooth', i * .055); hiss(.3, .12, 'lowpass', 400, 130); },
+  power: () => { tone(80, 640, 1.3, .12, 'sawtooth'); tone(523, 523, .5, .09, 'triangle', 1.1); tone(784, 784, .9, .09, 'triangle', 1.25); },
   alarm: () => { for (let i = 0; i < 5; i++) tone(330, 660, .5, .09, 'square', i * .6); },
   warp: () => { tone(50, 420, 2.2, .18, 'sawtooth'); hiss(2.6, .2, 'bandpass', 200, 3500, 1.5); },
   hal: () => { tone(196, 190, .7, .07); tone(98, 96, .9, .08); },

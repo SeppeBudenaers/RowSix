@@ -276,13 +276,13 @@ export function drivein() {
   const paint = new THREE.MeshPhysicalMaterial({ roughness: .32, metalness: .35, clearcoat: 1, clearcoatRoughness: .05 });
   const M = { paint, chrome: mats.metal(0xe6e9ee, .06), dark: mat(0x0c0c0e, .75), cloth: mats.leather(0xcfc3a6), lamp: neon(0xffdfae, 1.4), tail: neon(0xff1808, 3) };
   for (const k in M) { const im = instanced(parts[k], M[k], cars); if (k === 'paint') cars.forEach((c, i) => im.setColorAt(i, new THREE.Color(palette[(i * 5 + 1) % 6]))); group.add(im); }
-  group.add(instanced(new THREE.BoxGeometry(1.42, .42, .012).rotateX(-.52).translate(0, 1.08, -.62), new THREE.MeshStandardMaterial({ color: 0xbfd8e6, transparent: true, opacity: .12, roughness: .02, depthWrite: false }), cars, false));
+  group.add(instanced(new THREE.BoxGeometry(1.44, .45, .01).rotateX(RAKE).translate(0, 1.045, -.59), new THREE.MeshStandardMaterial({ color: 0xbfd8e6, transparent: true, opacity: .12, roughness: .02, depthWrite: false }), cars, false));
   const PLATES = ['OUTATIME', 'KA CHOW', 'VROOM 1', 'ECTO 12', '88 MPH', 'FAMILY', 'NO 5 LIVE', 'BEEP BEEP', 'RU 18', 'GREASED', 'I M LATE', 'NOT A BOT'], plates = new THREE.MeshStandardMaterial({ roughness: .4, map: canvasTex(1024, 1024, (g, w) => PLATES.forEach((t, i) => { const x = i % 3 * w / 3, y = Math.floor(i / 3) * 90; g.fillStyle = ['#f4f1e6', '#1d3f7d', '#f0b429'][i % 3]; g.fillRect(x, y, w / 3, 90); g.fillStyle = i % 3 === 1 ? '#fff' : '#1a1d28'; g.font = '900 62px Urbanist'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x + w / 6, y + 48, 310); })) });
   cars.forEach((c, i) => {
     const q = new THREE.PlaneGeometry(.44, .116), uv = q.attributes.uv; for (let j = 0; j < 4; j++) uv.setXY(j, (i % 3 + uv.getX(j)) / 3, 1 - (Math.floor(i / 3) * 90 + (1 - uv.getY(j)) * 90) / 1024); b.box(steel, .47, .146, .02, c.x, .537, c.z + 2.5).geo(plates, q, c.x, .61, c.z + 2.512);
     b.solid(c.x - 1, c.x + 1, c.z - 2.5, c.z + 2.5, 0, 1.2);
-    [[-.38, .16], [.38, .16], [-.38, 1.02], [.38, 1.02]].forEach(([dx, dz], k) => r.seats.push({ id: `drivein:${i * 4 + k}`, x: c.x + dx, y: .06, z: c.z + dz, label: `car ${i + 1}, ${k < 2 ? 'front' : 'back'}`, eye: k < 2 ? 1.36 : 1.44, exit: { x: c.x + (dx < 0 ? -1.5 : 1.5), z: c.z + dz } }));
-    r.props['horn' + i] = play => play('horn'); r.interact.push({ x: c.x, y: .9, z: c.z - 2.2, label: () => 'Honk', act: a => a.prop('horn' + i) });
+    [[-.38, .16], [.38, .16], [-.38, 1.02], [.38, 1.02]].forEach(([dx, dz], k) => r.seats.push({ id: `drivein:${i * 4 + k}`, x: c.x + dx, y: .06, z: c.z + dz, label: `car ${i + 1}, ${k < 2 ? 'front' : 'back'}`, eye: k < 2 ? 1.36 : 1.44, horn: k === 0 ? 'horn' + i : null, exit: { x: c.x + (dx < 0 ? -1.5 : 1.5), z: c.z + dz } }));
+    r.props['horn' + i] = play => play('honk'); r.interact.push({ x: c.x, y: .9, z: c.z - 2.2, label: () => 'Honk', act: a => a.prop('horn' + i) });
     b.cyl(steel, .03, .045, 1.25, c.x + 1.95, 0, c.z, { seg: 12 }).cyl(M.dark, .16, .2, .08, c.x + 1.95, 0, c.z).box(steel, .2, .27, .13, c.x + 1.95, 1.2, c.z, { round: .04 }).box(M.dark, .15, .14, .02, c.x + 1.95, 1.29, c.z + .06);
   });
   for (const [x, z] of [[-26, -8], [-26, -34]]) r.lamps.push(lamp(x, 34, z, 0x9db8ff, 420, { to: [0, 0, z - 4], cone: [40, 70], reach: 95, kind: 'moon' }));
@@ -320,6 +320,7 @@ export function trees(group, count, place) {
   for (const c of b.group.children) group.add(instanced(c.geometry, c.material, spots, false));
 }
 
+const RAKE = .6; // how far the windshield leans back, toward the seats
 function carParts() {
   const g = new THREE.Group(), b = new Builder(g), K = {}, k = n => K[n] ??= new THREE.MeshBasicMaterial({ name: n }), P = k('paint'), C = k('chrome'), X = k('dark'), S = k('cloth');
   // Side profiles in (z, y), extruded across the width. The shape's x axis becomes z.
@@ -335,14 +336,14 @@ function carParts() {
     for (const [z0, z1, y, h] of [[-2.38, -1.88, .6, .035], [-1.12, 1.12, .6, .035], [1.88, 2.42, .6, .035], [-1.02, 1.02, .5, .016]]) b.box(C, .014, h, z1 - z0, x * .914, y - h / 2, (z0 + z1) / 2);
     for (const z of [-1.5, 1.5]) b.geo(C, new THREE.TorusGeometry(.432, .013, 8, 36, Math.PI + .28).rotateZ(-.14).rotateY(Math.PI / 2), x * .9, .33, z);
     for (const z of [-.58, .78]) b.box(X, .004, .52, .008, x * .9105, .32, z); b.box(C, .03, .025, .16, x * .92, .73, .6);
-    b.geo(C, new THREE.CylinderGeometry(.022, .022, .5, 10), x * .73, 1.08, -.62, -.52);
+    b.geo(C, new THREE.CylinderGeometry(.02, .024, .48, 14), x * .73, 1.045, -.59, RAKE);
     for (const o of [.5, .73]) { b.geo(C, new THREE.TorusGeometry(.1, .022, 10, 24), x * o, .6, -2.47); b.geo(k('lamp'), new THREE.SphereGeometry(.09, 18, 12), x * o, .6, -2.45, 0, 0, 0, [1, 1, .4]); }
     b.geo(k('tail'), new THREE.SphereGeometry(.05, 18, 12), x * .83, .95, 2.6, 0, 0, 0, [1, 1, 1.5]); b.geo(C, new THREE.TorusGeometry(.054, .013, 8, 24), x * .83, .95, 2.6);
     for (const z of [-1.5, 1.5]) { b.geo(X, new THREE.TorusGeometry(.25, .085, 12, 36), x * .79, .335, z, 0, Math.PI / 2); b.geo(S, new THREE.TorusGeometry(.235, .02, 6, 36), x * .865, .335, z, 0, Math.PI / 2); b.cyl(C, .19, .19, .14, x * .79, .265, z, { rz: Math.PI / 2, seg: 28 }); b.geo(C, new THREE.SphereGeometry(.09, 16, 10), x * .862, .335, z, 0, 0, 0, [.4, 1, 1]); }
     b.geo(C, new THREE.CylinderGeometry(.009, .012, .14, 8), x * .9, .92, -.47, 0, 0, -x * .5); b.geo(C, new THREE.SphereGeometry(.075, 16, 12), x * .95, 1.0, -.47, 0, 0, 0, [1, .7, .5]);
   }
   for (const z of [-2.54, 2.56]) { b.geo(C, new THREE.CapsuleGeometry(.075, 1.72, 6, 16), 0, .4, z, 0, 0, Math.PI / 2); for (const x of [-.5, .5]) b.geo(C, new THREE.CapsuleGeometry(.06, .14, 6, 12), x, .44, z + Math.sign(z) * .05); }
-  for (let i = 0; i < 4; i++) b.box(C, .72, .014, .02, 0, .5 + i * .05, -2.52); b.box(X, .74, .24, .02, 0, .47, -2.5).box(C, 1.5, .025, .03, 0, 1.28, -.75).box(C, .03, .03, 1.5, 0, .87, -1.5);
+  for (let i = 0; i < 4; i++) b.box(C, .72, .014, .02, 0, .5 + i * .05, -2.52); b.box(X, .74, .24, .02, 0, .47, -2.5).box(C, 1.5, .028, .03, 0, 1.225, -.458, { rx: RAKE }).box(C, 1.48, .02, .05, 0, .845, -.725).box(C, .03, .03, 1.5, 0, .87, -1.5);
   b.box(X, 1.6, .16, .2, 0, .76, -.6, { round: .06 }).box(X, 1.55, .02, 1.8, 0, .5, .3); b.geo(X, new THREE.TorusGeometry(.17, .013, 8, 36), -.38, .93, -.32, -.45); b.geo(C, new THREE.CylinderGeometry(.012, .012, .3, 8), -.38, .87, -.43, 1.1);
   for (const z of [.2, 1.06]) { b.geo(S, cushion(1.5, .16, .5, .06, .02), 0, .56, z - .05); for (const x of [-.375, .375]) b.geo(S, cushion(.73, .44, .15, .06, .02), x, .8, z + .23, .17); }
   b.flush(); return Object.fromEntries(g.children.map(m => [m.material.name, m.geometry]));

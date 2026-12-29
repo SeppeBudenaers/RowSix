@@ -150,6 +150,7 @@ export function station(room, group, kind, x, y, z, { row = 3, gap = .24, turn =
 const BITS = { corn: { n: 1800, g: () => kernels(true), m: () => [corn] }, chip: { n: 200, g: chipGeo, c: [0xe2a13c] }, sweet: { n: 360, g: () => new THREE.SphereGeometry(.012, 12, 8), c: [0xd81e3a, 0xf6b400, 0x2fa84f, 0x2c6fd6, 0xe85f9c, 0xf07a1c] }, soda: { n: 400, g: () => new THREE.SphereGeometry(.009, 8, 6), c: [0x3a1408], wet: true }, shake: { n: 400, g: () => new THREE.SphereGeometry(.011, 8, 6), c: [0xe9b7c6], wet: true } };
 const tint = new THREE.Color(), STEP = 1 / 90, G = 9.81, X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), Q = new THREE.Quaternion(), O = new THREE.Object3D();
 
+const STORM = 4200;
 export class Toss {
   constructor(scene, world) {
     this.scene = scene; this.w = world; this.bodies = []; this.left = 0; this.pools = {}; this.clock = 0;
@@ -163,6 +164,33 @@ export class Toss {
   handful(p, v) { for (let i = 0; i < 34; i++) this.bit('corn', p.clone().add(jitter(.04)), v.clone().multiplyScalar(.8 + Math.random() * .35).add(jitter(.9))); }
   /** Everything jumps out at once. */
   burst(kind, p, n, f, v, color) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, u = Math.random(); this.bit(kind, p.clone().add(jitter(.05)), new THREE.Vector3(Math.cos(a) * (1 - u * .6), .5 + u * 1.5, Math.sin(a) * (1 - u * .6)).multiplyScalar(f * (.4 + Math.random() * .8)).addScaledVector(v, .3), color); } }
+  /** Popcorn from everywhere to everywhere: `from` and `to` pick a random start and landing place. Each kernel follows a
+   *  worked out arc, so thousands cost little and nothing has to be checked against the furniture. */
+  storm(from, to, n) {
+    const S = this.rain ??= (() => { const mesh = instanced(BITS.corn.g(), corn, Array.from({ length: STORM }, () => ({ x: 0, y: -99, z: 0, s: .001 })), true); mesh.frustumCulled = false; mesh.castShadow = false; mesh.count = 0; this.scene.add(mesh); return { mesh, bits: [], next: 0 }; })();
+    for (let i = 0; i < n; i++) {
+      const p = from(), q = to(), top = this.w.top(p.x, p.z) - .25; let T = 1 + Math.random() * .9, up;
+      // Half goes up at once, the rest follows for a few seconds. Lower ceilings get flatter throws.
+      for (let k = 0; k < 9; k++) { up = (q.y - p.y) / T + G * T / 2; if (p.y + up * up / 2 / G < top) break; T *= .88; }
+      const late = i < n * .45 ? Math.random() * .45 : .4 + Math.random() ** 1.5 * 4.6;
+      S.bits[S.next] = { p, q, vx: (q.x - p.x) / T, vy: up, vz: (q.z - p.z) / T, T, t: -late, end: 13 + Math.random() * 7, a: Math.random() * 6, w: 5 + Math.random() * 12, s: .9 + Math.random() * .45 }; S.next = (S.next + 1) % STORM; S.mesh.count = Math.max(S.mesh.count, S.next || STORM);
+    }
+    S.mesh.visible = true;
+  }
+  rainOn(dt) {
+    const S = this.rain; if (!S?.mesh.visible) return; let any = false, moved = false;
+    for (let i = 0; i < S.mesh.count; i++) {
+      const b = S.bits[i]; if (!b) continue; any = true; b.t += dt; const h = b.t - b.T; if (h > .5 && b.lies && b.t < b.end) continue; moved = true;
+      if (b.t < 0) { O.position.set(0, -99, 0); O.scale.setScalar(.001); }
+      else {
+        // In the air, then one small hop, then it lies there until it shrinks away.
+        const t = Math.min(b.t, b.T), hop = clamp(h / .3), on = 1 + (h > 0 ? .06 * hop : 0); O.position.set(b.p.x + b.vx * t * on, h > 0 ? b.q.y + Math.sin(hop * Math.PI) * .09 : b.p.y + b.vy * t - G * t * t / 2, b.p.z + b.vz * t * on);
+        const turn = b.a + b.w * Math.min(b.t, b.T + .3); O.rotation.set(turn, turn * .6, 0); O.scale.setScalar(b.s * clamp(1 - (b.t - b.end))); b.lies = h > .5;
+      }
+      O.updateMatrix(); S.mesh.setMatrixAt(i, O.matrix); if (b.t > b.end + 1) S.bits[i] = null;
+    }
+    if (moved) S.mesh.instanceMatrix.needsUpdate = true; if (!any) { S.mesh.visible = false; S.mesh.count = S.next = 0; }
+  }
   throw(kind, p, v, spin, id, owner, load = 1, flavor = 0) {
     const d = ITEMS[kind], g = makeItem(kind, true, flavor); g.userData.fill?.(load); g.position.copy(p); this.scene.add(g);
     if (this.bodies.length > 24) this.drop(this.bodies[0]);
@@ -214,7 +242,7 @@ export class Toss {
     b.still = b.v.lengthSq() < .015 && b.w.lengthSq() < 1.4 ? b.still + STEP : 0;
   }
   update(dt) {
-    this.left = Math.min(.1, this.left + dt);
+    this.rainOn(dt); this.left = Math.min(.1, this.left + dt);
     while (this.left >= STEP) { this.left -= STEP; this.clock += STEP; for (const b of this.bodies) if (b.still < .5) this.step(b); }
     for (const b of [...this.bodies]) { b.life -= dt; b.g.position.copy(b.p); b.g.quaternion.copy(b.q); if (b.life < 1) b.g.scale.setScalar(Math.max(.01, b.life)); if (b.life <= 0) this.drop(b); }
     for (const P of Object.values(this.pools)) {

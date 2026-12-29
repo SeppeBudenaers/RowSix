@@ -6,6 +6,7 @@ import { lamp } from './lamps.js';
 import { popGeo, corn, station } from './items.js';
 import { still } from './films.js';
 import { livePoster, fakePoster, COMING } from './posters.js';
+import { closet } from './closet.js';
 import { museum, notice, neonWords } from './museum.js';
 
 export const LOBBY = { x: 18, z: 9, h: 7.4 };
@@ -156,6 +157,7 @@ export function lobby() {
     notice(group, steel, x, 1.735, z + .212, 0, .46, .19, [['OUT OF ORDER', 58, '#c4202f'], ['since 1993', 44]]); room.interact.push({ x, y: 1.4, z: z + .2, reach: 2.4, label: () => 'Get ice cream', act: c => { c.sound('hal'); c.say(ICE[ice++ % ICE.length]); } }); }
   notice(group, steel, -2.35, 1.95, S.z1 + .012, 0, .62, .8, [['NO THROWING', 62, '#c4202f'], ['POPCORN', 80, '#c4202f'], ['unless somebody', 48], ['types', 48], ['chicken jockey', 62, '#c4202f'], ['in the chat', 48]]);
   notice(group, steel, 5.86, 1.95, -8.89, 0, .3, .42, [['GROUPS', 44], ['IN SUITS', 44], ['please leave', 30], ['the bananas', 30], ['outside', 30]]);
+  const monster = closet(room, group, b, -11.4, 5.3, 2.15);
   // Lounge.
   const sofa = mats.upholstery(0x27398c), sofa2 = mats.upholstery(0x6d6f78), seat = cushion(1, .3, .95, .08, .025), back = cushion(1, .5, .24, .08, .03);
   // Every cushion is a seat. The figures face the other way than the sofas are built, hence the half turn; the cushions are a little lower than a cinema seat.
@@ -200,7 +202,7 @@ export function lobby() {
   room.update = (dt, t, c) => {
     for (let i = 0; i < 40; i++) { const k = (t * 1.2 + i * .379) % 1, a = i * 2.4 + Math.floor(t * 1.2 + i * .379) * 1.7, x = i % 2 ? .85 : -.85; o.position.set(px + x + Math.cos(a) * k * .5, 1.86 + k * .5 - k * k * 1.05, pz + Math.sin(a) * k * .3); o.rotation.set(k * 9, a, 0); o.scale.setScalar(1.3); o.updateMatrix(); hop.setMatrixAt(i, o.matrix); } hop.instanceMatrix.needsUpdate = true;
     for (const d of Object.values(room.doors)) { const want = d.until > performance.now() ? 1 : 0; d.open += (want - d.open) * Math.min(1, dt * 3.4); if (Math.abs(want - d.open) < .002) d.open = want; d.leaves.forEach(l => { l.pivot.rotation.y = l.s * d.open * 1.42; }); }
-    exhibits(t); sky.material.uniforms.uT.value = t; drawGame(ag, game, dt, t, c); at.needsUpdate = true;
+    exhibits(t); monster(dt, t); sky.material.uniforms.uT.value = t; drawGame(ag, game, dt, t, c); at.needsUpdate = true;
   };
   room.level = () => 1; room.envAt = [0, 2.4, .5];
   return room;
