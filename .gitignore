@@ -2,3 +2,4 @@ __pycache__/
 .tunnel_hosts
 tools/
 .queues-*
+opensubtitles-key.txt

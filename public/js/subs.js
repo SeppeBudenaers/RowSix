@@ -33,33 +33,44 @@ export function labelOf(file, film) {
   return rest.slice(0, 40) || 'Subtitles';
 }
 
+/** The name of a language, the same for everybody, because it is also what the subtitles are called. */
+const tongues = new Intl.DisplayNames(['en'], { type: 'language' });
+const nameOf = lang => { try { return tongues.of(lang); } catch { return lang; } };
+
 const SIZES = { small: 34, normal: 46, large: 62 };
 export class Subtitles {
-  constructor(show, store) {
-    this.show = show; this.store = store; this.pick = store.get('subs', null); this.size = store.get('subsize', 'normal'); this.shift = 0; this.files = new Map(); this.tracks = []; this.next = 0;
+  constructor(show, store, fetchOne) {
+    this.fetchOne = fetchOne; this.asked = new Set(); this.show = show; this.store = store; this.pick = store.get('subs', null); this.size = store.get('subsize', 'normal'); this.shift = 0; this.files = new Map(); this.tracks = []; this.next = 0;
     this.el = document.createElement('div'); this.el.className = 'subs'; this.line = document.createElement('span'); this.el.append(this.line); show.wrap.append(this.el); this.resize(this.size);
   }
   /** What can be chosen for the film on screen. */
   get options() { return this.tracks.map(t => t.label); }
+  /** The track in use, with what else there is online in that language. */
+  get track() { return this.tracks.find(t => t.label === this.chosen); }
   /** Subtitles somebody added to a film show by themselves; those of YouTube only when asked for. */
   get chosen() {
     if (this.pick === '' || !this.tracks.length || (this.pick === null && !isFile(this.show.id))) return '';
-    return (this.tracks.find(t => t.label === this.pick) || this.tracks[0]).label;
+    return (this.tracks.find(t => t.label === this.pick) || this.tracks.find(t => !t.online))?.label || '';
   }
-  choose(label) { this.pick = label; this.store.set('subs', label); this.applied = null; this.next = 0; }
+  /** Tells why subtitles did not come, and lets them be asked for again. */
+  failed(id, label, why) { if (id === this.id) this.trouble = why; this.asked.clear(); if (this.pick === label && !this.show.state?.subs?.[id]?.includes(label)) this.pick = null; }
+  choose(label) { this.trouble = ''; this.pick = label; this.store.set('subs', label); this.applied = null; this.next = 0; }
   resize(size) { this.size = SIZES[size] ? size : 'normal'; this.store.set('subsize', this.size); this.el.style.fontSize = SIZES[this.size] + 'px'; this.applied = null; }
-  cues(id, label) {
-    const key = id + '\n' + label; if (!this.files.has(key)) { this.files.set(key, []); fetch(`/subs/${id}?label=${encodeURIComponent(label)}`).then(r => r.ok ? r.text() : '').then(t => this.files.set(key, parse(t))).catch(() => { setTimeout(() => this.files.delete(key), 3000); }); }
+  cues(id, label, version) {
+    const key = [id, label, version].join('\n'); if (!this.files.has(key)) { this.files.set(key, []); fetch(`/subs/${id}?label=${encodeURIComponent(label)}`).then(r => r.ok ? r.text() : '').then(t => this.files.set(key, parse(t))).catch(() => { setTimeout(() => this.files.delete(key), 3000); }); }
     return this.files.get(key);
   }
   update(now) {
     if (now < this.next) return; this.next = now + 80;
-    const { show } = this, id = show.id, own = isFile(id); if (id !== this.id) { this.id = id; this.shift = 0; this.tracks = []; this.applied = null; this.probe = 0; }
+    const { show } = this, id = show.id, own = isFile(id); if (id !== this.id) { this.id = id; this.shift = 0; this.tracks = []; this.applied = null; this.probe = 0; this.trouble = ''; }
     let say = '';
     if (own) {
-      this.tracks = (show.state.subs?.[id] || []).map(label => ({ label })); const label = this.chosen;
-      if (label && show.position() >= 0 && show.loaded === id) { const t = show.file.getCurrentTime() + this.shift; say = this.cues(id, label).filter(c => c[0] <= t && t < c[1]).map(c => c[2]).join('\n'); }
-    } else if (id && show.loaded === id && show.tubeReady) this.tube(now);
+      const finds = show.state.finds?.[id], here = show.state.subs?.[id] || [], online = Object.entries(finds?.langs || {}).map(([lang, [count, exact, taken]]) => ({ label: nameOf(lang), lang, count, exact, taken }));
+      this.tracks = [...here.map(label => { const o = online.find(k => k.label === label); return { label, ...(o?.taken != null && o) }; }), ...online.filter(o => !here.includes(o.label)).map(o => ({ ...o, online: true }))]; this.finds = finds;
+      const label = this.chosen, t = this.track, ask = [id, finds?.title, label].join('\n');
+      if (t?.online && !this.asked.has(ask)) { this.asked.add(ask); this.fetchOne(id, t, false); }
+      if (label && !t.online && show.position() >= 0 && show.loaded === id) { const at = show.file.getCurrentTime() + this.shift; say = this.cues(id, label, `${finds?.title} ${t.taken}`).filter(c => c[0] <= at && at < c[1]).map(c => c[2]).join('\n'); }
+    } else { this.finds = null; if (id && show.loaded === id && show.tubeReady) this.tube(now); }
     if (say !== this.said) { this.said = say; this.line.textContent = say; this.line.hidden = !say; }
   }
   /** The player has captions as a module of its own, which has to be asked again for every video. */

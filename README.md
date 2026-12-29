@@ -87,6 +87,13 @@ If the room is empty by then, it waits for the first person to walk in.
 
 Choose them in Queue; everybody picks their own language and size.
 
+- RowSix looks for subtitles for every shared film by itself, on OpenSubtitles.com: first by the file
+  itself, which gives subtitles that fit exactly, otherwise by the title in its name. Pick a language
+  marked *found online*; *Try another* takes the next one when they do not fit. If it had the wrong
+  film in mind, press *Find subtitles* in Movies and type the title.
+  This needs a free key, once: run `Add subtitle key.bat` on the computer that runs RowSix. The key
+  stays in `opensubtitles-key.txt` there. Without an account signed in, OpenSubtitles gives 5
+  subtitle files a day; searching has no limit. Only the title and the fingerprint of the film go there.
 - For your own film, choose or drop the `.srt` or `.vtt` file together with it, or use *Add subtitles*
   in Movies. `Film.nl.srt` is listed as Dutch. *Earlier* and *Later* shift them for you alone.
 - For YouTube, the captions the video has itself are listed once it plays.

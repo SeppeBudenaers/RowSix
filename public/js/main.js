@@ -155,7 +155,7 @@ const party = (new URLSearchParams(location.search).get('party') || 'main').toLo
 function connect() {
   socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?party=${encodeURIComponent(party)}`);
   let full = false;
-  socket.onopen = () => { send({ type: 'hello', name: me.name, color: me.color, look: me.look }); ping(); };
+  socket.onopen = () => { send({ type: 'hello', name: me.name, color: me.color, look: me.look, langs: [...new Set(navigator.languages.map(l => l.slice(0, 2).toLowerCase()))] }); ping(); };
   socket.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.type === 'full') { full = true; note('This party is full. Add a different ?party=name to the address to start another.'); } else receive[m.type]?.(m);
@@ -201,6 +201,7 @@ const receive = {
   hold(m) { people.get(m.id)?.hold(m.item, m.flavor); },
   eat(m) { const p = people.get(m.id); if (p) p.eat = 1; },
   share(m) { const q = asks.get(m.ref); asks.delete(m.ref); if (m.error) q?.no(new Error(m.error)); else q?.ok(m); },
+  subs(m) { subs.failed(m.id, m.label, m.error); note(m.error); refreshExtras(); },
   sharing(m) { arriving.set(m.id, m.done); coming.set(m.id, m); refreshRemote(); },
   look(m) { people.get(m.id)?.dress(m.look, m.color); },
   prop(m) { runProp(m.name); },
@@ -542,7 +543,8 @@ function refreshMovies(s) {
   $('m-count').textContent = !s ? 'Walk into a room to share a film there.' : list.length ? 'Shared in this room' : 'No films shared in this room yet';
   $('m-list').replaceChildren(...list.map(({ id, i }) => {
     const li = document.createElement('li'), text = document.createElement('span'), b = document.createElement('b'), small = document.createElement('small'), d = arriving.get(id), on = i === s.index; title(id).then(t => { b.textContent = t; });
-    small.textContent = [s.by[i] && `Added by ${s.by[i]}`, s.subs?.[id] && `subtitles: ${s.subs[id].join(', ')}`, on ? 'on now' : i < s.index ? 'already shown' : 'in the queue', d < 100 && `${d}% in`].filter(Boolean).join(', '); text.append(b, small); li.append(text);
+    small.textContent = [s.by[i] && `Added by ${s.by[i]}`, s.subs?.[id] && `subtitles: ${s.subs[id].join(', ')}`, FOUND[s.finds?.[id]?.status]?.(s.finds[id]).replace(/^[FLN](?=o)/, c => c.toLowerCase()).replace(/ Wrong.*| Try the.*/, '').replace(/\.$/, ''), on ? 'on now' : i < s.index ? 'already shown' : 'in the queue', d < 100 && `${d}% in`].filter(Boolean).join(', '); text.append(b, small); li.append(text);
+    { const k = document.createElement('button'); k.type = 'button'; k.textContent = 'Find subtitles'; k.disabled = ['busy', 'nokey', 'badkey'].includes(s.finds?.[id]?.status) && !(HOST && s.finds[id].status !== 'busy'); k.onclick = () => { $('m-find').hidden = false; $('m-find').dataset.id = id; $('m-title').value = s.finds?.[id]?.title.replace(/ \(\d+\)$/, '') || fileName(id).replace(/[._]+/g, ' '); $('m-title').select(); }; li.append(k); }
     if (own(id)) { const k = document.createElement('button'); k.type = 'button'; k.textContent = 'Add subtitles'; k.onclick = () => { bring.to = id; $('m-subs').click(); }; li.append(k); }
     if (!on) for (const [label, act] of [['Play now', () => ctl('jump', { index: i })], ['Remove', () => ctl('remove', { index: i, id })]]) { const k = document.createElement('button'); k.type = 'button'; k.textContent = label; k.onclick = act; li.append(k); }
     return li;
@@ -620,10 +622,18 @@ $('h-save').onclick = () => { const s = shows[me.zone], id = s?.ids[s.index]; if
 /* Subtitles, breaks and start times, in the Queue app. */
 const clockTime = t => new Date((t - offset) * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 let trackKey = '';
+const HOST = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+const FOUND = {
+  busy: () => 'Looking for subtitles…', found: f => `Found for ${f.title}. Wrong film? Look by title in Movies.`, none: () => 'No subtitles found. Try the title of the film in Movies.', failed: () => 'OpenSubtitles did not answer. Try again in Movies.',
+  nokey: () => HOST ? 'To find subtitles by itself, RowSix needs a free key. Open “Add subtitle key” in the RowSix folder.' : '', badkey: () => HOST ? 'OpenSubtitles does not accept the key. Open “Add subtitle key” in the RowSix folder.' : 'No subtitles found.',
+};
+$('s-other').onclick = () => { const t = subs.track, s = shows[me.zone]; if (t && s) { subs.trouble = ''; ctl('subget', { id: s.ids[s.index], lang: t.lang, label: t.label, another: true }); } };
+$('m-find').onsubmit = e => { e.preventDefault(); const q = $('m-title').value.trim(); if (q) ctl('subfind', { id: $('m-find').dataset.id, q }); $('m-find').hidden = true; };
 function refreshExtras() {
-  if ($('remote').hidden || !subs) return; const s = shows[me.zone]; $('s-row').hidden = !s || !subs.options.length; $('b-row').hidden = !s || !!s.until; $('b-on').hidden = !s?.until;
+  if ($('remote').hidden || !subs) return; const s = shows[me.zone]; const f = isFile(s?.ids[s.index]) && subs.finds, t = subs.track; $('s-row').hidden = !s || !(subs.options.length || f?.status);
+  $('s-other').hidden = !(t?.count > 1) || t.online; $('s-say').textContent = !f ? '' : subs.trouble || (t?.online ? 'Fetching them…' : t?.lang ? `From OpenSubtitles.com, for ${f.title}` : FOUND[f.status]?.(f) || ''); $('b-row').hidden = !s || !!s.until; $('b-on').hidden = !s?.until;
   if (s?.until) $('b-text').textContent = `${s.t > 0 ? 'Goes on' : 'Starts'} at ${clockTime(s.until)}, in ${stamp(Math.max(0, s.until - now()))}`;
-  const k = subs.options.join('\n') + '\n\n' + subs.chosen; if (k !== trackKey) { trackKey = k; $('s-track').replaceChildren(new Option('Off', ''), ...subs.options.map(o => new Option(o, o))); $('s-track').value = subs.chosen; }
+  const k = subs.tracks.map(q => q.label + !!q.online).join('\n') + '\n\n' + subs.chosen; if (k !== trackKey) { trackKey = k; $('s-track').replaceChildren(new Option('Off', ''), ...subs.tracks.map(q => new Option(q.online ? `${q.label}, found online` : q.label, q.label))); $('s-track').value = subs.chosen; }
   $('s-size').value = subs.size; $('s-shift').hidden = !isFile(s?.ids[s.index]) || !subs.chosen; $('s-shift').querySelector('output').textContent = subs.shift ? `${Math.abs(subs.shift)} s ${subs.shift > 0 ? 'earlier' : 'later'}` : '';
 }
 $('s-track').onchange = e => { subs.choose(e.target.value); refreshExtras(); }; $('s-size').onchange = e => subs.resize(e.target.value);
@@ -828,7 +838,7 @@ async function start() {
   for (const g of hand.userData.grip) g.castShadow = false;
   show = new Show($('film'), camera, { now, notice: note, ended: (room, rev) => { if (room === me.zone) send({ type: 'ctl', room, op: 'ended', rev }); },
     loaded: (room, rev) => { if (room === me.zone) send({ type: 'ctl', room, op: 'loaded', rev }); } });
-  subs = new Subtitles(show, store);
+  subs = new Subtitles(show, store, (id, t, another) => ctl('subget', { id, lang: t.lang, label: t.label, another }));
   // A tab in the background draws nothing, but must keep up with the film.
   setInterval(() => { if (mode !== 'start' && performance.now() - drawn > 400) { chooseFilm(); show.sync(); } }, 500);
   quality();
