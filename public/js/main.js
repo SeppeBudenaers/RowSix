@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { useLamps, dimLamps, lampUniforms } from './lamps.js';
-import { clamp, damp } from './kit.js';
+import { detail, clamp, damp } from './kit.js';
 import { DOOR, imax, palace, drivein } from './rooms.js';
 import { starship } from './starship.js';
 import { LOBBY, SHOP, VENUES, lobby } from './lobby.js';
@@ -26,6 +26,9 @@ const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', '
 
 /* ---------------------------------------------------------------- Scene */
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, alpha: true, powerPreference: 'high-performance' });
+/** The graphics card that draws this page. A chip inside the processor gets a lighter version of everything. */
+const CARD = (() => { try { const gl = renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'), s = String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); return (/^ANGLE \([^,]*, ([^,]*)/.exec(s)?.[1] || s).replace(/ \(0x[0-9a-f]+\)| Direct3D.*| vs_.*/gi, '').trim(); } catch { return ''; } })();
+const lite = new URLSearchParams(location.search).has('lite') || (/Intel|Radeon\s*(\(TM\))?\s*(Vega|\d{3}M|Graphics)|Adreno|Mali/i.test(CARD) && !/Arc\S* [AB]\d/i.test(CARD)); detail.half = lite;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.localClippingEnabled = true;
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x020103);
 const camera = new THREE.PerspectiveCamera(68, 1, 0.08, 260); camera.rotation.order = 'YXZ'; scene.add(camera);
@@ -656,6 +659,7 @@ setInterval(() => {
 }, 1000);
 $('p-speed').value = speed; $('p-speed').oninput = e => { speed = +e.target.value; store.set('speed', speed); };
 $('p-fx').value = store.get('fx', 60); $('p-fx').oninput = e => { store.set('fx', +e.target.value); sfx.setLevel(e.target.value / 100); };
+$('p-card').textContent = CARD ? `Drawn by: ${CARD}` : ''; $('p-slow').hidden = !lite;
 $('p-low').checked = low; $('p-low').onchange = e => { low = e.target.checked; store.set('low', low); quality(); };
 for (const b of document.querySelectorAll('.close')) b.onclick = resume;
 $('t-home').onclick = () => openPanel('home'); $('touch-done').onclick = resume;
@@ -803,20 +807,28 @@ function frame() {
   if (wet) {
     const r = rooms[me.zone], g = r.ghost, film = g && slides[me.zone].want === 'film'; r.floorMesh ??= r.group.children.filter(m => m.material === wet); for (const m of r.floorMesh) m.visible = false; hand.visible = false;
     if (film) { g.visible = true; g.material.uniforms.t.value = show.film; g.material.uniforms.k.value = 1.6; }
-    mirror.render(renderer, scene, camera); for (const m of r.floorMesh) m.visible = true; hand.visible = !fill; if (g) g.visible = false;
+    if (!lite || frames % 2) mirror.render(renderer, scene, camera); for (const m of r.floorMesh) m.visible = true; hand.visible = !fill; if (g) g.visible = false;
   }
   post.render(scene, camera, t, show.film, me.zone !== 'lobby' && !fill && slides[me.zone].want === 'film' ? .5 : 0);
   show.render(!!filmRoom && rooms[filmRoom].group.visible);
   // Lower the resolution in steps while this computer cannot keep up, and raise it again once if there is room. Long gaps are the browser pausing the page.
-  if (document.visibilityState === 'visible' && mode === 'walk' && dt < .1) {
+  if (document.visibilityState === 'visible' && mode === 'walk' && dt < .1 && pace === 60) {
     slow = dt > .028 ? Math.max(0, slow) + 1 : dt < .019 ? Math.min(0, slow) - 1 : slow * .98;
     if (slow > 90 && ratio > .6) { ratio = Math.max(.6, ratio - .15); slow = 0; lowered = true; resize(); }
     if (slow < -900 && lowered && !raised && ratio < 1) { ratio = Math.min(1, ratio + .15); slow = 0; raised = true; resize(); }
   }
 }
-let ratio = 1;
-function quality() { ratio = low ? .7 : Math.min(devicePixelRatio, 1.25); key.castShadow = !low; post.quality = !low; resize(); }
-function resize() { const w = innerWidth, h = innerHeight; camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); post.resize(renderer.domElement.width, renderer.domElement.height); mirror.resize(renderer.domElement.width, renderer.domElement.height); show?.resize(w, h); }
+let ratio = 1, pace = 60, due = 0, touched = 0;
+for (const e of ['mousemove', 'mousedown', 'keydown', 'wheel']) addEventListener(e, () => { touched = performance.now(); }, { passive: true });
+/** A fast screen may ask for 144 pictures a second or more; 60 look the same here and cost far less. Half of that will do while
+ *  you sit still, have the tablet open or work in another window. The film itself always plays at its own speed. */
+function paced() {
+  const t = performance.now(), still = me.seat && !me.held && t - touched > 3000 && !toss.bodies.length && !toss.rain?.mesh.visible;
+  pace = mode !== 'start' && (mode === 'panel' || still || !document.hasFocus()) ? 30 : 60;
+  if (t < due - 2) return; due = Math.max(due + 1000 / pace, t); if (due - t > 1000 / pace) due = t + 1000 / pace; frame();
+}
+function quality() { ratio = low ? .7 : lite ? .85 : Math.min(devicePixelRatio, 1.25); post.main.samples = low || lite ? 2 : 4; key.castShadow = !low; post.quality = !low; resize(); }
+function resize() { const w = innerWidth, h = innerHeight; camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); post.resize(renderer.domElement.width, renderer.domElement.height); mirror.resize(renderer.domElement.width, renderer.domElement.height, lite ? .28 : .4); show?.resize(w, h); }
 addEventListener('resize', resize);
 
 /* ---------------------------------------------------------------- Opening night */
@@ -848,7 +860,7 @@ async function start() {
   // Door leaves are seen from both sides, so they stand on their own once photographed.
   for (const d of Object.values(foyer.doors)) { d.both = new THREE.Group(); d.both.position.copy(d.group.position); d.both.rotation.copy(d.group.rotation); for (const l of d.leaves) d.both.add(l.pivot); scene.add(d.both); }
  for (const r of Object.values(rooms)) r.group.visible = true; renderer.compile(scene, camera);
-  renderer.setAnimationLoop(frame);
+  renderer.setAnimationLoop(paced);
   $('go').disabled = false; $('go').textContent = 'Go in';
 }
 window.rowsix = { get ratio() { return ratio; }, set ratio(v) { ratio = v; resize(); }, set low(v) { low = v; quality(); }, draw: () => { frame(); const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }, look3: (x, y, z, yaw, pitch = 0) => { me.seat = null; me.pos.set(x, y, z); me.y = y; me.yaw = yaw; me.pitch = pitch; me.vx = me.vz = 0; me.zone = zoneAt(x, z); }, foyer: () => foyer, hold, throwHeld, bite, act, hand, shareFilm, get target() { return target; }, set wind(v) { wind = v; winding = v > 0; }, post, mirror, scene, get toss() { return toss; }, send, me, rooms, people, shows, get show() { return show; }, frame, camera, renderer, now };

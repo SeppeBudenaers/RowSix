@@ -104,7 +104,7 @@ export class Mirror {
     this.rt = new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: 0 });
     this.cam = new THREE.PerspectiveCamera(); this.uniforms = { tMirror: { value: this.rt.texture }, uMirror: { value: new THREE.Matrix4() }, uMirrorOn: { value: 1 } };
   }
-  resize(w, h) { this.rt.setSize(Math.max(8, w * .4 | 0), Math.max(8, h * .4 | 0)); }
+  resize(w, h, k = .4) { this.rt.setSize(Math.max(8, w * k | 0), Math.max(8, h * k | 0)); }
   render(renderer, scene, camera) {
     const c = this.cam, e = camera.matrixWorld.elements; if (e[13] < .05) return;
     // Mirror the camera in the floor plane y = 0 and flip its image upright.

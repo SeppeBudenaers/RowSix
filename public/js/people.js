@@ -51,7 +51,7 @@ export class Person {
     if (this.bubble && (this.bubbleT -= dt) < 0) { this.group.remove(this.bubble); this.bubble.material.map.dispose(); this.bubble.material.dispose(); this.bubble = null; }
     if (this.bubble) this.bubble.position.y = 2.4 + this.high + Math.sin(t * 3) * .02;
   }
-  remove() { this.group.parent?.remove(this.group); this.tag.material.map.dispose(); }
+  remove() { this.bubble?.material.map.dispose(); this.group.parent?.remove(this.group); this.tag.material.map.dispose(); }
 }
 
 const nameTex = (name, color) => canvasTex(512, 128, g => {
