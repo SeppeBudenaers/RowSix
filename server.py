@@ -7,6 +7,7 @@ Standard library only.   python server.py            this computer only
 import argparse
 import asyncio
 import collections
+import difflib
 import base64
 import hashlib
 import json
@@ -19,6 +20,7 @@ import socket
 import struct
 import tempfile
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
@@ -164,6 +166,7 @@ class Show:
         return {"ids": self.ids, "by": self.by, "index": self.index, "t": self.t, "stamp": self.stamp,
                 "playing": self.playing, "started": self.started, "waiting": self.waiting, "until": self.until, "rev": self.rev,
                 "subs": {i: [name for name, _ in files[i].subs] for i in self.ids if i in files and files[i].subs},
+                "finds": {i: files[i].finds() for i in self.ids if i in files},
                 "names": {i: files[i].name for i in self.ids if i in files}}
 
 
@@ -268,6 +271,9 @@ class Film:
         self.touched = self.used = time.time()
         self.told = 0
         self.subs = []      # (label, text) of each subtitle file
+        self.find = {"status": "", "title": "", "langs": {}}    # what OpenSubtitles has for it
+        self.taken, self.fetching = {}, set()       # which of those each language uses now
+        self.online = set()     # labels of the subtitles that came from there
         self.path = Film.folder / self.id[1:]
         self.path.mkdir(parents=True)
 
@@ -286,6 +292,11 @@ class Film:
         self.touched = time.time()
         self.lately.append((self.touched, len(data)))
         self.wake()
+
+    def finds(self):
+        """Per language: how many there are, whether the best was made for this very file, which one is in use."""
+        return {"status": self.find["status"], "title": self.find["title"],
+                "langs": {lang: [len(c), c[0][1], self.taken.get(lang)] for lang, c in self.find["langs"].items()}}
 
     def wake(self):
         self.arrived.set()
@@ -395,6 +406,7 @@ def share(party, member, msg):
     film = Film(party, member, name, size, kind, duration, table)
     files[film.id] = film
     member.send({"type": "share", "ref": msg.get("ref"), "id": film.id, "key": film.key, "part": PART})
+    Finder.start(Finder.find(film))
 
 
 def withdraw(film, why):
@@ -495,6 +507,7 @@ class Member:
         self.item, self.flavor = None, 0
         self.look = {}
         self.budget, self.budget_at = 60.0, time.time()
+        self.langs = []     # languages of the browser, to find subtitles in
 
     def write(self, data):
         if self.writer.is_closing():
@@ -623,6 +636,18 @@ def control(party, member, msg):
         else:
             show.rest(seconds)
             party.send({"type": "rest", "room": room, "name": member.name, "until": show.until})
+    elif op in ("subfind", "subget"):
+        film = files.get(msg.get("id")) if isinstance(msg.get("id"), str) else None
+        if not film or film.party is not party:
+            return
+        if op == "subfind":
+            typed = re.sub(r"[\x00-\x1f]", "", str(msg.get("q", ""))).strip()[:120]
+            Finder.start(Finder.find(film, typed or None))
+        else:
+            label = re.sub(r"[\x00-\x1f]", "", str(msg.get("label", ""))).strip()[:40]
+            if label and isinstance(msg.get("lang"), str):
+                Finder.start(Finder.fetch(film, member, msg["lang"], label, msg.get("another") is True))
+        return
     elif op == "reset":
         show.reset(room)
         party.send({"type": "note", "text": f"{member.name} put the programme of the house back on", "room": room})
@@ -747,6 +772,8 @@ async def websocket(reader, writer, headers, query):
                 party = parties.get(code) or parties.setdefault(code, Party(code))
                 member.name = str(msg.get("name", "")).strip()[:20] or "Guest"
                 member.dress(msg)
+                langs = msg.get("langs")
+                member.langs = [l for l in langs[:4] if isinstance(l, str) and re.match(r"^[a-z]{2}$", l)] if isinstance(langs, list) else []
                 party.members[member.id] = member
                 member.send({"type": "welcome", "id": member.id, "place": party.place, "now": time.time(), "lan": ONLINE_URL or LAN_URL, "online": ONLINE,
                              "players": [m.info() for m in party.members.values() if m is not member],
@@ -773,6 +800,207 @@ async def broadcast_moves():
                 moves = [[m.id, m.p, m.r, m.zone] for i in party.moved if (m := party.members.get(i))]
                 party.moved.clear()
                 party.send({"type": "moves", "m": moves})
+
+
+class Finder:
+    """Subtitles from OpenSubtitles.com for films that people share. Searching is free; downloading is
+    limited per day, so a language is only fetched once somebody chooses it."""
+    API = "https://api.opensubtitles.com/api/v1"
+    KEY = Path(__file__).resolve().parent / "opensubtitles-key.txt"     # read on every use, so no restart is needed
+    LANGS = ("en", "nl", "fr", "de")        # besides those of the people present
+    CODES = {"pt": "pt-pt", "zh": "zh-cn", "nb": "no", "nn": "no"}
+    JUNK = re.compile(r"\b(?:\d{3,4}[pi]|[48]k|uhd|hdr\w*|blu-?ray|b[rd]rip|web-?(?:rip|dl)|hdtv|hdrip|dvd\w*|x26[45]|h\.?26[45]|hevc|avc|remux|extended|unrated|remastered|proper|repack|aac\d*|ac3|dts|multi|imax)\b.*", re.I)
+    tasks = set()
+
+    @classmethod
+    def key(cls):
+        try:
+            return re.sub(r"[^\x21-\x7e]", "", cls.KEY.read_text("utf-8-sig"))
+        except (OSError, ValueError):
+            return ""
+
+    @classmethod
+    def start(cls, job):
+        task = asyncio.create_task(job)
+        cls.tasks.add(task)
+        task.add_done_callback(cls.tasks.discard)
+
+    @classmethod
+    def call(cls, path, params=None, body=None):
+        url = f"{cls.API}/{path}" + ("?" + urllib.parse.urlencode(sorted(params.items())) if params else "")
+        request = urllib.request.Request(url, json.dumps(body).encode() if body else None,
+                                         {"Api-Key": cls.key(), "User-Agent": "RowSix v1.0", "Accept": "application/json", "Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=15) as reply:
+            return json.loads(reply.read(8_000_000))
+
+    @classmethod
+    async def ask(cls, *args, **more):
+        async with LOOKUPS:
+            found = await asyncio.to_thread(cls.call, *args, **more)
+            await asyncio.sleep(.25)        # they allow five questions a second
+        return found if isinstance(found, dict) else {}
+
+    @classmethod
+    def words(cls, name):
+        """What to search for: title, year, and season and episode, out of a file name."""
+        text = re.sub(r"[._]+", " ", re.sub(r"\[[^\]]*\]", " ", name))
+        part = re.search(r"\bs(\d{1,2}) ?e(\d{1,3})\b|\b(\d{1,2})x(\d{2})\b", text, re.I)
+        if part:
+            text = text[:part.start()] or text
+        years = [m for m in re.finditer(r"\b(?:19|20)\d\d\b", text) if m.start() > 0]
+        year = int(years[-1][0]) if years else None
+        if years:
+            text = text[:years[-1].start()]
+        text = " ".join(re.sub(r"[^\w']+", " ", (cls.JUNK.sub("", text).strip() or text)).lower().split())
+        return text, year, (int(part[1] or part[3]), int(part[2] or part[4])) if part else None
+
+    @staticmethod
+    async def fingerprint(film):
+        """The size plus the first and last 64 KB, added up: the same file always gives the same number."""
+        if film.size < 131072:
+            return None
+        total = film.size
+        for start in (0, film.size - 65536):
+            data = b"".join([d async for d in film.read(start, start + 65535)])
+            if len(data) != 65536:
+                return None
+            total += sum(struct.unpack("<8192Q", data))
+        return f"{total & 0xffffffffffffffff:016x}"
+
+    @staticmethod
+    def rows(page):
+        for row in page.get("data") or []:
+            a = row.get("attributes") if isinstance(row, dict) else None
+            if isinstance(a, dict) and isinstance(a.get("feature_details"), dict) and len(a.get("files") or []) == 1:
+                yield a
+
+    @classmethod
+    def pick(cls, page, title, year):
+        """The film meant by a title, or None when nothing looks enough like it."""
+        best, score = None, .62
+        for a in cls.rows(page):
+            f = a["feature_details"]
+            names = [str(f.get(k) or "").lower() for k in ("title", "parent_title")]
+            like = max(difflib.SequenceMatcher(None, title, " ".join(re.sub(r"[^\w']+", " ", n).split())).ratio() for n in names)
+            if year and f.get("year"):
+                like += .1 if abs(f["year"] - year) <= 1 else -.25
+            if like > score:
+                best, score = f, like
+        return best
+
+    @classmethod
+    async def search(cls, film, typed=None):
+        name = typed or film.name
+        title, year, episode = cls.words(name)
+        mark, feature, exact = None, None, {}
+        if not typed:
+            mark = await cls.fingerprint(film)
+            if mark:
+                page = await cls.ask("subtitles", {"moviehash": mark, "moviehash_match": "only"})
+                same = [a for a in cls.rows(page) if a.get("moviehash_match") is True]
+                feature = same[0]["feature_details"] if same else None
+        if not feature and title:
+            params = {"query": title}
+            if episode:
+                params |= {"season_number": episode[0], "episode_number": episode[1]}
+            elif year:
+                params["year"] = year
+            page = await cls.ask("subtitles", params)
+            feature = cls.pick(page, title, year)
+            if not feature and year and not episode:
+                feature = cls.pick(await cls.ask("subtitles", {"query": title}), title, year)
+        if not feature or not isinstance(feature.get("feature_id"), int):
+            return None, {}
+        spoken = [cls.CODES.get(l, l) for m in film.party.members.values() for l in m.langs]
+        found, like = {}, set(re.findall(r"\w+", film.name.lower()))
+        for lang in list(dict.fromkeys([*cls.LANGS, *spoken]))[:10]:
+            page = await cls.ask("subtitles", {"id": feature["feature_id"], "languages": lang, **({"moviehash": mark} if mark else {})})
+            def rank(a):
+                words = set(re.findall(r"\w+", str(a.get("release") or "").lower()))
+                return (a.get("moviehash_match") is True, not a.get("foreign_parts_only"), not (a.get("ai_translated") or a.get("machine_translated")),
+                        len(words & like) / (len(words | like) or 1) > .5, not a.get("hearing_impaired"), number(a.get("download_count"), 0, 1e12))
+            rows = sorted((a for a in cls.rows(page) if a.get("language", "").lower() == lang and isinstance(a["files"][0].get("file_id"), int)), key=rank, reverse=True)[:6]
+            if rows:
+                found[lang] = [(a["files"][0]["file_id"], a.get("moviehash_match") is True) for a in rows]
+        title = str(feature.get("parent_title") or feature.get("title") or "")[:80]
+        if feature.get("parent_title") and feature.get("season_number"):
+            title += f" {feature['season_number']}x{number(feature.get('episode_number'), 0, 999):02.0f}"
+        elif feature.get("year"):
+            title += f" ({feature['year']})"
+        return title, found
+
+    @staticmethod
+    def tell(film):
+        for name, show in film.party.shows.items():
+            if film.id in show.ids:
+                film.party.send_show(name)
+
+    @classmethod
+    async def find(cls, film, typed=None):
+        if film.find["status"] == "busy":
+            return
+        film.find = {"status": "busy", "title": "", "langs": {}}
+        cls.tell(film)
+        status, title, langs = "none", "", {}
+        try:
+            if not cls.key():
+                status = "nokey"
+            else:
+                title, langs = await asyncio.wait_for(cls.search(film, typed), 180)
+                status = "found" if langs else "none"
+        except urllib.error.HTTPError as e:
+            status = "badkey" if e.code in (401, 403) else "failed"
+        except (OSError, ValueError, AttributeError, TypeError, KeyError, asyncio.TimeoutError):
+            status = "failed"
+        film.find = {"status": status, "title": title or "", "langs": langs}
+        # Another title was meant: what came with the wrong one goes.
+        film.subs = [s for s in film.subs if s[0] not in film.online]
+        film.taken, film.online = {}, set()
+        cls.tell(film)
+
+    @classmethod
+    async def fetch(cls, film, member, lang, label, another):
+        """Downloads the best subtitles in one language, or the next best, for everybody watching."""
+        choices, had = film.find["langs"].get(lang), film.taken.get(lang)
+        if not choices or lang in film.fetching or (had is not None and not another):
+            return
+        index = 0 if had is None else (had + 1) % len(choices)
+        film.fetching.add(lang)
+        try:
+            text = cls.cache.get(choices[index][0])
+            if text is None:
+                got = await cls.ask("download", body={"file_id": choices[index][0]})
+                link = str(got.get("link"))
+                if not re.match(r"^https://([\w-]+\.)*opensubtitles\.com/", link):
+                    raise ValueError(link)
+                text = await asyncio.to_thread(cls.get, link)
+                if len(cls.cache) > 40:
+                    cls.cache.clear()
+                cls.cache[choices[index][0]] = text
+            if film.gone or film.find["langs"].get(lang) is not choices:
+                return
+            film.subs = [s for s in film.subs if s[0] != label][:11] + [(label, text)]
+            film.taken[lang] = index
+            film.online.add(label)
+            cls.tell(film)
+        except urllib.error.HTTPError as e:
+            why = {406: "The free subtitles for today are used up. There are new ones after midnight UTC.", 401: "OpenSubtitles does not accept the key.",
+                   403: "OpenSubtitles does not accept the key.", 429: "OpenSubtitles is busy. Try again in a moment."}
+            member.send({"type": "subs", "id": film.id, "label": label, "error": why.get(e.code, "OpenSubtitles did not answer. Try again in a moment.")})
+        except (OSError, ValueError, TypeError):
+            member.send({"type": "subs", "id": film.id, "label": label, "error": "The subtitles could not be fetched. Try again in a moment."})
+        finally:
+            film.fetching.discard(lang)
+
+    cache = {}
+
+    @staticmethod
+    def get(link):
+        with urllib.request.urlopen(urllib.request.Request(link, headers={"User-Agent": "RowSix v1.0"}), timeout=20) as reply:
+            text = reply.read(MAX_SUBS + 1)
+        if not text or len(text) > MAX_SUBS or b"-->" not in text:
+            raise ValueError("no subtitles")
+        return text
 
 
 LIST_ID = re.compile(r"^[A-Za-z0-9_-]{2,64}$")
@@ -971,6 +1199,7 @@ async def receive_subs(reader, writer, headers, path, query):
     if len(kept) >= 8:
         return respond(writer, 400, b"Bad request")
     film.subs = kept + [(label, text)]
+    film.online.discard(label)
     respond(writer, 200, b"{}", "application/json")
     for name, show in film.party.shows.items():
         if film.id in show.ids:
