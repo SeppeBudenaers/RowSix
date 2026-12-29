@@ -25,7 +25,7 @@ Add `?party=some-name` to the address for a separate cinema with its own program
 | W A S D | walk (the same positions work on AZERTY) |
 | Shift, Space | run, jump |
 | F | use, sit down, stand up, pick up something you threw |
-| Esc | your tablet: YouTube, Movies, My list, Subtitles, Queue, Socials, Character, Achievements, Settings |
+| Esc | your tablet: YouTube, Movies, My list, Queue, Socials, Character, Achievements, Settings |
 | Click | throw what you hold; keep the button down to throw harder |
 | Right click | toss a handful of popcorn |
 | E | eat or drink, until it is empty; F at the bar fills it up |
@@ -88,7 +88,7 @@ If the room is empty by then, it waits for the first person to walk in.
 
 ## Subtitles
 
-Choose them in the Subtitles app; everybody picks their own language and size.
+They sit with the controls of the film, in Home and in Queue; everybody picks their own language and size.
 
 - RowSix looks for subtitles for every shared film by itself, on OpenSubtitles.com: first by the file
   itself, which gives subtitles that fit exactly, otherwise by the title in its name. Pick a language
@@ -101,7 +101,7 @@ Choose them in the Subtitles app; everybody picks their own language and size.
   in Movies. `Film.nl.srt` is listed as Dutch.
 - Subtitles from the internet often start at another moment, or drift because they were made for another
   frame rate. The computer that shares the film listens to it for a minute while you watch, and lines
-  them up with the voices. If it is not sure, or gets it wrong, open Subtitles and click the line you
+  them up with the voices. If it is not sure, or gets it wrong, press *Line up* there and click the line you
   hear: that fixes it for everybody in the room. A second click, five minutes or more later in the
   film, also takes out the drift.
 - For YouTube, the captions the video has itself are listed once it plays.
@@ -166,5 +166,5 @@ together, `lobby.js`, `rooms.js` and `starship.js` build the spaces, `kit.js` ha
 `grain.js` and `cook.js` make those materials on the spare processor cores while the page loads,
 `posters.js` draws the posters, `museum.js` the glass cases, `closet.js` the closet door, `garage.js` the cars with `cars.js` as the toolbox that shapes them, `secrets.js` the achievements, `eggs.js` the secrets themselves (spoilers), `bookshelf.js`, `vault.js`, `below.js` and `overtime.js` some of them, `beam.js` is the projector light,
 `show.js` the screen, `films.js` films from your own computer, `lamps.js` the lighting, `post.js` glow and reflections,
-`subs.js` subtitles, `lineup.js` lining them up, `subsapp.js` their app, `chat.js` the messages, `socials.js` and `mylist.js` those two apps,
+`subs.js` subtitles, `lineup.js` lining them up, `subsapp.js` their controls, `chat.js` the messages, `socials.js` and `mylist.js` those two apps,
 `items.js` everything you can throw, `people.js` the visitors, `looks.js` their outfits, `character.js` the Character app, `audio.js` the sound effects.

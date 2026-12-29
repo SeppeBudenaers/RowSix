@@ -7,7 +7,7 @@ import { LOBBY, SHOP, VAULT, VENUES, lobby } from './lobby.js';
 import { ITEMS, FLAVORS, Toss, makeItem, morsel, nameOf } from './items.js';
 import { shareFile, magnetFilm, reached, still, isFile, own, ownIds, fileName, sendSubs, stem, ACCEPT } from './films.js';
 import { Subtitles, isSubs, readSubs, labelOf } from './subs.js';
-import { subtitlesApp } from './subsapp.js';
+import { subtitleControls } from './subsapp.js';
 import { socialsApp } from './socials.js';
 import { chat } from './chat.js';
 import { myList } from './mylist.js';
@@ -527,13 +527,13 @@ let asked = null;
 function ask(label, then) { asked = then; $('chat').classList.add('asking'); $('chat-text').placeholder = label; $('chat-text').value = ''; openChat(); }
 /** The chat in the corner. It stays open after a message, so you can go back and forth while the film runs; Esc closes it. */
 function openChat() { mode = 'chat'; wanted++; winding = eating = false; showFree(); keys.clear(); held.clear(); document.exitPointerLock?.(); talk.open(); $('chat-text').focus(); }
-const APPS = ['home', 'youtube', 'movies', 'mylist', 'subtitles', 'remote', 'socials', 'character', 'awards', 'settings'];
+const APPS = ['home', 'youtube', 'movies', 'mylist', 'remote', 'socials', 'character', 'awards', 'settings'];
 let ducked = false, tube, socials, talk, mine, subs, captions, wardrobe;
 function openPanel(id) {
   const fresh = $('tablet').hidden; if (fresh) sfx.play('pop', .4); tube.closePreview();
   document.body.classList.remove('touch'); $('touch-done').hidden = true; talk.close(); $('tablet').hidden = false; for (const a of APPS) $(a).hidden = a !== id;
   mode = 'panel'; wanted++; winding = eating = false; showFree(); keys.clear(); held.clear(); document.exitPointerLock?.(); $('t-home').disabled = id === 'home';
-  $('t-place').textContent = me.zone === 'lobby' ? 'Lobby' : VENUES[me.zone].title; tick(); refreshRemote(); if (id === 'youtube') tube.show(); if (id === 'socials') { fillInvite(); socials.show(); talk.show(); } if (id === 'mylist') mine.show(); if (id === 'subtitles') captions?.show(); if (id === 'character') wardrobe.show(); if (id === 'awards') awards.show();
+  $('t-place').textContent = me.zone === 'lobby' ? 'Lobby' : VENUES[me.zone].title; tick(); refreshRemote(); if (id === 'youtube') tube.show(); if (id === 'socials') { fillInvite(); socials.show(); talk.show(); } if (id === 'mylist') mine.show(); if (id === 'remote') captions?.show(); if (id === 'character') wardrobe.show(); if (id === 'awards') awards.show();
 }
 function resume() { if (asked) $('chat-text').value = ''; asked = null; $('chat-text').placeholder = 'Say something'; tube.closePreview(); $('tablet').hidden = true; for (const a of APPS) $(a).hidden = true; talk.close(); talk.back(); mode = 'walk'; document.body.classList.remove('touch'); $('touch-done').hidden = true; document.activeElement?.blur?.(); grab(); }
 /** What moves by itself on the tablet: the clock and the progress of the film. */
@@ -967,7 +967,8 @@ async function start() {
   show = new Show($('film'), camera, { now, notice: note, ended: (room, rev) => { if (room === me.zone) send({ type: 'ctl', room, op: 'ended', rev }); },
     loaded: (room, rev) => { if (room === me.zone) send({ type: 'ctl', room, op: 'loaded', rev }); } });
   subs = new Subtitles(show, store, (op, more) => ctl(op, more));
-  captions = subtitlesApp($('subtitles'), { subs, stamp, say: f => FOUND[f?.status]?.(f) || '', ask: () => { const id = subs.id; openPanel('movies'); askTitle(id); } });
+  captions = subtitleControls($('remote'), $('h-subs'), { subs, stamp, say: f => FOUND[f?.status]?.(f) || '', ask: () => { const id = subs.id; openPanel('movies'); askTitle(id); }, closed: () => { queueKey = ''; refreshRemote.at = null; refreshRemote(); } });
+  $('h-subs').querySelector('button').onclick = () => { openPanel('remote'); captions.show(true); };
   // A tab in the background draws nothing, but must keep up with the film.
   setInterval(() => { if (mode !== 'start' && performance.now() - drawn > 400) { chooseFilm(); show.sync(); } }, 500);
   quality();
