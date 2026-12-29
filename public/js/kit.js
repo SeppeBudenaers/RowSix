@@ -100,6 +100,8 @@ export const mats = {
   wood: (hex, metres = 1.6) => { const a = rgb(hex); return surface(1024, metres, (u, v) => {
     const n = 8, i = Math.floor(u * n), o = cell(i, 9, 256), g = joint(u, n, metres), t = step(.0008, .003, g), wave = fbm(u, v * .5 + o, 8, 3), ring = Math.sin((u * n * 5 + wave * 9 + o * 20) * 2), fib = noise(u, v * .06 + o, 256), k = (.72 + o * .3 + ring * .07 + fib * .22) * mix(.3, 1, t);
     return [t * 1.4 + fib * .25, ...shade(a, k), .34 + fib * .25]; }); },
+  /** Upright battens with dark gaps, as on the walls of any new foyer. */
+  slats: (hex) => { const a = rgb(hex); return surface(1024, .96, (u, v) => { const n = 12, i = Math.floor(u * n), x = u * n % 1, o = cell(i, 5, 256), t = step(.06, .13, x) * (1 - step(.67, .74, x)), fib = noise(u * 1.0, v * .05 + o, 256), wave = fbm(u, v * .25 + o, 8, 3), k = (.74 + o * .26 + fib * .26 + Math.sin((wave * 11 + u * 60) * 2) * .06) * mix(.1, 1, t); return [t * 16 + fib * .2, ...shade(a, k), mix(.95, .45 + fib * .2, t)]; }); },
   /** Pile fabric for seats and curtains. */
   velvet: (hex) => { const a = rgb(hex); return surface(512, .5, (u, v) => { const n = noise(u, v, 256), m = fbm(u, v, 6, 4), k = .72 + m * .45 + n * .12; return [n * .5 + m, ...shade(a, k), .82 + n * .15]; }, { }); },
   upholstery: (hex) => { const a = rgb(hex); return surface(512, .25, (u, v) => { const w = Math.sin(u * 402.12) * Math.sin(v * 402.12), k = .82 + w * .16 + noise(u, v, 128) * .3; return [w * .22, ...shade(a, k), .9]; }); },
@@ -115,7 +117,7 @@ export const mats = {
       motif(128, 128); motif(384, 384); }).image.getContext('2d').getImageData(0, 0, 512, 512).data;
     return surface(1024, .9, (u, v) => { const i = ((v * 512 | 0) * 512 + (u * 512 | 0)) * 4, t = art[i] / 255, n = noise(u, v, 256), l = Math.sin(v * 2412) * .04, k = .86 + n * .16 + l; return [t * 1.1 + n * .15, ...a.map((x, j) => mix(x, b[j], t) * k), mix(.92, gloss, t)]; }); },
   /** Brushed or painted metal. */
-  metal: (hex, rough = .32, metres = .6) => { const a = rgb(hex); return surface(512, metres, (u, v) => { const l = noise(u * .02, v, 256), s = fbm(u, v, 6, 4); return [l * .05, ...shade(a, .9 + l * .12), rough + l * .1 + s * .1]; }, { metalness: 1 }); },
+  metal: (hex, rough = .32, metres = .6) => { const a = rgb(hex); return surface(512, metres, (u, v) => { const l = noise(u * .02, v, 256), s = fbm(u, v, 6, 4); return [l * .02, ...shade(a, .95 + l * .05), rough + l * .05 + s * .08]; }, { metalness: 1 }); },
   /** Spaceship plating with recessed joints and vents. */
   hull: (hex) => { const a = rgb(hex); const P = [[0, 0, .62, .5], [.62, 0, .38, .25], [.62, .25, .38, .25], [0, .5, .37, .5], [.37, .5, .63, .33], [.37, .83, .63, .17]];
     return surface(1024, 2.6, (u, v) => { const j = P.findIndex(p => u >= p[0] && u < p[0] + p[2] && v >= p[1] && v < p[1] + p[3]), p = P[j] || P[0], x = Math.min(u - p[0], p[0] + p[2] - u) * 2.6, y = Math.min(v - p[1], p[1] + p[3] - v) * 2.6, e = Math.min(x, y), t = step(.004, .014, e), bolt = Math.hypot(x - .07, y - .07) < .012 ? 1 : 0, vent = j === 4 && u > .5 && u < .72 && v > .58 && v < .74 ? (Math.sin(v * 330) > 0 ? 1 : 0) : 0, n = fbm(u, v, 8, 5), scratch = noise(u * .1, v, 256);

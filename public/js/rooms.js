@@ -69,6 +69,14 @@ function downlight(r, b, x, y, z, color, power, opt = {}) {
   b.geo(r.trimMat ??= mat(0x18181a, .5, .4), new THREE.TorusGeometry(.075, .014, 6, 20), x, y - .008, z, Math.PI / 2);
 }
 
+/** The way out, seen from inside: a frame around the doors and the green sign above it. */
+export function exitFrame(r, b, material, edge) {
+  const w = DOOR.w / 2, z = -.36; for (const s of [-1, 1]) b.box(material, .22, DOOR.h + .22, .13, s * (w + .11), 0, z); b.box(material, DOOR.w, .22, .13, 0, DOOR.h, z);
+  if (edge) { for (const s of [-1, 1]) b.box(edge, .02, DOOR.h + .24, .02, s * (w + .23), 0, z - .055); b.box(edge, DOOR.w + .48, .02, .02, 0, DOOR.h + .23, z - .055); }
+  const map = canvasTex(512, 200, (g, W, H) => { g.fillStyle = '#0a7d3c'; g.fillRect(0, 0, W, H); g.fillStyle = '#fff'; g.font = '900 120px Urbanist'; g.textBaseline = 'middle'; g.fillText('exit', 215, 104); g.lineWidth = 17; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#fff'; g.beginPath(); g.arc(118, 44, 15, 0, 7); g.fill(); for (const l of [[[108, 74], [92, 120], [116, 142], [104, 176]], [[92, 120], [70, 146], [40, 146]], [[106, 80], [138, 96], [160, 86]], [[104, 78], [72, 84], [58, 108]]]) { g.beginPath(); l.forEach(p => g.lineTo(...p)); g.stroke(); } });
+  b.box(mat(0x101114, .5), .6, .26, .07, 0, DOOR.h + .34, z + .02); r.group.add(plane(new THREE.MeshBasicMaterial({ map }), .56, .22, 0, DOOR.h + .47, z - .017, Math.PI));
+}
+
 function speaker(b, body, grille, x, y, z, ry, rx = 0.22) {
   const put = (m, g) => b.geo(m, g, x, y, z, rx, ry);
   put(body, new THREE.BoxGeometry(.5, .72, .34)); put(grille, new THREE.BoxGeometry(.44, .66, .03).translate(0, 0, .175));
@@ -119,7 +127,7 @@ export function imax() {
     for (let i = 0; i < 5; i++) r.lamps.push(lamp(s * 11.4, 1.3 - i * 1.05, -3 - i * 4.4, blue, 1.7, { reach: 5, kind: 'accent' }));
     r.lamps.push(lamp(s * 10.4, 3.7, -13.6, 0x4a7dff, 5, { reach: 9 })); for (let i = 0; i < 6; i++) r.lamps.push(lamp(s * 11, 8.3, -2.6 - i * 4.4, 0xffd9b0, 16, { to: [s * 12, 2, -2.6 - i * 4.4], cone: [16, 40], reach: 14 }));
   }
-  doorWall(b, m.wall, W, -.7, top, -.16); b.box(m.wall, W, .3, .0 + .3, 0, top - .31, -.17);
+  exitFrame(r, b, m.trim, led); doorWall(b, m.wall, W, -.7, top, -.16); b.box(m.wall, W, .3, .0 + .3, 0, top - .31, -.17);
   b.box(mat(0x050506, 1), W, top - low, .3, 0, low, -D - .15, { solid: true }); b.solid(-W / 2, W / 2, -D, -29.1);
   b.box(m.ceiling, W, .3, D, 0, top, -D / 2);
   for (let i = 0; i < 5; i++) for (const x of [-9, -5.4, -1.8, 1.8, 5.4, 9]) (i + (x > 0)) % 1 === 0 && (Math.abs(x) !== 5.4 || i % 2 === 0) && downlight(r, b, x, top, -2 - i * 4.6, 0xffe3c2, 62 + i * 22, { cone: [16, 42], reach: 22 });
@@ -185,6 +193,8 @@ export function palace() {
       r.lamps.push(lamp(X - s * .5, y + 2.5, -22.4, 0xffa050, 2.4, { reach: 4 }));
     }
   }
+  // The panelling goes on around the back, up to a gilded door frame.
+  exitFrame(r, b, gold); for (const s of [-1, 1]) { const w = W / 2 - DOOR.w / 2 - .22, x = s * (W / 2 - w / 2); b.box(m.wood, w, 1.02, .07, x, 0, -.335).box(gold, w, .07, .13, x, 1.02, -.36).box(m.wood, w, .15, .1, x, 0, -.35); for (const k of [2.6, 5.4]) r.lamps.push(lamp(s * k, 3.3, -1, 0xffa552, 2.6, { reach: 5 })); }
   doorWall(b, m.wall, W, -.6, top, -.16); b.box(mat(0x080304, 1), W, top - low, .3, 0, low, -D - .15, { solid: true }); b.solid(-W / 2, W / 2, -D, -25.95);
   // Coffered ceiling with a shallow dome.
   b.box(m.ceiling, W, .3, D, 0, top, -D / 2);
@@ -240,7 +250,7 @@ export function drivein() {
   const stucco = mats.plaster(0xb8a88e), wood = mats.wood(0x5a4028), steel = mats.metal(0x8d9299, .42), white = mat(0xe2dccf, .55), pink = house.lamp(0xff3585, 6, .55), teal = house.lamp(0x2fe0cc, 5, .55), warm = house.lamp(0xffbe6a, 8, .3);
   r.wet = mats.asphalt(); b.box(mats.grass(), 160, .1, 160, 0, -.2, -40).box(r.wet, W - .4, .1, D - 6, 0, -.1, -D / 2 + 3 - .02);
   const line = mat(0xb9b39c, .85); for (const z of [-13, -21, -29]) for (let i = -2; i <= 2; i++) b.box(line, .1, .006, 5, i * 6.5, .001, z);
-  doorWall(b, stucco, W, 0, 7, -.16); b.box(white, W + .2, .28, .7, 0, 6.95, -.35).box(white, 4.4, .16, 1.5, 0, 2.95, -.95).box(teal, 4.42, .05, .03, 0, 3.0, -1.71);
+  exitFrame(r, b, white); doorWall(b, stucco, W, 0, 7, -.16); b.box(white, W + .2, .28, .7, 0, 6.95, -.35).box(white, 4.4, .16, 1.5, 0, 2.95, -.95).box(teal, 4.42, .05, .03, 0, 3.0, -1.71);
   b.box(stucco, 3.2, 1.6, .5, 0, 3.75, -.5).box(mat(0x030303, .2), 1.4, .62, .1, 0, 4.3, -.78);
   for (const s of [-1, 1]) { b.box(wood, .12, 2.3, D, s * (W / 2 + .1), 0, -D / 2, { solid: true }); for (let i = 0; i < 16; i++) b.box(wood, .14, 2.45, .14, s * (W / 2 - .02), 0, -1 - i * 3); }
   b.box(wood, W, 2.3, .12, 0, 0, -D, { solid: true });
@@ -267,7 +277,9 @@ export function drivein() {
   const M = { paint, chrome: mats.metal(0xe6e9ee, .06), dark: mat(0x0c0c0e, .75), cloth: mats.leather(0xcfc3a6), lamp: neon(0xffdfae, 1.4), tail: neon(0xff1808, 3) };
   for (const k in M) { const im = instanced(parts[k], M[k], cars); if (k === 'paint') cars.forEach((c, i) => im.setColorAt(i, new THREE.Color(palette[(i * 5 + 1) % 6]))); group.add(im); }
   group.add(instanced(new THREE.BoxGeometry(1.42, .42, .012).rotateX(-.52).translate(0, 1.08, -.62), new THREE.MeshStandardMaterial({ color: 0xbfd8e6, transparent: true, opacity: .12, roughness: .02, depthWrite: false }), cars, false));
+  const PLATES = ['OUTATIME', 'KA CHOW', 'VROOM 1', 'ECTO 12', '88 MPH', 'FAMILY', 'NO 5 LIVE', 'BEEP BEEP', 'RU 18', 'GREASED', 'I M LATE', 'NOT A BOT'], plates = new THREE.MeshStandardMaterial({ roughness: .4, map: canvasTex(1024, 1024, (g, w) => PLATES.forEach((t, i) => { const x = i % 3 * w / 3, y = Math.floor(i / 3) * 90; g.fillStyle = ['#f4f1e6', '#1d3f7d', '#f0b429'][i % 3]; g.fillRect(x, y, w / 3, 90); g.fillStyle = i % 3 === 1 ? '#fff' : '#1a1d28'; g.font = '900 62px Urbanist'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x + w / 6, y + 48, 310); })) });
   cars.forEach((c, i) => {
+    const q = new THREE.PlaneGeometry(.44, .116), uv = q.attributes.uv; for (let j = 0; j < 4; j++) uv.setXY(j, (i % 3 + uv.getX(j)) / 3, 1 - (Math.floor(i / 3) * 90 + (1 - uv.getY(j)) * 90) / 1024); b.box(steel, .47, .146, .02, c.x, .537, c.z + 2.5).geo(plates, q, c.x, .61, c.z + 2.512);
     b.solid(c.x - 1, c.x + 1, c.z - 2.5, c.z + 2.5, 0, 1.2);
     [[-.38, .16], [.38, .16], [-.38, 1.02], [.38, 1.02]].forEach(([dx, dz], k) => r.seats.push({ id: `drivein:${i * 4 + k}`, x: c.x + dx, y: .06, z: c.z + dz, label: `car ${i + 1}, ${k < 2 ? 'front' : 'back'}`, eye: k < 2 ? 1.36 : 1.44, exit: { x: c.x + (dx < 0 ? -1.5 : 1.5), z: c.z + dz } }));
     r.props['horn' + i] = play => play('horn'); r.interact.push({ x: c.x, y: .9, z: c.z - 2.2, label: () => 'Honk', act: a => a.prop('horn' + i) });

@@ -2,7 +2,7 @@
 // standard material loops over one shared list in its own shader.
 import * as THREE from 'three';
 
-export const MAX = 96;
+export const MAX = 124; // the foyer and IMAX together, with a door open between them
 const blank = () => Array.from({ length: MAX }, () => new THREE.Vector4());
 export const lampUniforms = { uLampP: { value: blank() }, uLampD: { value: blank() }, uLampC: { value: blank() }, uLampN: { value: 0 }, uLampL: { value: 0 }, uOutside: { value: 1 } };
 

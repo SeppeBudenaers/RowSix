@@ -38,11 +38,15 @@ Add `?party=some-name` to the address for a separate cinema with its own program
 
 ## Rooms
 
-The foyer borrows from Kinepolis Hasselt: glass front, navy ticket wall, candy shop.
+The foyer borrows from Kinepolis Hasselt: glass front, navy ticket wall, candy shop. The
+posters beside each door show what is on in that room and what is next. The other posters are for
+films that will never come out. There is a small museum of film props, and a popcorn bucket
+shaped like a sandworm. Typing "chicken jockey" in the chat has consequences.
 
 - **IMAX**: steep stadium rows, a 21 metre screen and blue light along the stairs
 - **The Palace**: golden age velvet, gilding and curtains that open for the film
-- **Deck Nine**: a starship with a button you should not press
+- **Deck Nine**: a starship with a button you should not press. The star chart picks one of six
+  places to jump to, and everybody aboard travels along
 - **Starlite**: a fifties drive-in; pick a car
 
 The show starts when the first person sits down. A film pauses when its room empties
@@ -94,6 +98,7 @@ the window. It joins the queue like any other video.
 ## Files
 
 `server.py` serves the page and keeps everyone in sync. In `public/js`: `main.js` ties it
-together, `lobby.js` and `rooms.js` build the spaces, `beam.js` is the projector light,
+together, `lobby.js`, `rooms.js` and `starship.js` build the spaces, `kit.js` has the shapes and materials they share,
+`posters.js` draws the posters, `museum.js` the glass cases, `beam.js` is the projector light,
 `show.js` the screen, `films.js` films from your own computer, `lamps.js` the lighting, `post.js` glow and reflections,
 `items.js` everything you can throw, `people.js` the visitors, `audio.js` the sound effects.

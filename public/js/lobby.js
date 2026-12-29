@@ -5,6 +5,8 @@ import { DOOR, doorWall, nightSky, trees } from './rooms.js';
 import { lamp } from './lamps.js';
 import { popGeo, corn, station } from './items.js';
 import { still } from './films.js';
+import { livePoster, fakePoster, COMING } from './posters.js';
+import { museum, notice, neonWords } from './museum.js';
 
 export const LOBBY = { x: 18, z: 9, h: 7.4 };
 export const SHOP = { x: 3.5, z0: -9.3, z1: -14 };
@@ -19,12 +21,13 @@ const SOFFIT = 4.3, EDGE = -4.7;
 export function lobby() {
   const group = new THREE.Group(), b = new Builder(group), { x: X, z: Z, h: H } = LOBBY;
   const room = { name: 'lobby', group, props: {}, interact: [], floor: () => 0, doors: {}, lamps: [], hard: true, colliders: b.colliders };
-  const navy = mats.plaster(0x15277c), white = mats.plaster(0xe2e1df), dark = mat(0x101115, .5), steel = mats.metal(0x9a9da3, .36), blackSteel = mats.metal(0x2a2c31, .4), concrete = mats.concrete(0x85868a), graphite = mats.plaster(0x5d6069), gloss = mat(0xf1f2f4, .16), oak = mats.wood(0xa8794d);
+  const navy = mats.plaster(0x15277c), white = mats.plaster(0xe2e1df), dark = mat(0x101115, .5), steel = mats.metal(0x9a9da3, .36), blackSteel = mats.metal(0x2a2c31, .4), concrete = mats.concrete(0x85868a), graphite = mats.plaster(0x3a3f52), walnut = mats.slats(0x7a4c2c), gloss = mat(0xf1f2f4, .16), oak = mats.wood(0xa8794d);
+  const gilt = mats.metal(0xb98235, .3), ICE = ['The ice cream machine is broken.', 'It is being cleaned. It is always being cleaned.', 'Somebody is on the way to fix it. They left in 1993.', 'You could have a milkshake. They look the same in the dark.']; let ice = 0;
   const warmLens = neon(0xffd9a8, 9), coolLed = neon(0xeaf1ff, 5), blueLed = neon(0x3d63ff, 4);
   const down = (x, y, z, c, p, o = {}) => { room.lamps.push(lamp(x, y - .03, z, c, p, { cone: [20, 50], reach: 12, ...o })); b.geo(warmLens, new THREE.CircleGeometry(.075, 18), x, y - .013, z, Math.PI / 2); b.geo(dark, new THREE.TorusGeometry(.09, .014, 6, 24), x, y - .008, z, Math.PI / 2); };
 
   // Floors: polished stone in the hall, carpet under the low ceiling where the doors are.
-  room.mirror = mats.tile(0x4b4d52, 2, 1.8); const carpet = mats.carpet(0x2b2a2e, 0x55525a, .2);
+  room.mirror = mats.tile(0x6b6660, 2, 1.8); const carpet = mats.carpet(0x2b2a2e, 0x55525a, .2);
   b.box(room.mirror, X * 2, .2, Z - EDGE, 0, -.2, (Z + EDGE) / 2).box(carpet, X * 2, .2, Z + EDGE, 0, -.2, (EDGE - Z) / 2).box(steel, X * 2, .008, .04, 0, -.002, EDGE);
   // Ceilings.
   b.box(graphite, X * 2, .3, Z * 2, 0, H, 0).box(white, X * 2, H - SOFFIT, Z + EDGE, 0, SOFFIT, (EDGE - Z) / 2);
@@ -33,7 +36,7 @@ export function lobby() {
 
   // Walls around the doors.
   const wall = (width, x, z, rot, material) => { const w = new Builder(new THREE.Group()); doorWall(w, material, width, 0, H, .16, .28, false); w.flush(); w.group.position.set(x, 0, z); w.group.rotation.y = rot; group.add(w.group); };
-  wall(12, -12, -9.3, 0, graphite); wall(12, 12, -9.3, 0, graphite); wall(18.6, -18.3, 0, Math.PI / 2, graphite); wall(18.6, 18.3, 0, -Math.PI / 2, graphite);
+  wall(12, -12, -9.3, 0, walnut); wall(12, 12, -9.3, 0, walnut); wall(18.6, -18.3, 0, Math.PI / 2, walnut); wall(18.6, 18.3, 0, -Math.PI / 2, walnut);
   const gap = DOOR.w / 2;
   for (const s of [-1, 1]) for (const [z0, z1] of [[-Z - 1, -gap], [gap, Z + 1]]) b.solid(s < 0 ? -X - 1 : X, s < 0 ? -X : X + 1, z0, z1);
   for (const s of [-1, 1]) { b.solid(Math.min(s * (12 + gap), s * (X + 1)), Math.max(s * (12 + gap), s * (X + 1)), -Z - .3, -Z); b.solid(Math.min(s * 3.5, s * (12 - gap)), Math.max(s * 3.5, s * (12 - gap)), -14.4, -Z); }
@@ -46,7 +49,8 @@ export function lobby() {
   b.box(gloss, 7.16, .8, .5, 0, 3.5, -9.12).box(coolLed, 6.8, .02, .03, 0, 3.485, -8.9);
   const words = (t, w, h, x, y, z, ry, size = 210) => { const m = new THREE.MeshStandardMaterial({ map: textTex(t, `800 ${size}px Urbanist`, '#ffffff', { w: 1024, h: 1024 * h / w | 0 }), transparent: true, roughness: .5, emissive: 0xffffff, emissiveIntensity: .9, depthWrite: false }); m.emissiveMap = m.map; group.add(plane(m, w, h, x, y, z, ry)); };
   const sign = new THREE.MeshBasicMaterial({ map: textTex('candy', '900 230px Urbanist', '#ffffff'), transparent: true, depthWrite: false }); sign.color.setHex(0xffb52a).multiplyScalar(3); group.add(plane(sign, 2.6, .65, 0, 3.92, -8.862));
-  words('sweet', 1.5, .5, -2.4, 2.95, S.z1 + .012, 0); words('salty', 1.5, .5, 0, 2.95, S.z1 + .012, 0); words('fresh', 1.5, .5, 2.4, 2.95, S.z1 + .012, 0); words('crunchy', 2, .5, -3.488, 2.95, mid, Math.PI / 2, 190); words('ice cold', 2, .5, 3.488, 2.95, mid, -Math.PI / 2, 190);
+  const menu = canvasTex(2048, 300, (g, w, h) => { g.fillStyle = '#0a1238'; g.fillRect(0, 0, w, h); [['popcorn', 'small € 9.00', 'medium € 9.40', 'large € 9.41'], ['drinks', 'ice € 4.00', 'ice with some drink € 4.50', 'no ice: ask the manager'], ['snacks', 'nachos € 7, cheese € 8', 'sweets: by the gram, like gold', 'we also take kidneys']].forEach(([t, ...l], i) => { const x = 50 + i * 683; g.fillStyle = '#ffb52a'; g.font = '900 76px Urbanist'; g.fillText(t, x, 84); g.fillStyle = '#fff'; g.font = '700 44px Urbanist'; l.forEach((k, j) => g.fillText(k, x, 148 + j * 56, 600)); if (i) { g.fillStyle = '#ffffff30'; g.fillRect(x - 40, 30, 3, h - 60); } }); }), menuM = new THREE.MeshBasicMaterial({ map: menu }); menuM.color.setScalar(1.35); b.box(dark, 6.2, .96, .05, 0, 2.5, -12.74); for (const x of [-2.6, 2.6]) b.cyl(blackSteel, .008, .008, .06, x, 3.45, -12.74, { seg: 8 }); group.add(plane(menuM, 6.08, .89, 0, 2.98, -12.713));
+  words('crunchy', 2, .5, -3.488, 2.95, mid, Math.PI / 2, 190); words('ice cold', 2, .5, 3.488, 2.95, mid, -Math.PI / 2, 190);
   for (const x of [-2.3, 0, 2.3]) for (const z of [-10.3, -12.6]) down(x, 3.5, z, 0xffedd0, 9, { cone: [35, 65], reach: 7 });
   // Popcorn cabinet along the back wall.
   const red = mat(0xb5121f, .3), glass = new THREE.MeshStandardMaterial({ color: 0xdfeaf2, transparent: true, opacity: .1, roughness: .03, metalness: .1, depthWrite: false }), px = -.0, pz = -13.4, puff = popGeo(0), heap = [];
@@ -132,9 +136,26 @@ export function lobby() {
   for (const x of [-9, 0, 9]) room.lamps.push(lamp(x, 7.1, 6.6, 0xffe0bd, 16, { to: [x, 0, 4.6], cone: [25, 60], reach: 13 }));
   // Welcome totem.
   const totem = canvasTex(420, 1400, (g, w, h) => { const s = g.createLinearGradient(0, 0, 0, h); s.addColorStop(0, '#1a34b4'); s.addColorStop(1, '#0d1a5e'); g.fillStyle = s; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.save(); g.translate(250, 780); g.rotate(-Math.PI / 2); g.font = '900 210px Urbanist'; g.fillText('RowSix', 0, 0); g.restore(); g.font = '800 58px Urbanist'; ['Welkom', 'Bienvenue', 'Welcome', 'Willkommen'].forEach((t, i) => { g.globalAlpha = 1 - i * .17; g.fillText(t, 44, 960 + i * 84); }); });
-  { const g = new THREE.Group(), k = new Builder(g); k.box(blackSteel, 1.06, .06, .5, 0, 0, 0).box(navy, 1, 3.3, .26, 0, .06, 0, { round: .02 }); k.flush(); const tm = new THREE.MeshBasicMaterial({ map: totem }); for (const f of [0, Math.PI]) { const p = plane(tm, .98, 3.27, Math.sin(f) * .134, 1.71, Math.cos(f) * .134, f); g.add(p); } g.position.set(-5.4, 0, .9); g.rotation.y = .35; group.add(g); b.solid(-5.95, -4.85, .55, 1.25); }
-  // Poster frames, lit from inside.
-  for (const [k, x, z, r] of [['palace', -7.9, -8.99, 0], ['starship', -6.3, -8.99, 0], ['imax', -17.99, -4.4, Math.PI / 2], ['drivein', 17.99, -4.4, -Math.PI / 2], ['starship', 17.99, 4.4, -Math.PI / 2], ['palace', -17.99, 4.4, Math.PI / 2]]) { const g = new THREE.Group(), q = new Builder(g); q.box(steel, 1.4, 2.02, .09, 0, -1.01, .05, { round: .01 }); q.flush(); const pm = new THREE.MeshBasicMaterial({ map: poster(k) }); pm.color.setScalar(1.15); g.add(plane(pm, 1.3, 1.92, 0, 0, .1)); g.position.set(x, 2.05, z); g.rotation.y = r; group.add(g); }
+  { const g = new THREE.Group(), k = new Builder(g); k.box(blackSteel, 1.06, .06, .5, 0, 0, 0).box(navy, 1, 3.3, .26, 0, .06, 0, { round: .02 }); k.flush(); const tm = new THREE.MeshBasicMaterial({ map: totem }); for (const f of [0, Math.PI]) { const p = plane(tm, .98, 3.27, Math.sin(f) * .134, 1.71, Math.cos(f) * .134, f); g.add(p); } g.position.set(-6.6, 0, 5.6); g.rotation.y = .5; group.add(g); b.solid(-7.15, -6.05, 5.2, 6.0); }
+  /* Posters. Beside every door: what is on in there, and what comes after it. */
+  const live = {}, frames = (map, x, y, z, ry, w, bright) => { const h = w * 1090 / 740, g = new THREE.Group(), q = new Builder(g); q.box(blackSteel, w + .16, h + .16, .1, 0, -h / 2 - .08, .05, { round: .012 }).box(coolLed, w + .05, h + .05, .012, 0, -h / 2 - .025, .096); q.flush(); const pm = new THREE.MeshBasicMaterial({ map }); pm.color.setScalar(bright); g.add(plane(pm, w, h, 0, 0, .1035)); g.position.set(x, y, z); g.rotation.y = ry; group.add(g); };
+  for (const [id, v] of Object.entries(VENUES)) { live[id] = [livePoster(v, false), livePoster(v, true)]; live[id].forEach((p, i) => { const s = { palace: [-4.62, -2.95], starship: [2.95, 4.62] }[id]?.[i] ?? (i ? 2.95 : -2.95), c = Math.cos(v.rot), n = Math.sin(v.rot); frames(p.map, v.at[0] + s * c + n * .29, 2.0, v.at[1] - s * n + c * .29, v.rot, 1.42, 1.25); }); }
+  // Further along: films that will never come.
+  const places = [[X - .015, 5.35, -Math.PI / 2], [X - .015, 7.25, -Math.PI / 2], [-X + .015, 5.35, Math.PI / 2], [-X + .015, 7.25, Math.PI / 2], [-4.74, -8.995, 0], [4.74, -8.995, 0]]; COMING.forEach((k, i) => { const [x, z, ry] = places[(i + 4) % 6]; frames(fakePoster(k), x, 2.0, z, ry, 1.42, 1.15); });
+  for (const s of [-1, 1]) neonWords(group, 'coming never', '900 190px Urbanist', 0xffb52a, 2.6, .36, s * (X - .02), 3.45, 6.3, -s * Math.PI / 2);
+  neonWords(group, 'heartbreak feels good in a place like this', '400 150px Yellowtail', 0xff5fa8, 6.4, .8, X - .02, 4.75, 5.2, -Math.PI / 2); neonWords(group, 'no spoilers past this point', '400 170px Yellowtail', 0x59c8ff, 5.4, .8, -X + .02, 4.75, 5.2, Math.PI / 2);
+  /* The red carpet runs from the entrance to the bucket everybody came for. */
+  b.box(mats.carpet(0x8c0f1c, 0xb8323a, .14), 2.6, .014, 13.3, 0, 0, 2.1); for (const s of [-1, 1]) b.box(gilt, .05, .02, 13.3, s * 1.32, 0, 2.1);
+  const bx = 0, bz = -6.7; b.geo(dark, new THREE.LatheGeometry([[0, 0], [.52, 0], [.52, .05], [.42, .09], [.38, .86], [.5, .93], [.5, .97], [0, .97]].map(p => new THREE.Vector2(...p)), 56), bx, 0, bz).geo(blueLed, new THREE.TorusGeometry(.521, .008, 6, 64), bx, .03, bz, Math.PI / 2).geo(neon(0xffa53c, 5), new THREE.TorusGeometry(.5, .007, 6, 64), bx, .95, bz, Math.PI / 2); b.solid(bx - .46, bx + .46, bz - .46, bz + .46, 0, 1);
+  station(room, group, 'worm', bx, .975, bz, { row: 3, gap: .27, box: [1.1, 1.3, 1.1], sign: .5 }); room.lamps.push(lamp(bx, SOFFIT - .05, bz + .7, 0xffc27a, 34, { to: [bx, 1, bz], cone: [9, 20], reach: 6 }));
+  // Museum pieces on both sides of the carpet.
+  const exhibits = museum(room, group, b, [['top', -3.3, 3.3, .5], ['door', -3.3, .7, .5], ['case', -3.3, -1.9, .5], ['ring', 3.3, 3.3, -.5], ['ball', 3.3, .7, -.5], ['pills', 3.3, -1.9, -.5]], neon(0xfff0d6, 3.2));
+  // The ice cream machine. It is broken. It has always been broken.
+  room.lamps.push(lamp(-7.25, SOFFIT - .05, -7.5, 0xffe2bd, 12, { to: [-7.25, 1.3, -8.6], cone: [14, 30], reach: 6 }));
+  { const x = -7.25, z = -8.62; b.box(gloss, .74, 1.0, .62, x, 0, z, { round: .03 }).box(steel, .7, .86, .5, x, 1.0, z - .04, { round: .03 }).box(blackSteel, .7, .05, .34, x, 1.0, z + .2).box(red, .74, .2, .54, x, 1.84, z - .04, { round: .04 }); for (const k of [-.2, 0, .2]) b.cyl(steel, .035, .02, .12, x + k, 1.42, z + .25, { seg: 18 }).cyl(dark, .012, .012, .14, x + k, 1.48, z + .28, { seg: 10, rx: .6 }); b.solid(x - .4, x + .4, z - .35, z + .35);
+    notice(group, steel, x, 1.735, z + .212, 0, .46, .19, [['OUT OF ORDER', 58, '#c4202f'], ['since 1993', 44]]); room.interact.push({ x, y: 1.4, z: z + .2, reach: 2.4, label: () => 'Get ice cream', act: c => { c.sound('hal'); c.say(ICE[ice++ % ICE.length]); } }); }
+  notice(group, steel, -2.35, 1.95, S.z1 + .012, 0, .62, .8, [['NO THROWING', 62, '#c4202f'], ['POPCORN', 80, '#c4202f'], ['unless somebody', 48], ['types', 48], ['chicken jockey', 62, '#c4202f'], ['in the chat', 48]]);
+  notice(group, steel, 5.86, 1.95, -8.89, 0, .3, .42, [['GROUPS', 44], ['IN SUITS', 44], ['please leave', 30], ['the bananas', 30], ['outside', 30]]);
   // Lounge.
   const sofa = mats.upholstery(0x27398c), sofa2 = mats.upholstery(0x6d6f78), seat = cushion(1, .3, .95, .08, .025), back = cushion(1, .5, .24, .08, .03);
   for (const [x, z, r, n, m] of [[8.2, 5.9, Math.PI, 3, sofa], [5.6, 4.0, Math.PI / 2, 2, sofa2]]) { for (let i = 0; i < n; i++) { const o = (i - (n - 1) / 2) * 1.02, ox = x + Math.cos(r) * o, oz = z - Math.sin(r) * o; b.geo(m, seat, ox, .3, oz, 0, r).geo(m, back, ox + Math.sin(r) * -.36, .62, oz + Math.cos(r) * -.36, -.12, r).box(dark, .7, .13, .7, ox, 0, oz); } const w = n * .51; b.solid(x - (Math.abs(Math.cos(r)) > .5 ? w : .48), x + (Math.abs(Math.cos(r)) > .5 ? w : .48), z - (Math.abs(Math.cos(r)) > .5 ? .48 : w), z + (Math.abs(Math.cos(r)) > .5 ? .48 : w), 0, .5); }
@@ -168,6 +189,7 @@ export function lobby() {
       const s = info[id]; if (!s) return; let im = thumbs.get(s.id); if (!im) { im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { room.stale = true; }; im.src = still(s.id); thumbs.set(s.id, im); }
       const x = i * w; bg.save(); bg.beginPath(); bg.rect(x + 6, 6, w - 12, 158); bg.clip(); bg.fillStyle = '#0e1c5a'; bg.fillRect(x, 0, w, 170); if (im.complete && im.naturalWidth) { bg.drawImage(im, x + w - 300, 0, 302, 170); const f = bg.createLinearGradient(x + w - 310, 0, x + w - 150, 0); f.addColorStop(0, '#0e1c5a'); f.addColorStop(1, '#0e1c5a00'); bg.fillStyle = f; bg.fillRect(x + w - 312, 0, 170, 170); }
       bg.fillStyle = '#f6a800'; bg.font = '900 118px Urbanist'; bg.fillText(v.no, x + 34, 126); bg.fillStyle = '#fff'; bg.font = '800 54px Urbanist'; bg.fillText(v.title, x + 126, 76); bg.fillStyle = '#b9c6ff'; bg.font = '600 34px Urbanist'; bg.fillText(clip(bg, s.title, 560), x + 126, 126); bg.restore();
+      live[id][0].draw(s); live[id][1].draw({ id: s.nextId, title: s.nextTitle });
       const c = screens[id], g = c.g; g.fillStyle = '#04060d'; g.fillRect(0, 0, 1024, 300); g.fillStyle = v.color; g.textBaseline = 'middle'; g.font = '900 210px Urbanist'; g.fillText(v.no, 34, 160); g.font = v.font; g.fillText(v.title, 210, 104, 780); g.fillStyle = '#fff'; g.font = '600 46px Urbanist'; g.fillText(clip(g, s.title, 780), 212, 208); g.fillStyle = s.playing ? '#ffb52a' : '#8f9ac0'; g.font = '700 36px Urbanist'; g.fillText(s.playing ? 'now playing' : 'seats free', 212, 262); g.textBaseline = 'alphabetic'; c.t.needsUpdate = true;
     }); bt.needsUpdate = true;
   };
@@ -175,7 +197,7 @@ export function lobby() {
   room.update = (dt, t, c) => {
     for (let i = 0; i < 40; i++) { const k = (t * 1.2 + i * .379) % 1, a = i * 2.4 + Math.floor(t * 1.2 + i * .379) * 1.7, x = i % 2 ? .85 : -.85; o.position.set(px + x + Math.cos(a) * k * .5, 1.86 + k * .5 - k * k * 1.05, pz + Math.sin(a) * k * .3); o.rotation.set(k * 9, a, 0); o.scale.setScalar(1.3); o.updateMatrix(); hop.setMatrixAt(i, o.matrix); } hop.instanceMatrix.needsUpdate = true;
     for (const d of Object.values(room.doors)) { const want = d.until > performance.now() ? 1 : 0; d.open += (want - d.open) * Math.min(1, dt * 3.4); if (Math.abs(want - d.open) < .002) d.open = want; d.leaves.forEach(l => { l.pivot.rotation.y = l.s * d.open * 1.42; }); }
-    sky.material.uniforms.uT.value = t; drawGame(ag, game, dt, t, c); at.needsUpdate = true;
+    exhibits(t); sky.material.uniforms.uT.value = t; drawGame(ag, game, dt, t, c); at.needsUpdate = true;
   };
   room.level = () => 1; room.envAt = [0, 2.4, .5];
   return room;
@@ -200,35 +222,4 @@ function drawGame(g, s, dt, t, c) {
   for (let i = 0; i < 6; i++) { g.fillStyle = i % 2 ? '#fff' : '#e0263a'; g.fillRect(s.x - 12 + i * 4, 110, 4, 16); }
   g.font = '10px monospace'; g.fillStyle = '#fff'; g.textAlign = 'left'; g.fillText(s.score, 5, 12); g.textAlign = 'right'; g.fillText(Math.ceil(s.left), 155, 12);
   if (s.left <= 0) { s.best = Math.max(s.best, s.score); s.on = 0; c.lock(0); c.say(`Popcorn Panic: ${s.score} caught`); }
-}
-
-function poster(kind) {
-  return canvasTex(740, 1090, (g, w, h) => {
-    const title = (t, font, color, y, sub) => { g.textAlign = 'center'; g.fillStyle = color; g.font = font; t.split('\n').forEach((l, i, a) => g.fillText(l, w / 2, y + i * (h * .098), w * .9)); g.font = '600 27px Urbanist'; g.fillText(sub, w / 2, h - 46, w * .86); };
-    const grad = (...c) => { const s = g.createLinearGradient(0, 0, 0, h); c.forEach((k, i) => s.addColorStop(i / (c.length - 1), k)); g.fillStyle = s; g.fillRect(0, 0, w, h); };
-    const disc = (x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
-    if (kind === 'palace') {
-      grad('#7a1220', '#2a0610'); g.save(); g.translate(w / 2, 470); for (let i = 0; i < 24; i++) { g.rotate(Math.PI / 12); g.fillStyle = i % 2 ? '#d49a3d' : '#a32535'; g.beginPath(); g.moveTo(0, 0); g.lineTo(-78, -720); g.lineTo(78, -720); g.fill(); } g.restore();
-      disc(w / 2, 470, 205, '#f3dfae');
-      g.fillStyle = '#1a0a10'; g.beginPath(); g.ellipse(370, 420, 62, 82, 0, 0, 7); g.fill(); g.fillRect(292, 330, 156, 14); g.fillRect(318, 236, 104, 100); g.beginPath(); g.moveTo(220, 668); g.quadraticCurveTo(250, 520, 340, 505); g.lineTo(400, 505); g.quadraticCurveTo(490, 520, 520, 668); g.fill();
-      g.fillStyle = '#f3dfae'; g.beginPath(); g.moveTo(370, 545); g.lineTo(325, 522); g.lineTo(325, 570); g.fill(); g.beginPath(); g.moveTo(370, 545); g.lineTo(415, 522); g.lineTo(415, 570); g.fill();
-      title('The Velvet\nHour', '400 112px "Limelight"', '#ffe3a1', 820, 'She had one dance left, and he had two left feet');
-    } else if (kind === 'imax') {
-      grad('#bfe9ff', '#2f8fd0', '#0b3f86', '#041335'); g.globalAlpha = .13; g.fillStyle = '#fff'; for (let i = 0; i < 7; i++) { g.beginPath(); g.moveTo(180 + i * 60, 0); g.lineTo(230 + i * 60, 0); g.lineTo(60 + i * 130, 900); g.lineTo(-60 + i * 120, 900); g.fill(); } g.globalAlpha = 1;
-      g.fillStyle = '#08224f'; g.beginPath(); g.moveTo(-20, 560); g.bezierCurveTo(90, 380, 420, 330, 610, 430); g.quadraticCurveTo(680, 455, 742, 380); g.quadraticCurveTo(748, 470, 700, 505); g.quadraticCurveTo(742, 540, 740, 600); g.quadraticCurveTo(660, 530, 600, 530); g.bezierCurveTo(440, 640, 160, 700, -20, 650); g.fill(); g.fillStyle = '#7fb4dc'; g.beginPath(); g.moveTo(-20, 610); g.bezierCurveTo(150, 640, 330, 610, 470, 572); g.bezierCurveTo(330, 650, 130, 690, -20, 650); g.fill(); g.fillStyle = '#08224f'; g.beginPath(); g.moveTo(230, 590); g.quadraticCurveTo(290, 720, 390, 740); g.quadraticCurveTo(350, 640, 330, 580); g.fill(); disc(70, 548, 7, '#dff3ff');
-      g.fillStyle = '#ffb52a'; g.save(); g.translate(520, 236); g.rotate(-.5); g.beginPath(); g.ellipse(0, 0, 24, 7, 0, 0, 7); g.fill(); g.fillRect(18, -3, 26, 4); g.fillRect(18, 3, 24, 4); g.restore(); for (let i = 0; i < 9; i++) disc(505 + (i * 13) % 22, 200 - i * 20, 2 + i % 3, '#ffffffb0');
-      title('Very Large\nFish', '900 124px Urbanist', '#ffffff', 850, 'It is technically a mammal. Nobody told the marketing team.');
-    } else if (kind === 'starship') {
-      grad('#060a24', '#2a1a5e', '#e0567a'); for (let i = 0; i < 160; i++) disc(rand() * w, rand() * 640, rand() * 2.4, '#fff'); disc(520, 300, 165, '#ff9d5c'); disc(480, 270, 150, '#ffbf7d');
-      g.strokeStyle = '#ffe9c9'; g.lineWidth = 12; g.beginPath(); g.ellipse(520, 300, 260, 52, -.35, 0, 7); g.stroke();
-      g.fillStyle = '#eef4ff'; g.beginPath(); g.moveTo(260, 330); g.quadraticCurveTo(355, 440, 325, 640); g.lineTo(195, 640); g.quadraticCurveTo(165, 440, 260, 330); g.fill(); g.fillStyle = '#e0304e'; g.beginPath(); g.moveTo(195, 540); g.lineTo(120, 680); g.lineTo(200, 640); g.moveTo(325, 540); g.lineTo(400, 680); g.lineTo(320, 640); g.fill(); disc(260, 470, 34, '#28407e'); g.fillStyle = '#ffd24a'; g.beginPath(); g.moveTo(215, 650); g.lineTo(260, 780); g.lineTo(305, 650); g.fill();
-      title('Deck Nine\nDoes Not Exist', '400 62px "Michroma"', '#eaf6ff', 880, 'The lift has always gone from eight to ten');
-    } else {
-      grad('#101a4a', '#7a3a86', '#ff9a6b'); for (let i = 0; i < 90; i++) disc(rand() * w, rand() * 420, rand() * 2.4, '#fff');
-      g.fillStyle = '#f6ecd8'; g.fillRect(150, 200, 440, 250); g.fillStyle = '#23264a'; g.fillRect(162, 212, 416, 226); g.fillRect(210, 450, 18, 200); g.fillRect(512, 450, 18, 200); g.fillStyle = '#ff7fae'; g.beginPath(); g.moveTo(370, 400); g.bezierCurveTo(230, 310, 300, 230, 370, 292); g.bezierCurveTo(440, 230, 510, 310, 370, 400); g.fill();
-      g.fillStyle = '#1b1030'; g.fillRect(0, 650, w, h); g.fillStyle = '#2fa5a0'; g.beginPath(); g.moveTo(120, 730); g.lineTo(130, 660); g.lineTo(250, 645); g.lineTo(300, 595); g.lineTo(316, 595); g.lineTo(290, 650); g.lineTo(620, 640); g.lineTo(640, 600); g.lineTo(650, 730); g.fill(); disc(220, 732, 38, '#111'); disc(560, 732, 38, '#111'); disc(220, 732, 19, '#eee'); disc(560, 732, 19, '#eee');
-      title('Two Straws', '400 170px "Yellowtail"', '#ffe3a1', 920, 'One milkshake. One summer. No refunds.');
-    }
-    g.strokeStyle = 'rgba(255,240,210,.5)'; g.lineWidth = 5; g.strokeRect(18, 18, w - 36, h - 36);
-  });
 }

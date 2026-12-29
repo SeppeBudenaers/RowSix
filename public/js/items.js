@@ -51,6 +51,18 @@ const make = {
     const top = instanced(kernels(low), corn, heap, false), bed = mesh(new THREE.SphereGeometry(.088, 24, 10, 0, 6.3, 0, 1.57).scale(1, .55, 1), mat(0xd9a94e, .95), 0, .07); g.add(top, bed);
     return [g, [top, bed], ([top, bed], k) => { const d = (1 - k) * .13, w = 1 - d * 1.25; top.position.y = -d; bed.position.y = .07 - d; top.scale.set(w, 1, w); bed.scale.copy(top.scale); top.visible = bed.visible = k > .01; }];
   },
+  /** The bucket. Ribbed like a sandworm, with a mouth full of bristles you have to reach through. */
+  worm(low) {
+    const g = new THREE.Group(), pts = []; for (let k = 0; k <= 40; k++) { const t = k / 40; pts.push(V(.066 + t * .03 + Math.abs(Math.sin(t * Math.PI * 6)) * .0055, -.1 + t * .15, 0)); }
+    const hide = new THREE.MeshStandardMaterial({ roughness: .62, map: canvasTex(512, 256, (c, w, h) => { const l = c.createLinearGradient(0, 0, 0, h); l.addColorStop(0, '#b07c50'); l.addColorStop(1, '#5a3520'); c.fillStyle = l; c.fillRect(0, 0, w, h); for (let k = 0; k < 900; k++) { c.fillStyle = rand() > .5 ? '#2e180c30' : '#e0b28828'; c.fillRect(rand() * w, rand() * h, 2 + rand() * 3, 6 + rand() * 26); } }) }), n = low ? 36 : 64;
+    const body = new THREE.LatheGeometry([new THREE.Vector2(0, -.1), ...pts.map(p => new THREE.Vector2(p.x, p.y))], n), lip = lathe([[.097, .05], [.107, .058], [.109, .07], [.1, .084], [.08, .092], [.062, .088], [.054, .076], [.056, .062]], n), p = lip.attributes.position;
+    for (let k = 0; k < p.count; k++) { const a = Math.atan2(p.getZ(k), p.getX(k)), f = 1 + Math.cos(a * 3) * .035; p.setX(k, p.getX(k) * f); p.setZ(k, p.getZ(k) * f); p.setY(k, p.getY(k) + Math.cos(a * 3) * .004); } lip.computeVertexNormals();
+    const b = new Builder(new THREE.Group()), m = new THREE.MeshBasicMaterial(); for (let ring = 0; ring < 3; ring++) { const count = low ? 18 : 34; for (let k = 0; k < count; k++) { const a = (k + ring * .33) / count * 6.283, l = .05 - ring * .008, r0 = .062 - ring * .001; b.geo(m, new THREE.ConeGeometry(.0021, l, 5).translate(0, l / 2, 0), Math.cos(a) * r0, .083 - ring * .007, Math.sin(a) * r0, 0, -a + Math.PI / 2, 0); } } b.flush();
+    // Every bristle leans in towards the middle.
+    const teeth = b.group.children[0].geometry, q = teeth.attributes.position, v = V(0, 0, 0); for (let k = 0; k < q.count; k++) { v.fromBufferAttribute(q, k); const r = Math.hypot(v.x, v.z), up = Math.max(0, v.y - .069), s = (r - up * .82) / r; q.setXYZ(k, v.x * s, .07 + (v.y - .07) * .42, v.z * s); } teeth.computeVertexNormals();
+    const heap = Array.from({ length: low ? 26 : 60 }, (_, k) => { const a = k * 2.4, r = Math.sqrt(k / (low ? 26 : 60)) * .05; return { x: Math.cos(a) * r, y: .05 + rand() * .012, z: Math.sin(a) * r, rx: rand() * 6, ry: a, s: .8 }; }), top = instanced(kernels(low), corn, heap, false);
+    g.add(mesh(body, hide), mesh(lip, hide), mesh(teeth, mat(0xfbeed2, .4)), mesh(new THREE.CircleGeometry(.09, 32).rotateX(-Math.PI / 2), mat(0x1c0d07, 1), 0, -.09), top); return [g, [top], ([top], k) => { top.position.y = -(1 - k) * .1; top.visible = k > .01; }];
+  },
   soda(low, f) {
     const [, light, deep] = FLAVORS.soda[f];
     const g = new THREE.Group(), cup = paper(1024, 512, (c, w, h) => {
@@ -86,6 +98,7 @@ const make = {
 };
 export const ITEMS = {
   popcorn: { r: .088, h: .1, mass: .2, eat: 'crunch', get: 'popcorn', name: 'popcorn', spill: 'corn', count: 320, bites: 14, sign: 'popcorn' },
+  worm: { r: .1, h: .09, mass: .3, eat: 'crunch', get: 'popcorn', name: 'the sandworm bucket', spill: 'corn', count: 320, bites: 16, sign: 'that bucket' },
   soda: { r: .05, h: .1, mass: .5, eat: 'sip', get: 'pour', name: 'a drink', spill: 'soda', count: 90, bites: 10, sign: 'drinks' },
   shake: { r: .05, h: .1, mass: .5, eat: 'sip', get: 'pour', name: 'a milkshake', spill: 'shake', count: 90, bites: 10, sign: 'milkshakes' },
   nachos: { r: .11, h: .035, mass: .25, eat: 'crunch', get: 'popcorn', name: 'nachos', spill: 'chip', count: 40, bites: 12, sign: 'nachos' },
@@ -104,7 +117,7 @@ export function makeItem(kind, low = false, flavor = 0) {
 }
 /** What travels from the snack to your mouth. */
 export function morsel(kind) {
-  const g = new THREE.Group(); if (kind === 'popcorn') for (const [x, y, z] of [[0, 0, 0], [.018, .006, .006], [-.012, .011, -.01]]) { const k = mesh(kernels(false), corn, x, y, z); k.scale.setScalar(.85); k.rotation.set(x * 90, y * 200, 1); g.add(k); }
+  const g = new THREE.Group(); if (kind === 'popcorn' || kind === 'worm') for (const [x, y, z] of [[0, 0, 0], [.018, .006, .006], [-.012, .011, -.01]]) { const k = mesh(kernels(false), corn, x, y, z); k.scale.setScalar(.85); k.rotation.set(x * 90, y * 200, 1); g.add(k); }
   if (kind === 'nachos') { const c = mesh(chipGeo(), CHIP); c.rotation.x = .9; g.add(c, mesh(new THREE.SphereGeometry(.013, 14, 10).scale(1.2, .6, .7), CHEESE, 0, .02, .01)); } if (kind === 'sweets') g.add(mesh(new THREE.SphereGeometry(.0135, 16, 12), SWEETS[0])); return g;
 }
 

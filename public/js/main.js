@@ -180,7 +180,11 @@ const receive = {
   show(m) { shows[m.room] = m.state; if (show?.room === m.room) show.setState(m.state); refreshRemote(); },
   queued(m) { if (m.room === me.zone) (m.title ? Promise.resolve(m.title) : title(m.id)).then(t => note(`added ${t}${m.count > 1 ? ` and ${m.count - 1} more` : ''}`, m.name)); },
   note(m) { if (m.room === me.zone) note(m.text); },
-  chat(m) { note(m.text, m.name); people.get(m.id)?.say(m.text); sfx.play('pop', .5); },
+  chat(m) {
+    note(m.text, m.name); const by = people.get(m.id); by?.say(m.text); sfx.play('pop', .5);
+    // You know what happens now.
+    if (/chicken\s*jockey/i.test(m.text)) { const zone = m.id === myId ? me.zone : by?.zone; if (zone !== me.zone) return; for (const p of [me.pos, ...[...people.values()].filter(p => p.zone === zone).map(p => p.pos)].slice(0, 12)) toss.burst('corn', new THREE.Vector3(p.x, p.y + 1.3, p.z), 130, 3.4, new THREE.Vector3(0, 6, 0)); sfx.play('scatter'); sfx.play('clap'); }
+  },
   emote(m) { const p = people.get(m.id); if (p) react(p, m.n); },
   throw(m) { launch(m.item, new THREE.Vector3(...m.p), new THREE.Vector3(...m.v), new THREE.Vector3(...m.w), `${m.id}-${m.n}`, m.id, m.load, m.flavor); const p = people.get(m.id); if (p) p.fling = 1; },
   hold(m) { people.get(m.id)?.hold(m.item, m.flavor); },
@@ -341,7 +345,7 @@ function hold(k, load = 1, at, flavor = 0) {
 function launch(kind, p, v, spin, id, owner, load, flavor) { sfx.play('throw', near(p)); if (kind === 'handful') toss.handful(p, v); else toss.throw(kind, p, v, spin, id, owner, load, flavor); }
 /** The whole thing leaves your hand; a handful only works with popcorn. `power` 0..1. */
 function throwHeld(handful, power = 0) {
-  if (!me.held || act.take > .4 || (handful && (me.held !== 'popcorn' || me.load < .02))) return; camera.getWorldDirection(dir); const kind = handful ? 'handful' : me.held, load = me.load, flavor = me.flavor, R = Math.random;
+  if (!me.held || act.take > .4 || (handful && ((me.held !== 'popcorn' && me.held !== 'worm') || me.load < .02))) return; camera.getWorldDirection(dir); const kind = handful ? 'handful' : me.held, load = me.load, flavor = me.flavor, R = Math.random;
   const right = new THREE.Vector3(-dir.z, 0, dir.x).normalize(), p = camera.position.clone().addScaledVector(dir, .55).addScaledVector(right, .16); p.y -= .08;
   const v = dir.clone().multiplyScalar(handful ? 7 : 7.5 + power * 7.5).add(new THREE.Vector3(me.vx || 0, handful ? 2.2 : 2, me.vz || 0)), w = right.clone().multiplyScalar(-(4 + power * 7 + R() * 3)).add(new THREE.Vector3((R() - .5) * 3, (R() - .5) * 4, (R() - .5) * 3)), n = ++throws;
   if (handful) { me.load = Math.max(0, me.load - .11); inHand().userData.fill(me.load); gesture.kick = 1; } else hold(null);
@@ -353,7 +357,7 @@ function bite() {
   if (me.load < .01) { note(`Empty. ${me.zone === 'lobby' || me.zone === 'drivein' ? 'Fill it up at the bar, or throw it.' : 'There is more in the lobby, or throw it.'}`); eating = false; return; }
   act.eat = 1; bite.done = false; send({ type: 'eat' });
 }
-const GRIP = { popcorn: [.03, 0, .02], soda: [0, 0, 0], shake: [0, .01, 0], nachos: [.045, -.062, .03], sweets: [.012, 0, 0] };
+const GRIP = { popcorn: [.03, 0, .02], worm: [.03, -.01, .02], soda: [0, 0, 0], shake: [0, .01, 0], nachos: [.045, -.062, .03], sweets: [.012, 0, 0] };
 const ease = t => t * t * (3 - 2 * t), arc = new THREE.Vector3(), MOUTH = new THREE.Vector3(-.01, -.115, -.2);
 function moveHand(dt) {
   const rate = { take: 1.9, eat: ITEMS[me.held]?.eat === 'sip' ? .85 : 1.35, fling: 3, fill: 1.1 }; for (const k in act) act[k] = Math.max(0, act[k] - dt * rate[k]);
@@ -625,7 +629,8 @@ const EXPOSURE = { lobby: 1, imax: 1, palace: 1, starship: 1, drivein: 1 };
 
 const names = new Map();
 function board() {
-  const info = {}; for (const [k, s] of Object.entries(shows)) { const id = s.ids[s.index]; if (!names.has(id)) { names.set(id, ''); title(id).then(t => names.set(id, t)); } info[k] = { id, title: names.get(id), playing: s.playing }; }
+  const info = {}, name = id => { if (!id) return ''; if (!names.has(id)) { names.set(id, ''); title(id).then(t => names.set(id, t)); } return names.get(id); };
+  for (const [k, s] of Object.entries(shows)) { const id = s.ids[s.index], next = s.ids[s.index + 1]; info[k] = { id, title: name(id), playing: s.playing, nextId: next, nextTitle: name(next) }; }
   if (Object.keys(info).length) foyer.board(info);
 }
 
