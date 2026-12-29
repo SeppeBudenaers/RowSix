@@ -113,9 +113,59 @@ const sounds = {
   bot: () => { for (let i = 0; i < 6; i++) { const f = 500 + Math.random() * 1300; tone(f, f * (Math.random() > .5 ? 1.6 : .6), .09, .07, 'triangle', i * .11); } },
   coin: () => { tone(988, 988, .08, .1, 'square'); tone(1319, 1319, .35, .1, 'square', .08); },
   clap: () => { for (let i = 0; i < 12; i++) hiss(.05, .16, 'bandpass', 1100 + Math.random() * 700, 900, 1.2, i * .11 + Math.random() * .05); },
+  ring: () => { for (const d of [0, .55]) for (let i = 0; i < 9; i++) { tone(1180, 1180, .04, .06, 'triangle', d + i * .042); tone(1480, 1480, .04, .05, 'triangle', d + i * .042 + .02); } },
+  line: () => { tone(425, 425, 1.4, .05); },
+  award: () => { [0, 4, 7, 12].forEach((n, i) => tone(hz(15 + n), hz(15 + n), i > 2 ? .9 : .16, .07, 'triangle', i * .09)); },
+  snap: () => { hiss(.05, .7, 'bandpass', 2300, 1500, 2); hiss(.2, .16, 'bandpass', 1300, 700, 1, .03); tone(62, 34, 2.6, .34, 'sine', .25); },
+  dust: () => hiss(2.6, .11, 'highpass', 2600, 5200, .7),
+  ignite: () => { tone(60, 132, .5, .11, 'sawtooth'); hiss(.4, .2, 'bandpass', 500, 2600, 1.5); tone(98, 98, 5, .035, 'sawtooth', .35); tone(101, 100, 5, .035, 'sawtooth', .35); },
+  swish: () => { tone(96, 150, .16, .09, 'sawtooth'); tone(150, 92, .22, .08, 'sawtooth', .14); },
+  patter: () => { for (let i = 0; i < 26; i++) tone(330 + i % 2 * 60, 230, .05, .05, 'square', i * .16); for (let i = 0; i < 5; i++) { const f = 700 + Math.random() * 500; tone(f, f * 1.5, .12, .07, 'triangle', i * .8); } },
+  gulp: () => { tone(260, 90, .22, .2); hiss(.18, .2, 'lowpass', 900, 200, 1, .1); },
+  boom: () => { hiss(1.4, .5, 'lowpass', 2600, 60, .8); tone(120, 28, 1.3, .4); for (let i = 0; i < 9; i++) hiss(.04, .3, 'highpass', 3000, 5000, 1, i * .05 + Math.random() * .04); },
+  thunder: () => { hiss(2.6, .3, 'lowpass', 700, 50, .7); hiss(.12, .3, 'highpass', 1500, 900); },
+  quack: () => { for (const d of [0, .24]) { tone(560, 330, .17, .1, 'sawtooth', d); tone(1130, 650, .15, .05, 'square', d); } },
+  moan: () => { tone(210, 320, .9, .06, 'triangle'); tone(320, 180, 1.1, .06, 'triangle', .8); },
+  fright: () => { tone(420, 1500, .5, .12, 'triangle'); tone(1500, 500, .9, .09, 'triangle', .45); hiss(.8, .1, 'bandpass', 700, 2500, 2); },
+  drop: () => { tone(95, 60, .1, .18); hiss(.07, .16, 'lowpass', 900, 200); },
+  stone: () => { hiss(1.5, .28, 'lowpass', 260, 130, 1); tone(48, 44, 1.4, .12); },
   chime: () => { tone(660, 658, 1.1, .1); tone(880, 878, 1.1, .08, 'sine', .28); tone(1320, 1316, 1.6, .07, 'sine', .56); },
   pop: () => tone(520, 880, .09, .08),
 };
+/* Music for the secrets, made up here: [beats from the start, note in half tones above A3, beats long]. */
+const hz = n => 220 * 2 ** (n / 12);
+let song = null;
+/** Starts a piece, or stops what plays with null. Bars are written out one by one, so stopping costs nothing. */
+export function music(name) {
+  if (song) { clearTimeout(song.timer); song.gain.gain.setTargetAtTime(0, ac.currentTime, .15); const old = song; setTimeout(() => old.gain.disconnect(), 900); song = null; }
+  if (!ac || !name) return; const { beat, bars, play: bar } = SONGS[name], me = song = { gain: ac.createGain() }, t0 = ac.currentTime + .08; me.gain.connect(master);
+  const next = i => { if (song !== me || i >= bars) return; const real = master; master = me.gain; bar(i, (at, n, len, vol, type = 'triangle') => tone(hz(n), hz(n), len * beat, vol, type, Math.max(0, t0 + (i * 4 + at) * beat - ac.currentTime)), (at, vol, f) => hiss(.09, vol, 'highpass', f, f, 1, Math.max(0, t0 + (i * 4 + at) * beat - ac.currentTime))); master = real; me.timer = setTimeout(next, Math.max(0, (t0 + ((i + 1) * 4 - 1) * beat - ac.currentTime) * 1000), i + 1); };
+  next(0);
+}
+const SONGS = {
+  // A slow dance for a summer night long ago.
+  slow: { beat: .78, bars: 18, play(i, n, h) {
+    const root = [3, 0, -4, -2][i % 4], third = i % 4 === 1 ? 3 : 4; n(0, root - 12, .9, .2); n(2, root - 5, .8, .16); for (let k = 0; k < 12; k++) for (const c of [0, third, 7]) n(k / 3, root + c, .3, .028);
+    const tune = [[[0, 15, 1.4], [2, 12, .6], [3, 10, .9]], [[0, 12, 2], [2.67, 7, .6], [3.33, 10, .6]], [[0, 8, 1.4], [2, 12, .6], [3, 15, .9]], [[0, 14, 2.4], [3, 10, .8]]][i % 4]; for (const [at, k, len] of tune) n(at, k + (i % 8 > 3 && at === 0 ? 5 : 0), len, .1, 'sine'); for (const k of [1, 3]) h(k, .05, 2500);
+  } },
+  // Something to dance to in a trench coat.
+  dance: { beat: .53, bars: 8, play(i, n, h) {
+    const root = [3, 10, 0, 8][i % 4], minor = i % 4 === 2; for (let k = 0; k < 8; k++) n(k / 2, root - 24 + (k % 2 ? 12 : 0), .4, .16, 'sawtooth'); for (const at of [.5, 1.5, 2.25, 3.5]) for (const c of [0, minor ? 3 : 4, 7]) n(at, root + c, .22, .04, 'square');
+    for (const k of [0, 1, 2, 3]) { h(k + .5, .06, 7000); if (k % 2) h(k, .2, 1400); n(k, -31, .14, .3, 'sine'); }
+    const tune = [[[0, 19, .4], [.5, 17, .4], [1, 15, .9], [2.5, 12, .4], [3, 15, .8]], [[0, 14, .9], [1.5, 17, .4], [2, 22, 1.4]], [[0, 19, .4], [.5, 19, .4], [1.5, 15, .4], [2, 12, 1.2]], [[0, 12, .4], [1, 15, .4], [2, 20, .9], [3, 17, .8]]][i % 4]; for (const [at, k, len] of tune) n(at, k, len, .075, 'square');
+  } },
+  // Low, slow, and coming closer.
+  deep: { beat: .5, bars: 16, play(i, n) { const loud = .05 + i * .016, step = i < 5 ? 2 : i < 10 ? 1 : .5; for (let at = 0; at < 4; at += step) { const k = Math.round(at / step) % 2; n(at, k ? -26 : -29, Math.min(.8, step * .8), loud * 2, 'triangle'); n(at, k ? -14 : -17, Math.min(.7, step * .7), loud * .5, 'sawtooth'); } } },
+  win: { beat: .36, bars: 2, play(i, n) { (i ? [[0, 20, .8], [0, 15, .8], [1, 22, .8], [1, 17, .8], [2, 24, 2], [2, 19, 2], [2, 15, 2]] : [[0, 12, .3], [.5, 12, .3], [1, 15, .3], [1.5, 12, .3], [2, 17, .6], [3, 19, .6]]).forEach(([at, k, len]) => n(at, k, len, .07, 'square')); } },
+};
+let motor = null;
+/** The engine of a parked car: 0 is off, 1 is as fast as it goes. */
+export function engine(v) {
+  if (!ac || (!v && !motor)) return;
+  if (!motor) { const o = ac.createOscillator(), q = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain(); o.type = 'sawtooth'; q.type = 'square'; f.type = 'lowpass'; g.gain.value = 0; o.connect(f); q.connect(f); f.connect(g).connect(master); o.start(); q.start(); motor = { o, q, f, g }; }
+  const t = ac.currentTime; motor.o.frequency.setTargetAtTime(38 + v * 150, t, .06); motor.q.frequency.setTargetAtTime(19 + v * 76, t, .06); motor.f.frequency.setTargetAtTime(300 + v * 1500, t, .06); motor.g.gain.setTargetAtTime(v ? .06 + v * .12 : 0, t, .1);
+  if (!v) { const m = motor; motor = null; setTimeout(() => { m.o.stop(); m.q.stop(); m.g.disconnect(); }, 900); }
+}
 /** near: 0..1 loudness, for things friends do further away. */
 export function play(name, near = 1, arg) {
   if (!ac || near < 0.03) return;

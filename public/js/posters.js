@@ -26,6 +26,17 @@ export function livePoster(venue, next) {
   return { map: t, draw(s) { const k = [s.id, s.title, s.playing].join('|'); if (k === key) return; key = k; if (s.id !== want) { want = s.id; image = null; if (s.id) { const im = image = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { if (im === image) { key = ''; paint(s); } }; im.src = still(s.id); } } paint(s); } };
 }
 
+/** A man in a long coat who cannot stand still. Feet at the origin, about 150 high; `t` counts beats. */
+export function dancer(g, t) {
+  const s = Math.sin(t * Math.PI), sway = s * 9, dip = Math.abs(Math.cos(t * Math.PI)) * 5, line = (w, c, ...p) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); };
+  g.lineCap = g.lineJoin = 'round'; const hip = [sway, -68 + dip], neck = [sway * 1.35, -118 + dip];
+  line(11, '#17181d', [hip[0] - 7, hip[1]], [-10 + sway * .2 - (s < 0 ? 7 : 0), -34], [-16 + (s < 0 ? -10 : 2), 0]); line(11, '#17181d', [hip[0] + 7, hip[1]], [10 + sway * .2 + (s > 0 ? 7 : 0), -34], [16 + (s > 0 ? 10 : -2), 0]);
+  g.fillStyle = '#c8a877'; g.beginPath(); g.moveTo(neck[0] - 20, neck[1] + 4); g.lineTo(neck[0] + 20, neck[1] + 4); g.lineTo(hip[0] + 24 + s * 6, hip[1] + 34); g.lineTo(hip[0] - 24 + s * 6, hip[1] + 34); g.fill();
+  g.fillStyle = '#17181d'; g.beginPath(); g.moveTo(neck[0] - 7, neck[1] + 2); g.lineTo(neck[0] + 7, neck[1] + 2); g.lineTo(hip[0] + 2, hip[1] + 4); g.lineTo(hip[0] - 2, hip[1] + 4); g.fill(); line(4, '#8d6f42', [hip[0] - 21, hip[1] + 1], [hip[0] + 21, hip[1] + 1]);
+  line(10, '#b99763', [neck[0] - 18, neck[1] + 8], [neck[0] - 34, neck[1] + 28 - s * 8], [neck[0] - 20 - s * 14, neck[1] + 40 - s * 24]); line(10, '#b99763', [neck[0] + 18, neck[1] + 8], [neck[0] + 34, neck[1] + 28 + s * 8], [neck[0] + 20 - s * 14, neck[1] + 40 + s * 24]);
+  g.fillStyle = '#eec6a4'; g.beginPath(); g.ellipse(neck[0], neck[1] - 14, 12, 15, s * .12, 0, 7); g.fill(); g.fillStyle = '#a4512a'; g.beginPath(); g.ellipse(neck[0] + 1, neck[1] - 27, 14, 8, -.2 + s * .1, 0, 7); g.fill(); g.fillStyle = '#20242c'; for (const x of [-4, 4]) g.fillRect(neck[0] + x - 1, neck[1] - 15, 2.4, 2.4); line(1.6, '#8d4b3c', [neck[0] - 3, neck[1] - 6], [neck[0] + 4, neck[1] - 7]);
+}
+
 const ART = {
   worm(g, k) {
     k.sky('#2a0f0a', '#a33d12', '#f2a03c', '#ffd98a'); k.disc(560, 210, 62, '#fff1c8'); k.disc(660, 300, 26, '#ffe3a6');
@@ -65,6 +76,11 @@ const ART = {
     for (let i = 0; i < 26; i++) px(Math.floor(rand() * 20), Math.floor(rand() * 14), '#fff4cf', .45, .45);
     k.title('SQUARE\nCHICKEN', '900 142px Urbanist', '#fff', 760, 128); k.foot('Say his name in the chat. Hold on to your popcorn.');
   },
+  dance(g, k) {
+    k.sky('#1b2350', '#3d4f96', '#c9a27a'); g.strokeStyle = '#ffffff26'; g.lineWidth = 26; for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(W / 2, 640, 150 + i * 90, Math.PI, 0); g.stroke(); }
+    g.save(); g.translate(W / 2, 700); g.scale(3.1, 3.1); dancer(g, .35); g.restore();
+    k.title("DON'T\nPRESS F", '900 140px Urbanist', '#fff', 850, 124); k.foot('We are not strangers to posters.');
+  },
   shark(g, k) {
     k.sky('#bfe6f5', '#5fb4d6', '#0d5f8c', '#04203a'); g.fillStyle = '#e9f7fc'; g.fillRect(0, 288, W, 6); g.fillStyle = '#c8452f'; g.beginPath(); g.moveTo(310, 262); g.lineTo(430, 262); g.lineTo(412, 294); g.lineTo(328, 294); g.fill(); g.fillStyle = '#fff'; g.fillRect(352, 236, 30, 26); k.disc(396, 250, 9, '#e8b792');
     g.fillStyle = '#5d6f7c'; g.beginPath(); g.moveTo(370, 380); g.bezierCurveTo(520, 480, 640, 700, 660, H); g.lineTo(80, H); g.bezierCurveTo(100, 700, 220, 480, 370, 380); g.fill(); g.fillStyle = '#eef3f5'; g.beginPath(); g.moveTo(370, 560); g.bezierCurveTo(480, 600, 540, 760, 550, H); g.lineTo(190, H); g.bezierCurveTo(200, 760, 260, 600, 370, 560); g.fill();
@@ -72,7 +88,7 @@ const ART = {
     k.title('BIGGER\nSCREEN', '900 150px Urbanist', '#fff', 850, 132); k.foot("You're going to need one. Room 1 has it.");
   },
 };
-export const COMING = Object.keys(ART);
+export const COMING = Object.keys(ART).filter(k => k !== 'dance');
 export const fakePoster = kind => canvasTex(W, H, g => {
   const k = {
     sky: (...c) => { const s = g.createLinearGradient(0, 0, 0, H); c.forEach((q, i) => s.addColorStop(i / (c.length - 1), q)); g.fillStyle = s; g.fillRect(0, 0, W, H); },

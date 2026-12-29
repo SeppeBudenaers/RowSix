@@ -173,6 +173,7 @@ class Show:
 
 class Party:
     def __init__(self, code):
+        self.code = code
         self.members = {}
         self.shows = {name: Show(ids) for name, ids in PROGRAMMES.items()}
         self.moved = set()
@@ -212,15 +213,35 @@ class Party:
 class Memory:
     """Remembers what every party queued and where the film was, so that closing RowSix loses nothing."""
     path, parties, wrote, at = None, {}, "", 0.0
+    found, best = {}, {}    # achievements by name, and the arcade record by party: a new link starts with an empty browser
 
     @classmethod
     def load(cls, path):
         cls.path = path
         try:
             found = json.loads(path.read_text("utf-8"))
+            extra = found.pop("*", {})
+            cls.found = {str(n)[:20]: cls.secrets(l) for n, l in extra.get("found", {}).items()}
+            cls.best = {str(c): [int(number(b[0], 0, 9999)), str(b[1])[:20]] for c, b in extra.get("best", {}).items()}
             cls.parties = {k: v for k, v in found.items() if isinstance(v, dict) and time.time() - number(v.get("at"), 0, 1e12) < KEEP_DAYS * 86400}
-        except (OSError, ValueError, AttributeError):
+        except (OSError, ValueError, AttributeError, TypeError, IndexError):
             cls.parties = {}
+
+    @staticmethod
+    def secrets(ids):
+        """Only short names, and not many: what they mean is up to the page."""
+        return sorted({v for v in ids[:64] if isinstance(v, str) and re.fullmatch(r"[a-z]{1,12}", v)})[:40] if isinstance(ids, list) else []
+
+    @classmethod
+    def remember(cls, name, ids):
+        """Adds what somebody found to what that name found before. Guests share a name, so they are not kept."""
+        key = name.lower()
+        if key == "guest":
+            return cls.secrets(ids)
+        cls.found[key] = cls.secrets(cls.secrets(ids) + cls.found.pop(key, []))
+        while len(cls.found) > 500:
+            cls.found.pop(next(iter(cls.found)))
+        return cls.found[key]
 
     @classmethod
     def keep(cls, code, party):
@@ -236,7 +257,7 @@ class Memory:
         for code, party in parties.items():
             cls.keep(code, party)
         cls.at = time.time()
-        text = json.dumps(cls.parties, separators=(",", ":"))
+        text = json.dumps({**cls.parties, "*": {"found": {n: l for n, l in cls.found.items() if l}, "best": cls.best}}, separators=(",", ":"))
         if not cls.path or text == cls.wrote:
             return
         try:
@@ -756,6 +777,16 @@ def handle(party, member, msg):
         if re.match(r"^jump:[0-9]$", name):
             party.place = int(name[5])
         party.send({"type": "prop", "name": name}, skip=member)
+    elif kind == "secrets":
+        Memory.remember(member.name, msg.get("ids"))
+    elif kind == "score":
+        # The record of the secret level in the arcade, for the whole party.
+        score = int(number(msg.get("n"), 0, 9999))
+        if score > Memory.best.get(party.code, [0])[0]:
+            Memory.best[party.code] = [score, member.name]
+            while len(Memory.best) > 200:
+                Memory.best.pop(next(iter(Memory.best)))
+            party.send({"type": "score", "n": score, "name": member.name, "fresh": True})
 
 
 async def websocket(reader, writer, headers, query):
@@ -801,6 +832,7 @@ async def websocket(reader, writer, headers, query):
                 party.members[member.id] = member
                 member.send({"type": "welcome", "id": member.id, "place": party.place, "now": time.time(), "lan": ONLINE_URL or LAN_URL, "online": ONLINE,
                              "players": [m.info() for m in party.members.values() if m is not member],
+                             "secrets": Memory.found.get(member.name.lower(), []), "best": Memory.best.get(code),
                              "shows": {k: s.state() for k, s in party.shows.items()}})
                 party.send({"type": "join", "player": member.info()}, skip=member)
     except (asyncio.IncompleteReadError, asyncio.TimeoutError, ConnectionError, ValueError):

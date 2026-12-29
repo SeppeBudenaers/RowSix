@@ -52,7 +52,7 @@ export function closet(room, group, b, x, z, face) {
   const glow = lamp(x + s * .75, 2.3, z + c * .75, 0xffe2b0, 2.4, { reach: 4 }); room.lamps.push(glow);
 
   let until = 0, open = 0, laughs = 0, shown = 0, line = 0, seen = 0;
-  const swing = play => { if (until < performance.now()) { play('creak'); setTimeout(() => play('giggle'), 650); } until = performance.now() + OPEN; };
+  const swing = play => { room.met?.(); if (until < performance.now()) { play('creak'); setTimeout(() => play('giggle'), 650); } until = performance.now() + OPEN; };
   room.props.closet = play => swing(play);
   room.interact.push({ x: x + s * .1, y: 1.2, z: z + c * .1, box: [.8, 1.6, .8], reach: 2.6, label: () => 'Knock on the closet door', act: q => { q.prop('closet'); q.say(LINES[line++ % LINES.length]); } });
   /** Somebody laughed. When the canister is full the door opens by itself and the lights go up. */

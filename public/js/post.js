@@ -59,7 +59,8 @@ export class Post {
         gl_FragColor = vec4(s/16.*uK,1.); }`, { tIn: { value: null }, uPx: { value: new THREE.Vector2() }, uK: { value: 1 } },
       { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendEquation: THREE.AddEquation, transparent: true });
     this.finalMat = shader(`
-      varying vec2 vUv; uniform sampler2D tScene, tAo, tBloom; uniform vec2 uPx; uniform float uExposure, uBloom, uTime, uAo;
+      varying vec2 vUv; uniform sampler2D tScene, tAo, tBloom; uniform vec2 uPx; uniform float uExposure, uBloom, uTime, uAo, uCode, uDuo, uYear, uFlash; uniform sampler2D tDepth; uniform mat4 uWorld; uniform vec4 uSplit;
+      float hash(vec2 p){ return fract(sin(dot(p,vec2(41.3,289.1)))*45758.5); }
       vec3 aces(vec3 c){ c = mat3(.59719,.076,.0284,.35458,.90834,.13383,.04823,.01566,.83777)*c;
         vec3 a = c*(c+.0245786)-.000090537, b = c*(.983729*c+.4329510)+.238081; c = a/b;
         return clamp(mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602)*c,0.,1.); }
@@ -73,8 +74,13 @@ export class Post {
         if (range > .09) { vec2 d = vec2(n-s, w-e); d /= max(abs(d.x),abs(d.y))+1e-4; vec4 x = tone(vUv+d*uPx*.5), y = tone(vUv-d*uPx*.5); m = mix(m,(x+y)*.5,.65); }
         vec2 v = vUv-.5; float vig = 1.-dot(v,v)*.42;
         float g = fract(sin(dot(gl_FragCoord.xy+fract(uTime)*61.,vec2(12.9898,78.233)))*43758.5453)-.5;
-        m.rgb = m.rgb*vig+g*.014*m.a; gl_FragColor = vec4(max(m.rgb,0.), m.a);
-      }`, { tScene: { value: null }, tAo: { value: null }, tBloom: { value: null }, uPx: { value: new THREE.Vector2() }, uExposure: { value: 1 }, uBloom: { value: .11 }, uTime: { value: 0 }, uAo: { value: 1 } });
+        // Secrets: half the room pink and half without colour, a very old summer, and green code all over the place.
+        if (uDuo > 0.) { vec4 p = uWorld*vec4(vec3(vUv,texture2D(tDepth,vUv).r)*2.-1.,1.); float side = smoothstep(-.02,.02,dot(p.xyz/p.w,uSplit.xyz)+uSplit.w), l = luma(m.rgb); vec3 pink = mix(m.rgb, vec3(1.,.36,.68)*(l*1.15+.1)+vec3(.55)*l*l, .82), grey = vec3(pow(l,1.15)*1.1); m.rgb = mix(m.rgb, mix(grey,pink,side)*m.a, uDuo); }
+        if (uYear > 0.) { float l = luma(m.rgb); m.rgb = mix(m.rgb, (mix(vec3(l),m.rgb,.62)*vec3(1.12,1.,.76)+vec3(.035,.022,.0))*m.a, uYear); }
+        if (uCode > 0.) { vec2 z = vec2(.0075*uPx.x/uPx.y,.0145)/vec2(1.), q = vUv/z, k = floor(q), f = fract(q); float r = hash(vec2(k.x,3.)), ph = fract(uTime*(.12+.3*r)+k.y*.021+r*7.), b = pow(1.-ph,3.); vec2 d = floor(f*vec2(6.,8.)); float dot5 = step(.48,hash(d+k*7.+floor(uTime*(1.+r*4.)+r*9.)))*step(1.,d.x)*step(1.,d.y), l = luma(m.rgb);
+          vec3 green = vec3(.12,1.,.34)*dot5*(b*.75+l*1.5)+vec3(.7,1.,.8)*dot5*smoothstep(.035,.0,ph)+vec3(.0,.09,.03)*l*3.; m.rgb = mix(m.rgb, green, uCode); m.a = mix(m.a,1.,uCode*.6); }
+        m.rgb = mix(m.rgb, vec3(1.,.98,.94), uFlash); m.rgb = m.rgb*vig+g*.014*m.a; gl_FragColor = vec4(max(m.rgb,0.), m.a);
+      }`, { tScene: { value: null }, tAo: { value: null }, tBloom: { value: null }, uPx: { value: new THREE.Vector2() }, uExposure: { value: 1 }, uBloom: { value: .11 }, uTime: { value: 0 }, uAo: { value: 1 }, uCode: { value: 0 }, uDuo: { value: 0 }, uYear: { value: 0 }, uFlash: { value: 0 }, tDepth: { value: null }, uWorld: { value: new THREE.Matrix4() }, uSplit: { value: new THREE.Vector4(1, 0, 0, 0) } });
     this.white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); this.white.needsUpdate = true;
   }
   resize(w, h) {
@@ -93,7 +99,7 @@ export class Post {
     let from = this.main; const d = this.downMat.uniforms, u = this.upMat.uniforms; d.tFilm.value = film; d.uFilm.value = filmGlow;
     this.levels.forEach((l, i) => { d.tIn.value = from.texture; d.uPx.value.set(1 / from.width, 1 / from.height); d.uFirst.value = i ? 0 : 1; this.pass(this.downMat, l); from = l; });
     for (let i = this.levels.length - 1; i > 0; i--) { const l = this.levels[i]; u.tIn.value = l.texture; u.uPx.value.set(1 / l.width, 1 / l.height); u.uK.value = .9; this.pass(this.upMat, this.levels[i - 1]); }
-    const f = this.finalMat.uniforms; f.tScene.value = this.main.texture; f.tAo.value = this.quality ? this.aoBlur.texture : this.white; f.tBloom.value = this.levels[0].texture; f.uPx.value.set(1 / w, 1 / h); f.uTime.value = time;
+    const f = this.finalMat.uniforms; f.tScene.value = this.main.texture; f.tAo.value = this.quality ? this.aoBlur.texture : this.white; f.tBloom.value = this.levels[0].texture; f.uPx.value.set(1 / w, 1 / h); f.uTime.value = time; f.tDepth.value = this.main.depthTexture; f.uWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
     this.pass(this.finalMat, null); r.autoClear = auto;
   }
 }

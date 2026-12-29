@@ -13,7 +13,10 @@ export const PLACES = [
   ['Gargantua', 'One hour here is seven years back home.'],
   ['Small moon', "That's no moon."],
   ['Binary sunset', 'Best watched with power converters.'],
+  ['Bathtub', 'Squeaky clean. Not on any chart.'],
 ];
+/** The last place is not in the round; you need its star code. */
+const ROUND = PLACES.length - 1;
 
 const space = () => new THREE.ShaderMaterial({
   uniforms: { uT: { value: 0 }, uWarp: { value: 0 }, uPlace: { value: 0 } },
@@ -54,6 +57,15 @@ const space = () => new THREE.ShaderMaterial({
         if (l < R) { vec3 N = ball(u,R); vec2 g = vec2(atan(N.x,N.z)*14.,asin(clamp(N.y,-1.,1.))*16.); float plate = .62+.3*h(floor(g))+.16*h(floor(g*3.)), seam = min(smoothstep(0.,.08,fract(g.x)),smoothstep(0.,.08,fract(g.y))); vec3 D = normalize(vec3(-.36,.5,.78)); float dish = acos(clamp(dot(N,D),-1.,1.));
           vec3 M = dish < .4 ? normalize(mix(N,-reflect(-N,D),.42)) : N; float a = day(M); plate *= dish < .4 ? .86+.1*step(.1,dish) : 1.; if (abs(dish-.4) < .016) plate *= .45; if (abs(N.y) < .022) { plate *= .25; }
           c = vec3(.5,.53,.58)*plate*mix(.75,1.,seam)*a*1.25; c += (1.-a)*step(.965,h(floor(g*5.)))*vec3(1.,.85,.5)*.7; if (dish < .035) c += vec3(.2,1.,.3)*(.4+.4*sin(uT*2.)); }
+      } else if (uPlace==6) {
+        // A planet of bath water, and what floats on it.
+        vec2 w = u-vec2(.1,-1.28); if (length(w) < 1.05) { vec3 N = ball(w,1.05); float foam = smoothstep(.62,.72,fb(N.xy*9.+uT*.02)), wave = .5+.5*sin(N.y*60.+fb(N.xy*7.)*9.+uT*.6); c = mix(mix(vec3(.02,.22,.34),vec3(.10,.5,.62),wave),vec3(.92,.97,1.),foam)*(.35+.9*day(N))+vec3(.4,.8,1.)*pow(1.-N.z,3.)*.7; }
+        else c += vec3(.25,.7,.9)*exp(-(length(w)-1.05)*16.)*.45;
+        vec2 q = u-vec2(.12,.02+.012*sin(uT*.7)); float bodyR = length((q-vec2(.05,-.1))/vec2(.36,.2)), tail = length((q-vec2(.36,.0))/vec2(.13,.09)), headR = length((q-vec2(-.16,.17))/.165), beak = length((q-vec2(-.335,.14))/vec2(.095,.04)), eye = length((q-vec2(-.215,.215))/.028);
+        vec3 yellow = vec3(1.,.74,.06); float cut = step(-.235,q.y);
+        if (min(bodyR,tail) < 1. && cut > .5) { vec3 N = bodyR < 1. ? vec3((q-vec2(.05,-.1))/vec2(.36,.2),0.) : vec3((q-vec2(.36,.0))/vec2(.13,.09),0.); N.z = sqrt(max(1.-dot(N.xy,N.xy),0.)); c = yellow*(.25+1.15*day(N))+vec3(.9)*pow(max(dot(N,normalize(vec3(-.5,.6,.65))),0.),30.); float wing = length((q-vec2(.1,-.07))/vec2(.17,.085)); c *= 1.-.3*smoothstep(.08,.0,abs(wing-1.)); }
+        if (beak < 1.) { float k = sqrt(1.-beak*beak); c = vec3(1.,.28,.04)*(.35+.9*k); c *= .55+.45*smoothstep(.0,.006,abs(q.y-.138)); }
+        if (headR < 1.) { vec3 N = vec3((q-vec2(-.16,.17))/.165,0.); N.z = sqrt(max(1.-dot(N.xy,N.xy),0.)); c = yellow*(.28+1.15*day(N))+vec3(.9)*pow(max(dot(N,normalize(vec3(-.5,.6,.65))),0.),40.); if (eye < 1.) c = length((q-vec2(-.224,.224))/.009) < 1. ? vec3(1.4) : vec3(.01); }
       } else {
         for (int i=0;i<2;i++){ vec2 m = u-(i==0?vec2(-.1,.14):vec2(.62,-.16)); float r = i==0?.3:.17, q = length(m); vec3 s = i==0?vec3(1.,.72,.36):vec3(1.,.34,.14); c += s*exp(-max(q-r,0.)*5.5)*.75; if (q < r) { vec3 N = ball(m,r); c = s*(2.1+1.2*fb(N.xy*7.+uT*.03))*(.55+.45*N.z); } }
       }
@@ -184,19 +196,20 @@ export function starship() {
   const paint = () => {
     ng.fillStyle = '#04121c'; ng.fillRect(0, 0, 1024, 300); ng.fillStyle = '#7ce8ff'; ng.font = '400 34px Michroma'; ng.fillText(warp > 0 || alarm > 0 ? 'HOLD ON TO YOUR POPCORN' : 'YOU ARE HERE', 40, 66, 940); ng.fillStyle = '#fff'; ng.font = '400 82px Michroma'; ng.fillText(warp > 0 || alarm > 0 ? '…' : PLACES[place][0], 40, 164, 940); ng.fillStyle = '#ffb45e'; ng.font = '600 42px Urbanist'; ng.fillText(`Next stop: ${PLACES[next][0]}`, 40, 244, 940); nt.needsUpdate = true;
     tg.clearRect(0, 0, 1024, 256); tg.textAlign = 'center'; tg.fillStyle = '#bff3ff'; tg.font = '400 74px Michroma'; tg.fillText(PLACES[next][0], 512, 110, 980); tg.fillStyle = '#ffcf94'; tg.font = '600 46px Urbanist'; tg.fillText(PLACES[next][1], 512, 188, 980); tt.needsUpdate = true;
-    belt.visible = next === 0 || next === 3; twin.visible = next === 1 || next === 5; globe.scale.setScalar(next === 3 ? .55 : 1); core.scale.copy(globe.scale); core.material.color.setHex([0xb0702e, 0xd06a1c, 0x1b6fd0, 0x05070a, 0x8a94a0, 0xff7a20][next]);
+    belt.visible = next === 0 || next === 3; twin.visible = next === 1 || next === 5; globe.scale.setScalar(next === 3 ? .55 : 1); core.scale.copy(globe.scale); core.material.color.setHex([0xb0702e, 0xd06a1c, 0x1b6fd0, 0x05070a, 0x8a94a0, 0xff7a20, 0xffc21a][next]);
   };
-  const index = v => (Math.floor(+v) % PLACES.length + PLACES.length) % PLACES.length || 0;
-  r.arrive = v => { place = goal = index(v); next = (place + 1) % PLACES.length; view.uniforms.uPlace.value = place; paint(); };
+  const index = v => +v === ROUND ? ROUND : (Math.floor(+v) % ROUND + ROUND) % ROUND || 0;
+  r.arrive = v => { place = goal = index(v); next = (place + 1) % ROUND; r.place = place; view.uniforms.uPlace.value = place; paint(); };
   r.props.jump = (play, v) => { if (alarm > 0 || warp > 0) return; goal = index(v); alarm = 3.2; press = 1; play('alarm'); paint(); setTimeout(() => { warp = 7; play('warp'); }, 2600); };
   r.props.course = (play, v) => { next = index(v); play('chart'); paint(); };
   r.interact.push({ x: hx + Math.sin(turn) * at0.z, y: at0.y, z: hz + Math.cos(turn) * at0.z, reach: 2.6, label: () => alarm > 0 || warp > 0 ? null : 'Definitely do not press', act: c => c.prop('jump:' + next) });
-  r.interact.push({ x: cx, y: 1.35, z: cz, reach: 2.6, label: () => alarm > 0 || warp > 0 ? null : 'Choose the next stop', act: c => { let k = (next + 1) % PLACES.length; if (k === place) k = (k + 1) % PLACES.length; c.prop('course:' + k); } });
+  r.interact.push({ x: cx, y: 1.35, z: cz, reach: 2.6, label: () => alarm > 0 || warp > 0 ? null : 'Choose the next stop', act: c => { let k = (next + 1) % ROUND; if (k === place) k = (k + 1) % ROUND; c.prop('course:' + k); } });
+  { const [x, y, z] = desk(-.84, 0, .1); r.interact.push({ x: hx + Math.cos(turn) * x + Math.sin(turn) * z, y, z: hz - Math.sin(turn) * x + Math.cos(turn) * z, reach: 2.4, label: () => alarm > 0 || warp > 0 ? null : 'Type in a star code', act: c => c.code() }); }
   r.arrive(0);
   r.update = (dt, t, c) => {
     const before = warp; alarm = Math.max(0, alarm - dt); warp = Math.max(0, warp - dt); press *= 1 - Math.min(1, dt * 4); push += ((warp > 1 ? 1 : 0) - push) * Math.min(1, dt * 3);
     const u = view.uniforms; u.uT.value = t; u.uWarp.value += ((warp > 0 ? 1 : 0) - u.uWarp.value) * Math.min(1, dt * 1.5);
-    if (before > 3 && warp <= 3 && before !== warp) { place = goal; u.uPlace.value = place; if (next === place) next = (place + 1) % PLACES.length; } if (before > 0 && warp === 0) paint();
+    if (before > 3 && warp <= 3 && before !== warp) { r.place = place = goal; u.uPlace.value = place; if (next === place || place === ROUND) next = (place + 1) % ROUND; r.landed?.(place); } if (before > 0 && warp === 0) paint();
     button.position.copy(at0).addScaledVector(into, press * .04); lever.rotation.x = .55 - push * 1.0; globe.rotation.set(.3, t * .3, 0); belt.rotation.z = t * .1; pip.position.set(Math.cos(t * .8) * .42, Math.sin(t * .8) * .16, Math.sin(t * .8) * .42); pip.rotation.set(0, -t * .8, Math.PI / 2 * -1);
     blink = Math.max(0, blink - dt * .4); eye.material.uniforms.k.value = .8 + .12 * Math.sin(t * 1.3) + blink * (.6 + .5 * Math.sin(t * 23));
     cheer = Math.max(0, cheer - dt); const see = c.cam && Math.hypot(c.cam.x - 3.1, c.cam.z + .95) < 7 ? Math.atan2(-(c.cam.x - 3.1), -(c.cam.z + .95)) : Math.sin(t * .4) * .8; head.rotation.y += Math.atan2(Math.sin(see - head.rotation.y - bot.rotation.y), Math.cos(see - head.rotation.y - bot.rotation.y)) * Math.min(1, dt * 4); head.rotation.z = Math.sin(t * .7) * .07 + Math.sin(cheer * 14) * cheer * .12; bot.position.y = Math.abs(Math.sin(cheer * 9)) * .05 * Math.min(1, cheer); bot.rotation.y = cheer > 0 ? cheer / 1.6 * Math.PI * 2 : 0;

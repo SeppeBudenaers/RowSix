@@ -63,5 +63,5 @@ export function useLamps(foyer, room) {
 /** level(room, kind) is the dimmer position, 0 to 1. */
 export function dimLamps(level) {
   const C = lampUniforms.uLampC.value;
-  loaded.forEach(([r, l], i) => { const k = l.power * GAIN * level(r, l.kind), red = r.pulse && l.kind !== 'accent' ? r.pulse : 0; C[i].set(l.c.r * k + red * 30, l.c.g * k * (1 - red), l.c.b * k * (1 - red), k + red > 0.0005 ? l.reach : 0); });
+  loaded.forEach(([r, l], i) => { const w = r.wrath || 0, k = l.power * GAIN * level(r, l.kind) * (1 - w * (l.kind === 'accent' ? .8 : .55)), red = l.kind !== 'accent' ? Math.max(r.pulse || 0, w * .22) : 0, keep = 1 - Math.max(red, w * .95); C[i].set((l.c.r + l.c.g * w * .4 + l.c.b * w * .3) * k + red * 30, l.c.g * k * keep, l.c.b * k * keep, k + red > 0.0005 ? l.reach : 0); });
 }

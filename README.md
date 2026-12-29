@@ -25,7 +25,7 @@ Add `?party=some-name` to the address for a separate cinema with its own program
 | W A S D | walk (the same positions work on AZERTY) |
 | Shift, Space | run, jump |
 | F | use, sit down, stand up, pick up something you threw |
-| Esc | your tablet: YouTube, Movies, My list, Subtitles, Queue, Friends, Character, Invite, Settings |
+| Esc | your tablet: YouTube, Movies, My list, Subtitles, Queue, Friends, Character, Achievements, Invite, Settings |
 | Click | throw what you hold; keep the button down to throw harder |
 | Right click | toss a handful of popcorn |
 | E | eat or drink, until it is empty; F at the bar fills it up |
@@ -43,7 +43,10 @@ The foyer borrows from Kinepolis Hasselt: glass front, navy ticket wall, candy s
 posters beside each door show what is on in that room and what is next. The other posters are for
 films that will never come out. There is a small museum of film props, and a popcorn bucket
 shaped like a sandworm. You can sit on the sofas by the window. Gus from
-the night shift lives behind the closet door on the left. The place runs on laughter: every 😂 fills its canister. Typing "chicken jockey" in the chat, spelled however you like, has consequences.
+the night shift lives behind the closet door on the left. The place runs on laughter: every 😂 fills its canister. Typing "chicken jockey" in the chat, spelled however you like, has consequences. There are fifteen secrets in
+the building. The Achievements app on the tablet counts what you found and says where the others are, not what they are.
+Whoever finds them all gets into a room that is on no map. Your browser remembers them, and the server does too under
+your name (not for Guest), so they also survive a new link.
 
 - **IMAX**: steep stadium rows, a 21 metre screen and blue light along the stairs
 - **The Palace**: golden age velvet, gilding and curtains that open for the film
@@ -146,7 +149,7 @@ the window. It joins the queue like any other video.
 
 `server.py` serves the page and keeps everyone in sync. In `public/js`: `main.js` ties it
 together, `lobby.js`, `rooms.js` and `starship.js` build the spaces, `kit.js` has the shapes and materials they share,
-`posters.js` draws the posters, `museum.js` the glass cases, `closet.js` the closet door, `beam.js` is the projector light,
+`posters.js` draws the posters, `museum.js` the glass cases, `closet.js` the closet door, `secrets.js` the achievements, `eggs.js` the secrets themselves (spoilers), `bookshelf.js` and `vault.js` two of them, `beam.js` is the projector light,
 `show.js` the screen, `films.js` films from your own computer, `lamps.js` the lighting, `post.js` glow and reflections,
 `subs.js` subtitles, `lineup.js` lining them up, `subsapp.js` their app, `friends.js` and `mylist.js` those two apps,
 `items.js` everything you can throw, `people.js` the visitors, `looks.js` their outfits, `character.js` the Character app, `audio.js` the sound effects.

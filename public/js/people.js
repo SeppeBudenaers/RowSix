@@ -14,7 +14,7 @@ export class Person {
   }
   /** Changes clothes on the spot; what they hold stays in their hand. */
   dress(look, color) {
-    const old = this.fig, f = this.fig = figure(tidy(look, color)), item = this.item; if (old) { this.group.remove(old.root); this.group.remove(this.tag); this.tag.material.map.dispose(); this.tag.material.dispose(); }
+    const old = this.fig, f = this.fig = figure(this.look = tidy(look, color)), item = this.item; if (old) { this.group.remove(old.root); this.group.remove(this.tag); this.tag.material.map.dispose(); this.tag.material.dispose(); }
     this.color = color; this.upper = f.upper; this.head = f.head; this.arms = f.arms; this.legs = f.legs; this.group.add(f.root); if (item) f.upper.add(item);
     this.tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: nameTex(this.name, color), transparent: true, depthWrite: false })); this.tag.scale.set(.9, .225, 1); this.group.add(this.tag); this.seated = null;
   }

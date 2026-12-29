@@ -22,6 +22,8 @@
   <p id="venue"></p>
   <div id="notes" aria-live="polite"></div>
   <form id="chat" hidden><input id="chat-text" maxlength="200" autocomplete="off" placeholder="Say something" aria-label="Message"></form>
+  <div id="award" role="status" hidden><i></i><span><small></small><b></b></span></div>
+  <div id="speedo" hidden><b></b><span>MPH</span></div>
   <div id="ticket" hidden><b>RowSix</b><span id="ticket-room"></span><strong id="ticket-seat"></strong><small>Admit one</small></div>
   <p id="keys"></p>
 </div>
@@ -53,6 +55,7 @@
       <button type="button" data-app="subtitles"><span style="background:#12899a"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="6" y="10" width="36" height="28" rx="5" fill="#fff"/><path d="M12 24h9m5 0h10M12 31h15m5 0h4" stroke="#12899a" stroke-width="3.600" stroke-linecap="round"/></svg></span>Subtitles</button>
       <button type="button" data-app="friends"><span style="background:#7a4fd0"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M10 9h28a4 4 0 0 1 4 4v17a4 4 0 0 1-4 4H24l-10 8v-8h-4a4 4 0 0 1-4-4V13a4 4 0 0 1 4-4z" fill="#fff"/><path d="M14 18h20M14 25h13" stroke="#7a4fd0" stroke-width="3.400" stroke-linecap="round"/></svg></span>Friends<i id="unread" hidden></i></button>
       <button type="button" data-app="character"><span style="background:#0f8fa3"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M17 8 6 14l4 9 5-2v19h18V21l5 2 4-9-11-6c-1.500 3.500-4 5-7 5s-5.500-1.500-7-5z" fill="#fff"/><path d="m24 21 2.100 4.300 4.700.7-3.400 3.300.8 4.700-4.200-2.200-4.200 2.200.8-4.700-3.400-3.300 4.700-.7z" fill="#0f8fa3"/></svg></span>Character</button>
+      <button type="button" data-app="awards"><span style="background:#c98a12"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 8h20v12a10 10 0 0 1-20 0z" fill="#fff"/><path d="M14 11H7c0 8 3 11 8 11M34 11h7c0 8-3 11-8 11" fill="none" stroke="#fff" stroke-width="3.500"/><path d="M22 29h4v6h6v5H16v-5h6z" fill="#fff"/></svg></span>Achievements</button>
       <button type="button" data-app="invite"><span style="background:#1f9d61"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="19" cy="17" r="7" fill="#fff"/><path d="M6 39c0-9 5.500-13 13-13s13 4 13 13z" fill="#fff"/><path d="M37 14v12M31 20h12" stroke="#fff" stroke-width="4" stroke-linecap="round"/></svg></span>Invite</button>
       <button type="button" data-app="settings"><span style="background:#5c6478"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M10 15h28M10 33h28" stroke="#fff" stroke-width="4" stroke-linecap="round"/><circle cx="31" cy="15" r="6" fill="#fff" stroke="#5c6478" stroke-width="3"/><circle cx="17" cy="33" r="6" fill="#fff" stroke="#5c6478" stroke-width="3"/></svg></span>Settings</button>
     </nav>
@@ -137,6 +140,14 @@
       <div class="chips" role="group" aria-label="What to change"></div>
       <div class="options"></div>
     </div>
+  </div>
+
+  <div id="awards" class="app" hidden>
+    <h2>Achievements</h2>
+    <p class="count"></p>
+    <div class="bar"><i></i></div>
+    <p class="finale" hidden>You found them all. The sign about throwing popcorn, at the back of the candy shop, is not only a sign.</p>
+    <ul class="awards"></ul>
   </div>
 
   <div id="invite" class="app" hidden>

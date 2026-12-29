@@ -288,23 +288,23 @@ export function drivein() {
   for (const [x, z] of [[-26, -8], [-26, -34]]) r.lamps.push(lamp(x, 34, z, 0x9db8ff, 420, { to: [0, 0, z - 4], cone: [40, 70], reach: 95, kind: 'moon' }));
   // Festoon lights and trees.
   const bulbs = []; for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { b.cyl(wood, .07, .1, 5, s * 16.3, 0, -5 - i * 12, { seg: 10 }); r.lamps.push(lamp(s * 15.6, 4, -11 - i * 10, 0xffb25c, 15, { reach: 13 })); if (i < 3) for (let k = 0; k <= 18; k++) { const t = k / 18; bulbs.push({ x: s * 16.3, y: 4.85 - Math.sin(t * Math.PI) * 1.1, z: -5 - (i + t) * 12 }); } }
-  group.add(instanced(new THREE.SphereGeometry(.05, 10, 8), warm, bulbs, false)); trees(group, 110, i => { const s = i % 3; return { x: s === 2 ? -44 + rand() * 88 : (s ? 1 : -1) * (20.5 + rand() * 20), y: -.2, z: s === 2 ? -52 - rand() * 18 : -5 - rand() * 55, s: .75 + rand() * .75, ry: rand() * 6 }; });
+  group.add(instanced(new THREE.SphereGeometry(.05, 10, 8), warm, bulbs, false)); r.trees = trees(group, 110, i => { const s = i % 3; return { x: s === 2 ? -44 + rand() * 88 : (s ? 1 : -1) * (20.5 + rand() * 20), y: -.2, z: s === 2 ? -52 - rand() * 18 : -5 - rand() * 55, s: .75 + rand() * .75, ry: rand() * 6 }; });
   b.flush();
-  const sky = nightSky(); sky.position.set(0, 0, -20); group.add(sky);
+  const sky = r.sky = nightSky(); sky.position.set(0, 0, -20); group.add(sky); r.cars = cars;
   r.update = (dt, t, c) => { house.set(c.house, Math.sin(t * 41) * Math.sin(t * 1.3) > .97 ? .6 : 1); sky.material.uniforms.uT.value = t; };
   r.level = (kind, h) => kind === 'moon' ? 1 : kind === 'accent' ? .6 + .4 * h : .25 + .75 * h; r.key = 2.6; r.ambient = .5; r.envAt = [0, 2.2, -16]; r.mirror = r.wet;
   return r;
 }
 
-export function nightSky(glow = [.05, .028, .06]) {
+export function nightSky(glow = [.05, .028, .06], moon = V(-.55, .62, -.55)) {
   const m = new THREE.Mesh(new THREE.SphereGeometry(150, 40, 24), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, uniforms: { uT: { value: 0 }, uGlow: { value: V(...glow) } },
+    side: THREE.BackSide, depthWrite: false, uniforms: { uT: { value: 0 }, uGlow: { value: V(...glow) }, uMoon: { value: moon.clone().normalize() } },
     vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-    fragmentShader: `varying vec3 d; uniform float uT; uniform vec3 uGlow; float h(vec3 p){ return fract(sin(dot(p,vec3(12.9,78.2,37.7)))*43758.5); }
+    fragmentShader: `varying vec3 d; uniform float uT; uniform vec3 uGlow, uMoon; float h(vec3 p){ return fract(sin(dot(p,vec3(12.9,78.2,37.7)))*43758.5); }
       float n(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f); return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z); }
       void main(){ vec3 q = normalize(d); float y = max(q.y,0.); vec3 c = mix(uGlow,vec3(.0025,.004,.014),pow(y,.38));
         for(int i=0;i<3;i++){ vec3 p = q*(70.+float(i)*60.), g = floor(p); float r = h(g); vec3 o = vec3(h(g+1.),h(g+2.),h(g+3.))*.6+.2; c += step(.965,r)*smoothstep(.17,0.,length(fract(p)-o))*(.25+3.*pow(h(g+4.),9.))*(.7+.3*sin(uT*(1.+r*3.)+r*400.))*smoothstep(.02,.25,y)*mix(vec3(1.,.85,.7),vec3(.75,.87,1.),h(g+6.)); }
-        vec3 m = normalize(vec3(-.55,.62,-.55)); float a = distance(q,m), disc = smoothstep(.047,.044,a);
+        vec3 m = uMoon; float a = distance(q,m), disc = smoothstep(.047,.044,a);
         c = mix(c, vec3(1.5,1.45,1.3)*(.55+.6*n(q*46.)), disc)+vec3(.05,.055,.075)*exp(-a*7.);
         float cl = n(q*vec3(3.,9.,3.)+vec3(uT*.01,0.,0.))*.6+n(q*vec3(7.,20.,7.))*.4; c = mix(c, uGlow*.55+vec3(.02)*exp(-a*3.), smoothstep(.5,.85,cl)*smoothstep(.75,.05,y)*.7);
         gl_FragColor = vec4(c,1.); }`,
@@ -317,7 +317,7 @@ export function trees(group, count, place) {
   const m = new THREE.MeshStandardMaterial({ map: t, alphaTest: .35, side: THREE.DoubleSide, roughness: 1 }), b = new Builder(new THREE.Group());
   for (let l = 0; l < 17; l++) { const y = 1 + l * .48, R = (1 - l / 18) * 2.3 + .15, n = 7; for (let i = 0; i < n; i++) { const g = new THREE.PlaneGeometry(R, R * .55).translate(R / 2, 0, 0).rotateX(-1.25 + (i % 2) * .5).rotateZ(-.34); b.geo(m, g, 0, y, 0, 0, i / n * 6.283 + l * 1.3); } }
   b.cyl(mats.wood(0x2a1d12), .04, .16, 9, 0, 0, 0, { seg: 8 }); b.flush(); const spots = Array.from({ length: count }, (_, i) => place(i));
-  for (const c of b.group.children) group.add(instanced(c.geometry, c.material, spots, false));
+  return b.group.children.map(c => { const m = instanced(c.geometry, c.material, spots, false); group.add(m); return m; });
 }
 
 const RAKE = .6; // how far the windshield leans back, toward the seats

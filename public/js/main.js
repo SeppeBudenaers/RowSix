@@ -3,7 +3,7 @@ import { useLamps, dimLamps, lampUniforms } from './lamps.js';
 import { detail, clamp, damp } from './kit.js';
 import { DOOR, imax, palace, drivein } from './rooms.js';
 import { starship } from './starship.js';
-import { LOBBY, SHOP, VENUES, lobby } from './lobby.js';
+import { LOBBY, SHOP, VAULT, VENUES, lobby } from './lobby.js';
 import { ITEMS, FLAVORS, Toss, makeItem, morsel, nameOf } from './items.js';
 import { shareFile, still, isFile, own, ownIds, fileName, sendSubs, stem, ACCEPT } from './films.js';
 import { Subtitles, isSubs, readSubs, labelOf } from './subs.js';
@@ -18,6 +18,8 @@ import { characterApp } from './character.js';
 import { Show, title } from './show.js';
 import { youtubeApp } from './youtube.js';
 import { peek, ready } from './peek.js';
+import { achievements } from './secrets.js';
+import { eggs, STAR_CODE } from './eggs.js';
 import * as sfx from './audio.js';
 
 const $ = id => document.getElementById(id);
@@ -43,7 +45,7 @@ scene.add(hemi, key, key.target);
 const me = { pos: new THREE.Vector3(0, 0, 6.2), vy: 0, yaw: 0, pitch: 0.04, zone: 'lobby', seat: null, held: null, flavor: 0, load: 1, bob: 0, fov: 68, moving: 0, name: 'Guest', ticket: null };
 const cells = new Map(), NONE = [];
 const rooms = {}, people = new Map(), shows = {}, interactables = [], colliders = [], beams = {}, slides = {};
-let mode = 'start', socket, myId = null, offset = 0, bestRtt = Infinity, lanUrl = null, online = false, show, foyer, house = 1, fade = 1, volume = store.get('volume', 80), speed = store.get('speed', 100), low = store.get('low', false), locked = false, gameLock = false;
+let mode = 'start', socket, myId = null, offset = 0, bestRtt = Infinity, lanUrl = null, online = false, show, foyer, secrets, awards, house = 1, fade = 1, volume = store.get('volume', 80), speed = store.get('speed', 100), low = store.get('low', false), locked = false, gameLock = false;
 const now = () => Date.now() / 1000 + offset;
 
 function build() {
@@ -58,6 +60,10 @@ function build() {
     beams[r.name] = new Beam(g, r.lens, r.screen, r.haze); beams[r.name].placeClip();
     for (const s of r.seats) { s.world = g.localToWorld(new THREE.Vector3(s.x, s.y, s.z)); s.yaw = v.rot; }
   }
+  // The secrets hang their own things in the rooms, before anything is counted or photographed.
+  secrets = eggs({ scene, camera, rooms, foyer, me, people, keys, sfx, note, post, now, near, toss: () => toss, id: () => myId, found: id => awards.found(id), complete: () => awards.complete, prop: n => actions.prop(n), lock: v => { gameLock = v; }, walking: () => mode === 'walk', filled: () => fill, playing: () => !!shows[me.zone]?.playing,
+    kick: () => { gesture.kick = 1; me.pitch = clamp(me.pitch + .06, -1.45, 1.45); }, drop: () => hold(null), spill: k => { me.load *= k; inHand()?.userData.fill?.(me.load); }, storm: (from, to, n) => toss.storm(from, to, low ? n / 3 | 0 : n) });
+  colliders.push({ x0: -2.75, x1: -1.79, z0: SHOP.z1 - .2, z1: SHOP.z1, y0: 0, y1: 3, door: secrets.vault.door });
   for (const r of Object.values(rooms)) {
     const w = r.group; w.updateMatrixWorld(true);
     for (const i of r.interact) { const at = w.localToWorld(new THREE.Vector3(i.x, i.y, i.z)), h = i.box && new THREE.Vector3(...i.box).applyEuler(w.rotation).multiplyScalar(.5); interactables.push({ reach: 2.5, ...i, zone: r.name, at, half: h && new THREE.Vector3(Math.abs(h.x), Math.abs(h.y), Math.abs(h.z)) }); }
@@ -121,6 +127,7 @@ function drawSlide(name, time) {
   s.mesh.visible = s.mesh.material.opacity > .01;
   s.want = want;
   const tick = want === 'count' ? want + Math.floor(time * 24) : want === 'break' ? want + Math.ceil(st.until - now()) + names.get(st.ids[st.index]) : want === 'wait' || want === 'arrive' ? want + Math.floor(time * 3) + '/' + coming.get(st.ids[st.index])?.eta : want;
+  if (want === 'idle' && secrets.dancing) { g.drawImage(secrets.stage, 0, 0, W, H); s.last = ''; s.t.needsUpdate = true; return; }
   if (want === 'film' || tick === s.last) return;
   s.last = tick;
   if (want === 'count') {
@@ -179,8 +186,9 @@ const receive = {
     rooms.starship.arrive(m.place || 0); Object.assign(shows, m.shows); if (show?.room) show.setState(shows[show.room]);
     if (connect.told) note('Connected again.'); connect.told = false;
     sendMove(true); if (me.held) send({ type: 'hold', item: me.held, flavor: me.flavor }); if (me.seat) send({ type: 'sit', seat: me.seat.id });
-    refreshRemote();
+    refreshRemote(); if (m.secrets) awards.merge(m.secrets); if (m.best) foyer.game.record = m.best;
   },
+  score(m) { foyer.game.record = [m.n, m.name]; if (m.fresh && me.zone === 'lobby') { note(`New golden record on Popcorn Panic: ${m.n}`, m.name); sfx.play('award', .7); } },
   pong(m) { const rtt = (performance.now() - m.c) / 1000; if (rtt < bestRtt * 1.1) { bestRtt = Math.min(bestRtt, rtt); offset = m.now + rtt / 2 - Date.now() / 1000; } },
   join(m) { people.set(m.player.id, new Person(m.player, scene)); note(`${m.player.name} walked in`); },
   link(m) { lanUrl = m.url; online = m.online; if (!$('invite').hidden) fillInvite(); },
@@ -198,7 +206,7 @@ const receive = {
   chat(m) {
     friends.heard(m.name, m.id === myId ? me.color : people.get(m.id)?.color || '#fff', m.text, m.id === myId); note(m.text, m.name); const by = people.get(m.id); by?.say(m.text); sfx.play('pop', .5);
     // You know what happens now.
-    if (isJockey(m.text) && (m.id === myId ? me.zone : by?.zone) === me.zone) jockey();
+    const zone = m.id === myId ? me.zone : by?.zone; if (!zone) return; if (isJockey(m.text) && zone === me.zone) { jockey(); awards.found('jockey'); } secrets.chat(m.text, zone, m.id);
   },
   emote(m) { const p = people.get(m.id); if (p) { react(p, m.n); if (m.n === 1) foyer.laugh(playIn('lobby')); } },
   throw(m) { launch(m.item, new THREE.Vector3(...m.p), new THREE.Vector3(...m.v), new THREE.Vector3(...m.w), `${m.id}-${m.n}`, m.id, m.load, m.flavor); const p = people.get(m.id); if (p) p.fling = 1; },
@@ -267,9 +275,10 @@ function letGo() { if (!honking) return; clearInterval(honking.timer); const { n
 /** Somebody who is gone or got up no longer honks. */
 const quiet = seat => { const s = seat && rooms.drivein?.seats.find(k => k.id === seat); if (s?.horn) sfx.horn(s.horn, 0); };
 function runProp(name) {
-  if (/^horn\d+:/.test(name)) { const [id, on] = name.split(':'); sfx.horn(id, on === '1' && me.zone === 'drivein' ? 2.5 : 0); return; }
+  if (/^horn\d+:/.test(name)) { const [id, on] = name.split(':'); sfx.horn(id, on === '1' && me.zone === 'drivein' ? 2.5 : 0); if (on === '1') secrets.honked(); return; }
   if (name.startsWith('take:')) { const b = toss.bodies.find(k => k.id === name.slice(5)); if (b) toss.drop(b); return; }
   if (name.startsWith('door:')) { const d = foyer.doors[name.slice(5)]; if (d) foyer.props[name]((s) => sfx.play(s, near(new THREE.Vector3(d.x, 1, d.z)))); return; }
+  if (/^horn\d+$/.test(name)) secrets.honked();
   const [base, arg] = name.split(':'); // some props carry a value, like jump:3
   for (const r of Object.values(rooms)) if (Object.hasOwn(r.props, base)) r.props[base](s => { if (me.zone === r.name) sfx.play(s, s === 'honk' ? 1 : .8); }, arg);
 }
@@ -282,7 +291,7 @@ const LETTER = { w: 'f', a: 'l', s: 'b', d: 'r' }, held = new Map();
 
 const local = new THREE.Vector3();
 function inside(name, x, z, pad = 0) {
-  if (name === 'lobby') return (Math.abs(x) < LOBBY.x + .15 + pad && Math.abs(z) < LOBBY.z + .15 + pad) || (Math.abs(x) < SHOP.x && z < 0 && z > SHOP.z1);
+  if (name === 'lobby') return (Math.abs(x) < LOBBY.x + .15 + pad && Math.abs(z) < LOBBY.z + .15 + pad) || (Math.abs(x) < SHOP.x && z < 0 && z > SHOP.z1) || (Math.abs(x) < VAULT.x + .1 && z < 0 && z > VAULT.z - .1);
   const r = rooms[name]; r.group.worldToLocal(local.set(x, 0, z));
   return local.z < 0 + pad && local.z > -r.D - .5 && Math.abs(local.x) < r.W / 2 + .3;
 }
@@ -374,6 +383,8 @@ const actions = {
     const names = Object.keys(VENUES), n = names[Math.floor(Math.random() * 4)], list = rooms[n].seats.filter(s => !s.taken), s = list[Math.floor(Math.random() * list.length)];
     me.ticket = s.id; $('ticket-room').textContent = VENUES[n].title; $('ticket-seat').textContent = n === 'drivein' ? s.label.replace(/^c/, 'C') : 'Seat ' + s.label; $('ticket').hidden = false; sfx.play('ticket');
   },
+  code: () => ask('Star code, four digits', v => { if (v.replace(/\D/g, '') === STAR_CODE) actions.prop('jump:6'); else { sfx.play('hal'); note('That is not a place. The ship checked, and then it checked again.'); } }),
+  score: n => { note(`Golden level: ${n}`); send({ type: 'score', n }); const g = foyer.game; if (!g.record || n > g.record[0]) g.record = [n, me.name]; },
   lock: v => { gameLock = !!v; if (v) note('A and D to move the bucket. Leave the burnt ones. F to stop.'); },
 };
 
@@ -474,15 +485,18 @@ async function grab(clicked) {
 /** The mouse is loose while you walk: the pointer shows, and a click takes it back. */
 function showFree() { const free = mode === 'walk' && !locked; document.body.classList.toggle('free', free); $('free').textContent = refusals > 1 ? 'Drag to look around' : 'Click to look around'; $('free').hidden = !free; }
 /* The tablet: Esc brings it up on its home screen. */
-const APPS = ['home', 'youtube', 'movies', 'mylist', 'subtitles', 'remote', 'friends', 'character', 'invite', 'settings'];
+/** One line typed at a machine in the room, in the place of the chat. */
+let asked = null;
+function ask(label, then) { asked = then; mode = 'chat'; keys.clear(); held.clear(); document.exitPointerLock?.(); $('chat').hidden = false; $('chat-text').placeholder = label; $('chat-text').value = ''; $('chat-text').focus(); }
+const APPS = ['home', 'youtube', 'movies', 'mylist', 'subtitles', 'remote', 'friends', 'character', 'awards', 'invite', 'settings'];
 let ducked = false, tube, friends, mine, subs, captions, wardrobe;
 function openPanel(id) {
   const fresh = $('tablet').hidden; if (fresh) sfx.play('pop', .4); tube.closePreview();
   document.body.classList.remove('touch'); $('touch-done').hidden = true; $('chat').hidden = true; $('tablet').hidden = false; for (const a of APPS) $(a).hidden = a !== id;
   mode = 'panel'; wanted++; winding = eating = false; showFree(); keys.clear(); held.clear(); document.exitPointerLock?.(); $('t-home').disabled = id === 'home';
-  $('t-place').textContent = me.zone === 'lobby' ? 'Lobby' : VENUES[me.zone].title; tick(); refreshRemote(); if (id === 'invite') fillInvite(); if (id === 'youtube') tube.show(); if (id === 'friends') friends.show(); if (id === 'mylist') mine.show(); if (id === 'subtitles') captions?.show(); if (id === 'character') wardrobe.show();
+  $('t-place').textContent = me.zone === 'lobby' ? 'Lobby' : VENUES[me.zone].title; tick(); refreshRemote(); if (id === 'invite') fillInvite(); if (id === 'youtube') tube.show(); if (id === 'friends') friends.show(); if (id === 'mylist') mine.show(); if (id === 'subtitles') captions?.show(); if (id === 'character') wardrobe.show(); if (id === 'awards') awards.show();
 }
-function resume() { tube.closePreview(); $('tablet').hidden = true; for (const a of APPS) $(a).hidden = true; $('chat').hidden = true; mode = 'walk'; document.body.classList.remove('touch'); $('touch-done').hidden = true; document.activeElement?.blur?.(); grab(); }
+function resume() { asked = null; $('chat-text').placeholder = 'Say something'; tube.closePreview(); $('tablet').hidden = true; for (const a of APPS) $(a).hidden = true; $('chat').hidden = true; mode = 'walk'; document.body.classList.remove('touch'); $('touch-done').hidden = true; document.activeElement?.blur?.(); grab(); }
 /** What moves by itself on the tablet: the clock and the progress of the film. */
 function tick() {
   if ($('tablet').hidden) return; friends.refresh(); refreshExtras(); $('t-time').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -628,6 +642,10 @@ function wearLook(look) {
   me.look = look; me.color = look.color; store.set('look', look); store.set('color', look.color); const arm = ownArm(look); sleeve.color.set(arm.sleeve); skin.color.set(arm.hand);
   clearTimeout(wearLook.late); if (myId) wearLook.late = setTimeout(() => send({ type: 'look', color: me.color, look: me.look }), 250);
 }
+/** The pop-up at the top when you find something. Several wait their turn. */
+const prizes = [];
+function toast(icon, name, line) { if (icon) prizes.push([icon, name, line]); if (!$('award').hidden || !prizes.length) return; const [i, n, l] = prizes.shift(), e = $('award'); e.querySelector('i').textContent = i; e.querySelector('b').textContent = n; e.querySelector('small').textContent = l; e.hidden = false; sfx.play('award'); setTimeout(() => { e.hidden = true; toast(); }, 5500); }
+awards = achievements($('awards'), { store, toast, send: ids => send({ type: 'secrets', ids }), all: () => { note('You found every secret. Go and have a look at the sign about throwing popcorn, at the back of the candy shop.'); sfx.music('win'); } });
 wardrobe = characterApp($('character'), { get: () => me.look, set: wearLook, name: () => me.name });
 mine = myList($('mylist'), { store, stamp, queue: (ids, when, t) => here() || void ctl('add', { ids, when, t }) });
 friends = friendsApp($('friends'), {
@@ -674,7 +692,7 @@ $('p-low').checked = low; $('p-low').onchange = e => { low = e.target.checked; s
 for (const b of document.querySelectorAll('.close')) b.onclick = resume;
 $('t-home').onclick = () => openPanel('home'); $('touch-done').onclick = resume;
 $('p-keys').replaceChildren(...KEYS.map(([k, t]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = t; d.append(a, b); return d; }));
-$('chat').onsubmit = e => { e.preventDefault(); const t = $('chat-text').value.trim(); if (t) send({ type: 'chat', text: t }); $('chat-text').value = ''; resume(); };
+$('chat').onsubmit = e => { e.preventDefault(); const t = $('chat-text').value.trim(); const then = asked; $('chat-text').value = ''; resume(); if (then) then(t); else if (t) send({ type: 'chat', text: t }); };
 
 addEventListener('keydown', e => {
   if (mode === 'panel' || mode === 'chat') { if (e.key === 'Escape') { e.preventDefault(); if (!tube.closePreview()) resume(); } return; }
@@ -752,7 +770,7 @@ function light(dt) {
   if (k !== lampKey) { lampKey = k; useLamps(foyer.group.visible ? foyer : null, other); }
   const h = q => q === foyer ? 1 : q === r ? house : shows[q.name]?.playing ? 0 : 1;
   dimLamps((q, kind) => q.level(kind, h(q)));
-  for (const q of [foyer, other]) if (q) { const e = q === foyer ? 1 : .012 + .988 * h(q) ** 1.5 + (q === r ? filmLight * .05 : 0), n = q.pulse ? .1 : q.outdoors ? Math.max(.35, e) : e; if (q.envNow !== n) { q.envNow = n; for (const m of q.mats) m.envMapIntensity = n; } }
+  for (const q of [foyer, other]) if (q) { const e = q === foyer ? 1 : .012 + .988 * h(q) ** 1.5 + (q === r ? filmLight * .05 : 0), n = q.pulse || q.wrath > .1 ? .1 : q.outdoors ? Math.max(.35, e) : e; if (q.envNow !== n) { q.envNow = n; for (const m of q.mats) m.envMapIntensity = n; } }
   scene.environmentIntensity = r.envNow ?? 1; post.finalMat.uniforms.uExposure.value = (EXPOSURE[me.zone] || 1) * ramp;
 }
 const CORNERS = [['starship', 'drivein'], ['imax', 'palace']];
@@ -802,8 +820,8 @@ function frame() {
   for (const [id, d] of Object.entries(foyer.doors)) d.both.visible = me.zone === 'lobby' || me.zone === id;
   foyer.outside.visible = me.zone === 'lobby'; lampUniforms.uOutside.value = +foyer.outside.visible; light(dt);
   // Marquees and doors belong to the lobby but the doors are also seen from inside.
-  const ctx = { house, show: false, cam: null, steer: gameLock ? +keys.has('r') - +keys.has('l') : 0, sound: s => sfx.play(s), say: note, lock: actions.lock };
-  foyer.update(dt, t, ctx);
+  const ctx = { house, show: false, cam: null, steer: gameLock ? +keys.has('r') - +keys.has('l') : 0, sound: s => sfx.play(s), say: note, lock: actions.lock, score: actions.score };
+  foyer.update(dt, t, ctx); secrets.update(dt, t); post.finalMat.uniforms.uExposure.value *= secrets.dim;
   for (const name of Object.keys(VENUES)) {
     const r = rooms[name], st = shows[name]; if (!r.group.visible) continue;
     drawSlide(name, t); r.group.worldToLocal(camLocal.copy(camera.position));
@@ -822,7 +840,7 @@ function frame() {
   if (wet) {
     const r = rooms[me.zone], g = r.ghost, film = g && slides[me.zone].want === 'film'; floors ??= Object.values(rooms).flatMap(q => q.mirror ? q.group.children.filter(m => m.material === q.mirror) : []); for (const m of floors) m.visible = false; hand.visible = false;
     if (film) { g.visible = true; g.material.uniforms.t.value = show.film; g.material.uniforms.k.value = 1.6; }
-    if (!lite || frames % 2) mirror.render(renderer, scene, camera); for (const m of floors) m.visible = true; hand.visible = !fill; if (g) g.visible = false;
+    if (!lite || frames % 2) { const sword = secrets.mine.visible; secrets.mine.visible = false; mirror.render(renderer, scene, camera); secrets.mine.visible = sword; } for (const m of floors) m.visible = true; hand.visible = !fill; if (g) g.visible = false;
   }
   post.render(scene, camera, t, show.film, me.zone !== 'lobby' && !fill && slides[me.zone].want === 'film' ? .5 : 0);
   show.render(!!filmRoom && rooms[filmRoom].group.visible);
@@ -872,12 +890,12 @@ async function start() {
   quality();
   // Compile everything up front: no hitch at the first door.
   for (const r of Object.values(rooms)) if (r.mirror) polish(r.mirror, mirror);
-  capture(); zoneShown = null;
+  secrets.hide(); capture(); zoneShown = null;
   // Door leaves are seen from both sides, so they stand on their own once photographed.
   for (const d of Object.values(foyer.doors)) { d.both = new THREE.Group(); d.both.position.copy(d.group.position); d.both.rotation.copy(d.group.rotation); for (const l of d.leaves) d.both.add(l.pivot); scene.add(d.both); }
  for (const r of Object.values(rooms)) r.group.visible = true; renderer.compile(scene, camera);
   renderer.setAnimationLoop(paced);
   $('go').disabled = false; $('go').textContent = 'Go in';
 }
-window.rowsix = { get ratio() { return ratio; }, set ratio(v) { ratio = v; resize(); }, set low(v) { low = v; quality(); }, draw: () => { frame(); const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }, look3: (x, y, z, yaw, pitch = 0) => { me.seat = null; me.pos.set(x, y, z); me.y = y; me.yaw = yaw; me.pitch = pitch; me.vx = me.vz = 0; me.zone = zoneAt(x, z); }, foyer: () => foyer, hold, throwHeld, bite, act, hand, shareFilm, get target() { return target; }, set wind(v) { wind = v; winding = v > 0; }, post, mirror, scene, get toss() { return toss; }, send, me, rooms, people, shows, get show() { return show; }, frame, camera, renderer, now };
+window.rowsix = { get ratio() { return ratio; }, set ratio(v) { ratio = v; resize(); }, set low(v) { low = v; quality(); }, draw: () => { frame(); const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }, look3: (x, y, z, yaw, pitch = 0) => { me.seat = null; me.pos.set(x, y, z); me.y = y; me.yaw = yaw; me.pitch = pitch; me.vx = me.vz = 0; me.zone = zoneAt(x, z); }, foyer: () => foyer, hold, throwHeld, bite, act, hand, shareFilm, get target() { return target; }, set wind(v) { wind = v; winding = v > 0; }, post, mirror, scene, get toss() { return toss; }, send, me, rooms, people, shows, get show() { return show; }, frame, camera, renderer, now, get secrets() { return secrets; }, awards, note };
 start().catch(e => { console.error(e); $('go').textContent = 'Closed'; $('start-error').textContent = 'The cinema could not be built: ' + e.message; });
