@@ -9,6 +9,8 @@ import { shareFile, still, isFile, ACCEPT } from './films.js';
 import { Post, Mirror, polish } from './post.js';
 import { Beam } from './beam.js';
 import { Person } from './people.js';
+import { COLORS, tidy, newcomer, ownArm } from './looks.js';
+import { characterApp } from './character.js';
 import { Show, title } from './show.js';
 import { youtubeApp } from './youtube.js';
 import { peek, ready } from './peek.js';
@@ -17,7 +19,6 @@ import * as sfx from './audio.js';
 const $ = id => document.getElementById(id);
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('rowsix.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('rowsix.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const EMOTES = ['👏', '😂', '😱', '😭', '❤️', '🤫'];
-const COLORS = ['#c8374a', '#e8a33c', '#3f9d6b', '#2f86b8', '#7b55b5', '#d9d0bd'];
 const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['R', 'queue'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T', 'chat'], ['1 to 6', 'react'], ['Wheel', 'zoom'], ['C', 'mouse on the film, to skip an ad']];
 
 /* ---------------------------------------------------------------- Scene */
@@ -145,7 +146,7 @@ const party = (new URLSearchParams(location.search).get('party') || 'main').toLo
 function connect() {
   socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?party=${encodeURIComponent(party)}`);
   let full = false;
-  socket.onopen = () => { send({ type: 'hello', name: me.name, color: me.color }); ping(); };
+  socket.onopen = () => { send({ type: 'hello', name: me.name, color: me.color, look: me.look }); ping(); };
   socket.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.type === 'full') { full = true; note('This party is full. Add a different ?party=name to the address to start another.'); } else receive[m.type]?.(m);
@@ -191,6 +192,7 @@ const receive = {
   eat(m) { const p = people.get(m.id); if (p) p.eat = 1; },
   share(m) { const q = asks.get(m.ref); asks.delete(m.ref); if (m.error) q?.no(new Error(m.error)); else q?.ok(m); },
   sharing(m) { arriving.set(m.id, m.done); coming.set(m.id, m); refreshRemote(); },
+  look(m) { people.get(m.id)?.dress(m.look, m.color); },
   prop(m) { runProp(m.name); },
 };
 let lastMove = '', lastMoveAt = 0;
@@ -312,12 +314,12 @@ const actions = {
 /* ---------------------------------------------------------------- What you hold, and throw */
 const hand = new THREE.Group(), slot = new THREE.Group(), limb = new THREE.Group(), gesture = { kick: 0 }; camera.add(hand); hand.add(slot, limb);
 // act counts each movement down from 1 to 0; wind is how far your arm is drawn back.
-const act = { take: 0, eat: 0, fling: 0, fill: 0 }, from = new THREE.Vector3(), bits = {}; let wind = 0, winding = false, eating = false, down = 1, lagX = 0, lagY = 0, lastYaw = 0, lastPitch = 0, sleeve;
+const act = { take: 0, eat: 0, fling: 0, fill: 0 }, from = new THREE.Vector3(), bits = {}; let wind = 0, winding = false, eating = false, down = 1, lagX = 0, lagY = 0, lastYaw = 0, lastPitch = 0, sleeve, skin;
 let toss, throws = 0;
 function makeHand() {
   for (const k in ITEMS) for (let f = 0; f < (FLAVORS[k]?.length || 1); f++) { const g = makeItem(k, false, f); g.traverse(o => { o.castShadow = false; }); if (k === 'nachos') g.rotation.x = .3; slot.add(g); hand.userData[k + f] = g; if (ITEMS[k].eat !== 'sip') { const m = bits[k] = morsel(k); m.visible = false; hand.add(m); } }
   // Your own arm: a sleeve in the colour of your jumper and a hand around the snack.
-  const skin = new THREE.MeshStandardMaterial({ color: 0xd9a884, roughness: .75 }); sleeve = new THREE.MeshStandardMaterial({ color: COLORS[1], roughness: .95 }); const part = (g, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const k = new THREE.Mesh(g, m); k.position.set(x, y, z); k.rotation.set(rx, ry, rz); limb.add(k); return k; };
+  skin = new THREE.MeshStandardMaterial({ color: 0xd9a884, roughness: .75 }); sleeve = new THREE.MeshStandardMaterial({ color: 0xe8a33c, roughness: .95 }); const part = (g, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const k = new THREE.Mesh(g, m); k.position.set(x, y, z); k.rotation.set(rx, ry, rz); limb.add(k); return k; };
   const arm = new THREE.Vector3(.17, -.27, .36), wrist = new THREE.Vector3(.085, -.075, .055), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), wrist.clone().sub(arm).normalize());
   const fore = part(new THREE.CylinderGeometry(.04, .06, arm.distanceTo(wrist), 28), sleeve, ...arm.clone().lerp(wrist, .5).toArray()), cuff = part(new THREE.TorusGeometry(.037, .009, 10, 28), sleeve, ...wrist.toArray()); fore.quaternion.copy(q); cuff.quaternion.copy(q).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
   const palm = part(new THREE.SphereGeometry(.04, 24, 18).scale(.62, 1.1, 1), skin, .075, -.045, .03, .2, .5, 0); hand.userData.grip = [palm];
@@ -406,13 +408,13 @@ async function grab(clicked) {
 /** The mouse is loose while you walk: the pointer shows, and a click takes it back. */
 function showFree() { const free = mode === 'walk' && !locked; document.body.classList.toggle('free', free); $('free').textContent = refusals > 1 ? 'Drag to look around' : 'Click to look around'; $('free').hidden = !free; }
 /* The tablet: Esc brings it up on its home screen, R straight on the queue. */
-const APPS = ['home', 'youtube', 'movies', 'remote', 'invite', 'settings'];
-let ducked = false, tube;
+const APPS = ['home', 'youtube', 'movies', 'remote', 'character', 'invite', 'settings'];
+let ducked = false, tube, wardrobe;
 function openPanel(id) {
   const fresh = $('tablet').hidden; if (fresh) sfx.play('pop', .4); tube.closePreview();
   document.body.classList.remove('touch'); $('touch-done').hidden = true; $('chat').hidden = true; $('tablet').hidden = false; for (const a of APPS) $(a).hidden = a !== id;
   mode = 'panel'; wanted++; winding = eating = false; showFree(); keys.clear(); held.clear(); document.exitPointerLock?.(); $('t-home').disabled = id === 'home';
-  $('t-place').textContent = me.zone === 'lobby' ? 'Lobby' : VENUES[me.zone].title; tick(); refreshRemote(); if (id === 'invite') fillInvite(); if (id === 'youtube') tube.show();
+  $('t-place').textContent = me.zone === 'lobby' ? 'Lobby' : VENUES[me.zone].title; tick(); refreshRemote(); if (id === 'invite') fillInvite(); if (id === 'youtube') tube.show(); if (id === 'character') wardrobe.show();
 }
 function resume() { tube.closePreview(); $('tablet').hidden = true; for (const a of APPS) $(a).hidden = true; $('chat').hidden = true; mode = 'walk'; document.body.classList.remove('touch'); $('touch-done').hidden = true; document.activeElement?.blur?.(); grab(); }
 /** What moves by itself on the tablet: the clock and the progress of the film. */
@@ -539,6 +541,12 @@ tube = youtubeApp($('youtube'), {
   playing: () => { const s = shows[me.zone], id = s?.ids[s.index]; return id && !isFile(id) ? id : null; }, duck: v => { ducked = v; },
   queue: (ids, when) => here() || void ctl('add', { ids, when }), replace: (ids, index) => here() || void ctl('load', { ids, index }),
 });
+/** Puts a look on: your own sleeve at once, the others a moment later. */
+function wearLook(look) {
+  me.look = look; me.color = look.color; store.set('look', look); store.set('color', look.color); const arm = ownArm(look); sleeve.color.set(arm.sleeve); skin.color.set(arm.hand);
+  clearTimeout(wearLook.late); if (myId) wearLook.late = setTimeout(() => send({ type: 'look', color: me.color, look: me.look }), 250);
+}
+wardrobe = characterApp($('character'), { get: () => me.look, set: wearLook, name: () => me.name });
 $('p-speed').value = speed; $('p-speed').oninput = e => { speed = +e.target.value; store.set('speed', speed); };
 $('p-fx').value = store.get('fx', 60); $('p-fx').oninput = e => { store.set('fx', +e.target.value); sfx.setLevel(e.target.value / 100); };
 $('p-low').checked = low; $('p-low').onchange = e => { low = e.target.checked; store.set('low', low); quality(); };
@@ -698,13 +706,14 @@ function resize() { const w = innerWidth, h = innerHeight; camera.aspect = w / h
 addEventListener('resize', resize);
 
 /* ---------------------------------------------------------------- Opening night */
-$('colors').replaceChildren(...COLORS.map((c, i) => { const r = document.createElement('input'); r.type = 'radio'; r.name = 'color'; r.value = c; r.style.setProperty('--c', c); r.checked = c === store.get('color', COLORS[1]); r.ariaLabel = ['Red', 'Yellow', 'Green', 'Blue', 'Purple', 'Cream'][i]; return r; }));
+$('colors').replaceChildren(...Object.entries(COLORS).map(([c, label]) => { const r = document.createElement('input'); r.type = 'radio'; r.name = 'color'; r.value = c; r.style.setProperty('--c', c); r.checked = c === store.get('color', '#e8a33c'); r.ariaLabel = r.title = label; return r; }));
 $('name').value = store.get('name', '');
 $('enter').onsubmit = e => {
   e.preventDefault(); if ($('go').disabled) return;
-  me.name = $('name').value.trim() || 'Guest'; me.color = document.querySelector('[name=color]:checked')?.value || COLORS[1]; store.set('name', me.name); store.set('color', me.color);
+  me.name = $('name').value.trim() || 'Guest'; store.set('name', me.name);
+  const color = document.querySelector('[name=color]:checked')?.value || '#e8a33c', saved = store.get('look', null); wearLook(saved ? tidy(saved, color) : newcomer(color));
   sfx.startAudio(); sfx.setLevel(store.get('fx', 60) / 100);
-  $('start').classList.add('gone'); $('start').inert = true; $('hud').hidden = false; mode = 'walk'; sleeve.color.set(me.color); document.activeElement?.blur(); grab(true); connect();
+  $('start').classList.add('gone'); $('start').inert = true; $('hud').hidden = false; mode = 'walk'; document.activeElement?.blur(); grab(true); connect();
   show.open().catch(() => note('YouTube is out of reach, so the screens stay dark. Check the internet connection and reload.'));
   helpKeys([['WASD', 'walk'], ['F', 'use'], ['Shift', 'run'], ['Esc', 'tablet']], 16000);
 };

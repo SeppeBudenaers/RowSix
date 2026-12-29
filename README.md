@@ -25,7 +25,7 @@ Add `?party=some-name` to the address for a separate cinema with its own program
 | W A S D | walk (the same positions work on AZERTY) |
 | Shift, Space | run, jump |
 | F | use, sit down, stand up, pick up something you threw |
-| Esc | your tablet: YouTube, Movies, Queue, Invite, Settings |
+| Esc | your tablet: YouTube, Movies, Queue, Character, Invite, Settings |
 | R | the queue: pause, skip, volume |
 | Click | throw what you hold; keep the button down to throw harder |
 | Right click | toss a handful of popcorn |
@@ -65,6 +65,13 @@ Added videos play after the current one, in the order people added them, and bef
 of the programme. Anyone in the room can move a video up, remove it or skip to it. A link to a
 video inside a playlist adds just that video; a link to the playlist itself adds all of it.
 
+## Your character
+
+Press Esc and open Character to pick an outfit, hair, a face, a hat and glasses. Friends see the
+change right away, and RowSix remembers it in your browser. An outfit brings its own hat and
+glasses, which you can swap afterwards. Tall hats come off when you sit down, so the row behind
+you can see the film.
+
 ## Films from your own computer
 
 Anyone in a room can press Esc, open Movies and choose one or more films, or drop them on
@@ -101,4 +108,4 @@ the window. It joins the queue like any other video.
 together, `lobby.js`, `rooms.js` and `starship.js` build the spaces, `kit.js` has the shapes and materials they share,
 `posters.js` draws the posters, `museum.js` the glass cases, `beam.js` is the projector light,
 `show.js` the screen, `films.js` films from your own computer, `lamps.js` the lighting, `post.js` glow and reflections,
-`items.js` everything you can throw, `people.js` the visitors, `audio.js` the sound effects.
+`items.js` everything you can throw, `people.js` the visitors, `looks.js` their outfits, `character.js` the Character app, `audio.js` the sound effects.
