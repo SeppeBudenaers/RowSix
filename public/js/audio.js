@@ -55,15 +55,29 @@ function tone(f0, f1, dur, vol, type = 'sine', delay = 0) {
 }
 
 const HORN = .135;
+/** Every model has its own horn: the notes of its discs, how much edge they have, where the trumpet rings, and how it comes in.
+ *  `purr` shakes it, `slide` starts it off the note, `swell` lets it creep up instead of hitting at once. */
+const VOICES = {
+  comet: { notes: [415, 522], edge: .6, ring: [1250, 2700] }, // two steel discs a third apart
+  hauler: { notes: [311, 370], edge: .85, ring: [900, 2100], purr: [31, .3], gain: 1.32 }, // an old truck with a rattle in it
+  ranger: { notes: [440, 554, 659], edge: .45, ring: [1400, 2900], gain: 1.12 }, // a polite chord
+  roadie: { notes: [262, 330, 392], edge: .75, ring: [1050, 2350], slide: .94, gain: 1.39 }, // deep, and in no hurry
+  minnow: { notes: [587, 740], edge: .7, ring: [1700, 3400], purr: [19, .12], gain: 1.07 }, // small, high and impatient
+  overtime: { notes: [466, 554, 831], edge: .5, ring: [1500, 3100], slide: 1.09, swell: .16, purr: [7.3, .35], gain: 1.45 }, // listen closely: it begins before it starts
+};
+/** Which horn sounds like which model; filled in where the cars are parked. */
+export const voiceOf = {};
 /** Starts a car horn that sounds for this many seconds. Call what comes back to make it end earlier or later. */
-function blast(seconds) {
-  const t = ac.currentTime, out = ac.createGain(), chain = [['highpass', 330, .7, 0], ['peaking', 1250, 1.1, 5], ['peaking', 2700, 1.3, 9], ['lowpass', 6200, .7, 0]].map(([type, f, q, db]) => { const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.gain.value = db; return b; }), discs = [];
-  out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(HORN, t + .006);
-  for (const f of [415, 522]) for (const [type, k] of [['sawtooth', .6], ['square', .4]]) { const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f * .985, t); o.frequency.linearRampToValueAtTime(f, t + .02); g.gain.value = k; o.connect(g).connect(chain[0]); o.start(t); discs.push(o); }
-  chain.reduce((a, b) => (a.connect(b), b)).connect(out).connect(master);
+function blast(seconds, model) {
+  const { notes, edge, ring, purr, slide = .985, swell = .006, gain = 1 } = VOICES[model] || VOICES.comet, HORN_ = HORN * gain;
+  const t = ac.currentTime, out = ac.createGain(), chain = [['highpass', notes[0] * .8, .7, 0], ['peaking', ring[0], 1.1, 5], ['peaking', ring[1], 1.3, 9], ['lowpass', 6200, .7, 0]].map(([type, f, q, db]) => { const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.gain.value = db; return b; }), discs = [];
+  out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(HORN_, t + swell);
+  for (const f of notes) for (const [type, k] of [['sawtooth', edge * 2 / notes.length], ['square', (1 - edge) * 2 / notes.length]]) { const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f * slide, t); o.frequency.linearRampToValueAtTime(f, t + Math.max(.02, swell)); g.gain.value = k; o.connect(g).connect(chain[0]); o.start(t); discs.push(o); }
+  let end = chain.reduce((a, b) => (a.connect(b), b)); if (purr) { const g = ac.createGain(), o = ac.createOscillator(), d = ac.createGain(); g.gain.value = 1 - purr[1] / 2; d.gain.value = purr[1] / 2; o.frequency.value = purr[0]; o.connect(d).connect(g.gain); o.start(t); discs.push(o); end = end.connect(g); }
+  end.connect(out).connect(master);
   const last = s => {
-    const from = Math.max(ac.currentTime, t + .007), end = Math.max(from, ac.currentTime + s, t + .16);
-    out.gain.cancelScheduledValues(from); out.gain.setValueAtTime(HORN, end); out.gain.exponentialRampToValueAtTime(.0005, end + .045);
+    const from = Math.max(ac.currentTime, t + swell + .001), end = Math.max(from, ac.currentTime + s, t + swell + .154);
+    out.gain.cancelScheduledValues(from); out.gain.setValueAtTime(HORN_, end); out.gain.exponentialRampToValueAtTime(.0005, end + .045);
     for (const o of discs) o.stop(end + .08);
     return end;
   };
@@ -75,7 +89,7 @@ export function horn(id, seconds) {
   if (!ac) return;
   const h = horns[id];
   if (h && ac.currentTime < h.end) { h.end = h.last(seconds); if (!seconds) delete horns[id]; }
-  else if (seconds) horns[id] = { last: blast(seconds), end: ac.currentTime + seconds };
+  else if (seconds) horns[id] = { last: blast(seconds, voiceOf[id]), end: ac.currentTime + seconds };
 }
 export const hush = () => { for (const id in horns) horn(id, 0); };
 const sounds = {
@@ -96,8 +110,8 @@ const sounds = {
   splash: () => hiss(.4, .2, 'bandpass', 1500, 500, .8),
   beep: () => tone(1000, 1000, .09, .13),
   horn: () => { tone(392, 390, .55, .1, 'sawtooth'); tone(494, 491, .55, .1, 'sawtooth'); },
-  // A car horn: two steel discs a third apart, on and off at once, with the nasal edge of a small trumpet behind a grille.
-  honk: () => blast(.42),
+  // A car horn: steel discs, on and off at once, with the nasal edge of a small trumpet behind a grille. Which one depends on the car.
+  honk: model => blast(.42, model),
   // A whole room going wild: a roar that swells and fades, whistles, clapping, and popcorn coming down everywhere.
   riot: () => {
     for (let i = 0; i < 9; i++) hiss(1.5 + Math.random(), .15, 'bandpass', 420 + Math.random() * 500, 620 + Math.random() * 700, 1.4, i * .4); for (let i = 0; i < 14; i++) { const f = 170 + Math.random() * 260; tone(f, f * (1.15 + Math.random() * .5), .5 + Math.random() * .6, .025, 'sawtooth', Math.random() * 2.6); }
@@ -121,6 +135,14 @@ const sounds = {
   ignite: () => { tone(60, 132, .5, .11, 'sawtooth'); hiss(.4, .2, 'bandpass', 500, 2600, 1.5); tone(98, 98, 5, .035, 'sawtooth', .35); tone(101, 100, 5, .035, 'sawtooth', .35); },
   swish: () => { tone(96, 150, .16, .09, 'sawtooth'); tone(150, 92, .22, .08, 'sawtooth', .14); },
   patter: () => { for (let i = 0; i < 26; i++) tone(330 + i % 2 * 60, 230, .05, .05, 'square', i * .16); for (let i = 0; i < 5; i++) { const f = 700 + Math.random() * 500; tone(f, f * 1.5, .12, .07, 'triangle', i * .8); } },
+  fall: () => { tone(620, 70, 1.1, .12, 'triangle'); hiss(1.1, .2, 'bandpass', 2400, 180, 1); },
+  hum: () => { tone(120, 119, 4.4, .035, 'sawtooth'); tone(240, 239, 4.4, .012, 'square'); },
+  buzz: () => { for (let i = 0; i < 6; i++) hiss(.04, .13, 'highpass', 3200, 2600, 1, i * .07 + Math.random() * .05); tone(100, 100, .5, .05, 'sawtooth'); },
+  // The two tones of a telephone key.
+  key: k => { const i = '123456789*0#'.indexOf(k); if (i < 0) return; tone([697, 770, 852, 941][i / 3 | 0], [697, 770, 852, 941][i / 3 | 0], .17, .08); tone([1209, 1336, 1477][i % 3], [1209, 1336, 1477][i % 3], .17, .07); hiss(.015, .2, 'highpass', 2600, 1800); },
+  bell: () => { for (const d of [0, .22, .9, 1.12]) { tone(2350, 2340, .5, .07, 'sine', d); tone(3530, 3510, .35, .035, 'sine', d); } },
+  // A language of one. The pitch of the sentence goes up, down, or giggles.
+  gibber: (k = 0) => { const n = 9; for (let i = 0; i < n; i++) { const f = [430 + i * 32, 720 - i * 38, 620 + i % 2 * 260][k] * (.92 + Math.random() * .16), d = i * .125 + (i % 3 === 0 ? .03 : 0); tone(f, f * (i % 2 ? 1.28 : .8), .1, .1, 'sawtooth', d); tone(f * 2, f * 2.1, .08, .04, 'triangle', d); hiss(.025, .12, 'bandpass', 1700, 900, 2, d); } },
   gulp: () => { tone(260, 90, .22, .2); hiss(.18, .2, 'lowpass', 900, 200, 1, .1); },
   boom: () => { hiss(1.4, .5, 'lowpass', 2600, 60, .8); tone(120, 28, 1.3, .4); for (let i = 0; i < 9; i++) hiss(.04, .3, 'highpass', 3000, 5000, 1, i * .05 + Math.random() * .04); },
   thunder: () => { hiss(2.6, .3, 'lowpass', 700, 50, .7); hiss(.12, .3, 'highpass', 1500, 900); },

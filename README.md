@@ -44,7 +44,7 @@ The foyer borrows from Kinepolis Hasselt: glass front, navy ticket wall, candy s
 posters beside each door show what is on in that room and what is next. The other posters are for
 films that will never come out. There is a small museum of film props, and a popcorn bucket
 shaped like a sandworm. You can sit on the sofas by the window. Gus from
-the night shift lives behind the closet door on the left. The place runs on laughter: every 😂 fills its canister. Typing "chicken jockey" in the chat, spelled however you like, has consequences. There are fifteen secrets in
+the night shift lives behind the closet door on the left. The place runs on laughter: every 😂 fills its canister. Typing "chicken jockey" in the chat, spelled however you like, has consequences. There are sixteen secrets in
 the building. The Achievements app on the tablet counts what you found and says where the others are, not what they are.
 Whoever finds them all gets into a room that is on no map. Your browser remembers them, and the server does too under
 your name (not for Guest), so they also survive a new link.
@@ -53,7 +53,7 @@ your name (not for Guest), so they also survive a new link.
 - **The Palace**: golden age velvet, gilding and curtains that open for the film
 - **Deck Nine**: a starship with a button you should not press. The star chart picks one of six
   places to jump to, and everybody aboard travels along
-- **Starlite**: a fifties drive-in; pick a car
+- **Starlite**: a fifties drive-in; pick a car. There are five models, each with its own horn
 
 The show starts when the first person sits down. A film pauses when its room empties
 and resumes when somebody walks back in.
@@ -164,7 +164,7 @@ Anyone in a room can paste one in Movies. The computer that runs RowSix fetches 
 `server.py` serves the page and keeps everyone in sync. In `public/js`: `main.js` ties it
 together, `lobby.js`, `rooms.js` and `starship.js` build the spaces, `kit.js` has the shapes and materials they share,
 `grain.js` and `cook.js` make those materials on the spare processor cores while the page loads,
-`posters.js` draws the posters, `museum.js` the glass cases, `closet.js` the closet door, `secrets.js` the achievements, `eggs.js` the secrets themselves (spoilers), `bookshelf.js` and `vault.js` two of them, `beam.js` is the projector light,
+`posters.js` draws the posters, `museum.js` the glass cases, `closet.js` the closet door, `garage.js` the cars with `cars.js` as the toolbox that shapes them, `secrets.js` the achievements, `eggs.js` the secrets themselves (spoilers), `bookshelf.js`, `vault.js`, `below.js` and `overtime.js` some of them, `beam.js` is the projector light,
 `show.js` the screen, `films.js` films from your own computer, `lamps.js` the lighting, `post.js` glow and reflections,
 `subs.js` subtitles, `lineup.js` lining them up, `subsapp.js` their app, `friends.js` and `mylist.js` those two apps,
 `items.js` everything you can throw, `people.js` the visitors, `looks.js` their outfits, `character.js` the Character app, `audio.js` the sound effects.

@@ -46,6 +46,8 @@ MAX_MAGNETS = 3                   # films coming in from magnet links at one tim
 MAGNETS = True
 KEEP_FREE = 5 * 1024 ** 3         # disk space that sharing never touches
 FILM_TYPES = {"video/mp4", "video/webm", "video/x-matroska", "video/ogg"}
+RICK = 64           # seconds that the poster in the entrance takes from YouTube videos in the rooms
+DANCE_REST = 290    # and how long it stays quiet afterwards; the page itself says five minutes
 LEAD_IN = 6.0      # seconds of film-leader countdown before a programme
 GAP = 3.0          # seconds between two films
 MAX_BREAK = 24 * 3600
@@ -81,11 +83,27 @@ class Show:
         self.until = None       # when a break ends and the film goes on by itself
         self.loaded, self.since = set(), None   # who has the picture ready, and since when it could go on
         self.rev, self.told = 0, 0
+        self.rick = 0.0         # when somebody pressed the poster in the entrance
 
     def position(self):
         return self.t + (time.time() - self.stamp if self.playing else 0)
 
+    def interrupt(self):
+        """The poster: a YouTube video steps aside for RICK seconds and then goes on where it was. Shared films never do."""
+        if not self.playing or self.position() < 0 or self.ids[self.index] in files or self.ids[self.index][0] == "~":
+            return False
+        self.rick = time.time()
+        self.stamp += RICK
+        return True
+
+    def go_on(self):
+        """Somebody touched the projector: no more of that, and the video is back where it was."""
+        if self.playing and (left := self.rick + RICK - time.time()) > 0:
+            self.stamp -= left
+        self.rick = 0.0
+
     def set(self, t=None, playing=None):
+        self.go_on()
         self.t = self.position() if t is None else t
         self.stamp = time.time()
         if playing is not None:
@@ -113,6 +131,7 @@ class Show:
 
     def rest(self, seconds):
         """A break, or a start at a set time: the film goes on by itself afterwards."""
+        self.go_on()
         t = max(self.position(), -LEAD_IN) if self.started else -LEAD_IN
         self.started, self.held, self.waiting = True, False, False
         self.until = time.time() + seconds
@@ -169,7 +188,7 @@ class Show:
 
     def state(self):
         return {"ids": self.ids, "by": self.by, "index": self.index, "t": self.t, "stamp": self.stamp,
-                "playing": self.playing, "started": self.started, "waiting": self.waiting, "until": self.until, "rev": self.rev,
+                "playing": self.playing, "started": self.started, "waiting": self.waiting, "until": self.until, "rev": self.rev, "rick": self.rick,
                 "subs": {i: [name for name, _ in files[i].subs] for i in self.ids if i in files and files[i].subs},
                 "finds": {i: files[i].finds() for i in self.ids if i in files},
                 "syncs": {i: files[i].sync for i in self.ids if i in files and files[i].sync},
@@ -182,6 +201,7 @@ class Party:
         self.members = {}
         self.shows = {name: Show(ids) for name, ids in PROGRAMMES.items()}
         self.moved = set()
+        self.danced = 0.0   # when somebody last pressed the poster
         self.place = 0      # where Deck Nine is, for whoever comes in later
         for name, old in Memory.parties.get(code, {}).get("shows", {}).items():
             try:
@@ -894,6 +914,13 @@ def handle(party, member, msg):
         name = str(msg.get("name", ""))[:32]
         if re.match(r"^jump:[0-9]$", name):
             party.place = int(name[5])
+        if name == "dance":
+            if time.time() < party.danced + DANCE_REST:
+                return
+            party.danced = time.time()
+            for room, show in party.shows.items():
+                if show.interrupt():
+                    party.send_show(room)
         party.send({"type": "prop", "name": name}, skip=member)
     elif kind == "secrets":
         Memory.remember(member.name, msg.get("ids"))

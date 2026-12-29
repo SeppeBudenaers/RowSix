@@ -5,7 +5,7 @@ import { DOOR, doorWall, nightSky, trees } from './rooms.js';
 import { lamp } from './lamps.js';
 import { popGeo, corn, station } from './items.js';
 import { still } from './films.js';
-import { livePoster, fakePoster, COMING } from './posters.js';
+import { livePoster, fakePoster, COMING, ROW } from './posters.js';
 import { closet } from './closet.js';
 import { museum, notice, neonWords } from './museum.js';
 
@@ -147,7 +147,8 @@ export function lobby() {
   for (const [id, v] of Object.entries(VENUES)) { live[id] = [livePoster(v, false), livePoster(v, true)]; live[id].forEach((p, i) => { const s = { palace: [-4.62, -2.95], starship: [2.95, 4.62] }[id]?.[i] ?? (i ? 2.95 : -2.95), c = Math.cos(v.rot), n = Math.sin(v.rot); frames(p.map, v.at[0] + s * c + n * .29, 2.0, v.at[1] - s * n + c * .29, v.rot, 1.42, 1.25); }); }
   // Further along: films that will never come.
   const places = [[X - .015, 5.35, -Math.PI / 2], [X - .015, 7.25, -Math.PI / 2], [-X + .015, 5.35, Math.PI / 2], [-X + .015, 7.25, Math.PI / 2], [-4.74, -8.995, 0], [4.74, -8.995, 0]]; COMING.forEach((k, i) => { const [x, z, ry] = places[(i + 4) % 6]; frames(fakePoster(k), x, 2.0, z, ry, 1.42, 1.15); });
-  frames(fakePoster('dance'), -X + .015, 2.0, -6.5, Math.PI / 2, 1.42, 1.15);
+  // One row with the posters beside the first door, at the same distance from each other.
+  ROW.forEach((k, i) => frames(fakePoster(k), -X + .015, 2.0, -2.95 - (i + 1) * 1.67, Math.PI / 2, 1.42, 1.15));
   for (const s of [-1, 1]) neonWords(group, 'coming never', '900 190px Urbanist', 0xffb52a, 2.6, .36, s * (X - .02), 3.45, 6.3, -s * Math.PI / 2);
   neonWords(group, 'heartbreak feels good in a place like this', '400 150px Yellowtail', 0xff5fa8, 6.4, .8, X - .02, 4.75, 5.2, -Math.PI / 2); neonWords(group, 'no spoilers past this point', '400 170px Yellowtail', 0x59c8ff, 5.4, .8, -X + .02, 4.75, 5.2, Math.PI / 2);
   /* The red carpet runs from the entrance to the bucket everybody came for. */

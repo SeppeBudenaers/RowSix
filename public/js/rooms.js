@@ -4,6 +4,10 @@ import * as THREE from 'three';
 import { Builder, mat, mats, neon, glowMat, textTex, canvasTex, plane, halo, seatParts, strip, cushion, instanced, blocks, rand } from './kit.js';
 import { lamp } from './lamps.js';
 import { station } from './items.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MODELS } from './garage.js';
+import { carMaterial } from './cars.js';
+import { voiceOf } from './audio.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 export const DOOR = { w: 2.2, h: 2.7 };
@@ -74,7 +78,7 @@ export function exitFrame(r, b, material, edge) {
   const w = DOOR.w / 2, z = -.36; for (const s of [-1, 1]) b.box(material, .22, DOOR.h + .22, .13, s * (w + .11), 0, z); b.box(material, DOOR.w, .22, .13, 0, DOOR.h, z);
   if (edge) { for (const s of [-1, 1]) b.box(edge, .02, DOOR.h + .24, .02, s * (w + .23), 0, z - .055); b.box(edge, DOOR.w + .48, .02, .02, 0, DOOR.h + .23, z - .055); }
   const map = canvasTex(512, 200, (g, W, H) => { g.fillStyle = '#0a7d3c'; g.fillRect(0, 0, W, H); g.fillStyle = '#fff'; g.font = '900 120px Urbanist'; g.textBaseline = 'middle'; g.fillText('exit', 215, 104); g.lineWidth = 17; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#fff'; g.beginPath(); g.arc(118, 44, 15, 0, 7); g.fill(); for (const l of [[[108, 74], [92, 120], [116, 142], [104, 176]], [[92, 120], [70, 146], [40, 146]], [[106, 80], [138, 96], [160, 86]], [[104, 78], [72, 84], [58, 108]]]) { g.beginPath(); l.forEach(p => g.lineTo(...p)); g.stroke(); } });
-  b.box(mat(0x101114, .5), .6, .26, .07, 0, DOOR.h + .34, z + .02); r.group.add(plane(new THREE.MeshBasicMaterial({ map }), .56, .22, 0, DOOR.h + .47, z - .017, Math.PI));
+  r.exit = [0, DOOR.h + .47, z]; r.exitLight = new THREE.MeshBasicMaterial({ map }); b.box(mat(0x101114, .5), .6, .26, .07, 0, DOOR.h + .34, z + .02); r.group.add(plane(r.exitLight, .56, .22, 0, DOOR.h + .47, z - .017, Math.PI));
 }
 
 function speaker(b, body, grille, x, y, z, ry, rx = 0.22) {
@@ -272,18 +276,19 @@ export function drivein() {
   station(r, group, 'shake', 10.5, 1.06, -1.75, { row: 4, gap: .26, turn: Math.PI, box: [1.5, 1.5, 1.2], sign: .66 });
   station(r, group, 'nachos', 12.05, 1.06, -1.75, { row: 3, gap: .34, turn: Math.PI, box: [1.3, 1.5, 1.2], sign: .56 });
   // Cars.
-  const parts = carParts(), palette = [0x15706b, 0x8f1c1c, 0xd1a23a, 0xc9647f, 0x1f4583, 0xd9d2bf], cars = []; for (const z of [-13, -21, -29]) for (const x of [-9.75, -3.25, 3.25, 9.75]) cars.push({ x, y: 0, z });
-  const paint = new THREE.MeshPhysicalMaterial({ roughness: .32, metalness: .35, clearcoat: 1, clearcoatRoughness: .05 });
-  const M = { paint, chrome: mats.metal(0xe6e9ee, .06), dark: mat(0x0c0c0e, .75), cloth: mats.leather(0xcfc3a6), lamp: neon(0xffdfae, 1.4), tail: neon(0xff1808, 3) };
-  for (const k in M) { const im = instanced(parts[k], M[k], cars); if (k === 'paint') cars.forEach((c, i) => im.setColorAt(i, new THREE.Color(palette[(i * 5 + 1) % 6]))); group.add(im); }
-  group.add(instanced(new THREE.BoxGeometry(1.44, .45, .01).rotateX(RAKE).translate(0, 1.045, -.59), new THREE.MeshStandardMaterial({ color: 0xbfd8e6, transparent: true, opacity: .12, roughness: .02, depthWrite: false }), cars, false));
-  const PLATES = ['OUTATIME', 'KA CHOW', 'VROOM 1', 'ECTO 12', '88 MPH', 'FAMILY', 'NO 5 LIVE', 'BEEP BEEP', 'RU 18', 'GREASED', 'I M LATE', 'NOT A BOT'], plates = new THREE.MeshStandardMaterial({ roughness: .4, map: canvasTex(1024, 1024, (g, w) => PLATES.forEach((t, i) => { const x = i % 3 * w / 3, y = Math.floor(i / 3) * 90; g.fillStyle = ['#f4f1e6', '#1d3f7d', '#f0b429'][i % 3]; g.fillRect(x, y, w / 3, 90); g.fillStyle = i % 3 === 1 ? '#fff' : '#1a1d28'; g.font = '900 62px Urbanist'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x + w / 6, y + 48, 310); })) });
+  // The tall ones stand at the back, so nobody looks at a roof.
+  const LOT = [['roadie', 0x1f6f8f], ['ranger', 0xd9d2bf], ['comet', 0xc9647f], ['roadie', 0xb5532a], ['comet', 0x15706b], ['minnow', 0xe2e6e9], ['hauler', 0x8f1c1c], ['comet', 0xd1a23a], ['minnow', 0x8fb0c4], ['hauler', 0x3f6b4a], ['comet', 0x1f4583], ['minnow', 0xe2e6e9]];
+  const cars = []; for (const z of [-13, -21, -29]) for (const x of [-9.75, -3.25, 3.25, 9.75]) { const [model, color] = LOT[cars.length]; cars.push({ x, y: 0, z, model, color }); }
+  const lacquer = carMaterial(), made = {}, panes = []; for (const c of cars) { const m = made[c.model] ??= { ...MODELS[c.model](), at: [] }; m.at.push(c); for (const q of m.glass) panes.push(q.clone().translate(c.x, 0, c.z)); }
+  for (const m of Object.values(made)) { const im = instanced(m.kit.bake(), lacquer, m.at); m.at.forEach((c, i) => im.setColorAt(i, new THREE.Color(c.color))); group.add(im); }
+  group.add(new THREE.Mesh(mergeGeometries(panes), new THREE.MeshStandardMaterial({ color: 0xbfd8e6, transparent: true, opacity: .1, roughness: .02, depthWrite: false, side: THREE.DoubleSide })));
+  const PLATES = ['OUTATIME', 'KA CHOW', 'VROOM 1', 'ECTO 12', '88 MPH', 'FAMILY', 'NO 5 LIVE', 'BEEP BEEP', 'RU 18', 'GREASED', 'I M LATE', 'NOT A BOT'], plates = new THREE.MeshStandardMaterial({ roughness: .4, map: canvasTex(1024, 1024, (g, w) => PLATES.forEach((t, i) => { const x = i % 3 * w / 3, y = Math.floor(i / 3) * 90; g.fillStyle = ['#f4f1e6', '#1d3f7d', '#f0b429'][i % 3]; g.fillRect(x, y, w / 3, 90); g.fillStyle = i % 3 === 1 ? '#fff' : '#1a1d28'; g.font = '900 62px Urbanist'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x + w / 6, y + 48, 310); })) }), black = mat(0x0c0c0e, .75);
   cars.forEach((c, i) => {
-    const q = new THREE.PlaneGeometry(.44, .116), uv = q.attributes.uv; for (let j = 0; j < 4; j++) uv.setXY(j, (i % 3 + uv.getX(j)) / 3, 1 - (Math.floor(i / 3) * 90 + (1 - uv.getY(j)) * 90) / 1024); b.box(steel, .47, .146, .02, c.x, .537, c.z + 2.5).geo(plates, q, c.x, .61, c.z + 2.512);
-    b.solid(c.x - 1, c.x + 1, c.z - 2.5, c.z + 2.5, 0, 1.2);
-    [[-.38, .16], [.38, .16], [-.38, 1.02], [.38, 1.02]].forEach(([dx, dz], k) => r.seats.push({ id: `drivein:${i * 4 + k}`, x: c.x + dx, y: .06, z: c.z + dz, label: `car ${i + 1}, ${k < 2 ? 'front' : 'back'}`, eye: k < 2 ? 1.36 : 1.44, horn: k === 0 ? 'horn' + i : null, exit: { x: c.x + (dx < 0 ? -1.5 : 1.5), z: c.z + dz } }));
-    r.props['horn' + i] = play => play('honk'); r.interact.push({ x: c.x, y: .9, z: c.z - 2.2, label: () => 'Honk', act: a => a.prop('horn' + i) });
-    b.cyl(steel, .03, .045, 1.25, c.x + 1.95, 0, c.z, { seg: 12 }).cyl(M.dark, .16, .2, .08, c.x + 1.95, 0, c.z).box(steel, .2, .27, .13, c.x + 1.95, 1.2, c.z, { round: .04 }).box(M.dark, .15, .14, .02, c.x + 1.95, 1.29, c.z + .06);
+    const m = made[c.model], [py, pz] = m.plate, q = new THREE.PlaneGeometry(.38, .1), uv = q.attributes.uv; for (let j = 0; j < 4; j++) uv.setXY(j, (i % 3 + uv.getX(j)) / 3, 1 - (Math.floor(i / 3) * 90 + (1 - uv.getY(j)) * 90) / 1024); b.box(steel, .41, .13, .02, c.x, py - .065, c.z + pz + .01, { round: .008 }).geo(plates, q, c.x, py, c.z + pz + .0215);
+    b.solid(c.x - 1, c.x + 1, c.z + m.box[0], c.z + m.box[1], 0, 1.2);
+    m.seats.forEach((s, k) => r.seats.push({ id: `drivein:${i * 4 + k}`, x: c.x + s.x, y: s.y, z: c.z + s.z, label: `car ${i + 1}, ${m.seats.length < 3 ? k ? 'passenger' : 'driver' : k < 2 ? 'front' : 'back'}`, eye: s.eye, horn: k === 0 ? 'horn' + i : null, exit: { x: c.x + (s.x < 0 ? -1.5 : 1.5), z: c.z + s.z } }));
+    voiceOf['horn' + i] = c.model; r.props['horn' + i] = play => play('honk:' + c.model); r.interact.push({ x: c.x, y: m.honk[0], z: c.z + m.honk[1], label: () => 'Honk', act: a => a.prop('horn' + i) });
+    b.cyl(steel, .03, .045, 1.25, c.x + 1.95, 0, c.z, { seg: 12 }).cyl(black, .16, .2, .08, c.x + 1.95, 0, c.z).box(steel, .2, .27, .13, c.x + 1.95, 1.2, c.z, { round: .04 }).box(black, .15, .14, .02, c.x + 1.95, 1.29, c.z + .06);
   });
   for (const [x, z] of [[-26, -8], [-26, -34]]) r.lamps.push(lamp(x, 34, z, 0x9db8ff, 420, { to: [0, 0, z - 4], cone: [40, 70], reach: 95, kind: 'moon' }));
   // Festoon lights and trees.
@@ -320,31 +325,3 @@ export function trees(group, count, place) {
   return b.group.children.map(c => { const m = instanced(c.geometry, c.material, spots, false); group.add(m); return m; });
 }
 
-const RAKE = .6; // how far the windshield leans back, toward the seats
-function carParts() {
-  const g = new THREE.Group(), b = new Builder(g), K = {}, k = n => K[n] ??= new THREE.MeshBasicMaterial({ name: n }), P = k('paint'), C = k('chrome'), X = k('dark'), S = k('cloth');
-  // Side profiles in (z, y), extruded across the width. The shape's x axis becomes z.
-  const side = (pts, width, bevel = .05) => { const s = new THREE.Shape(); pts(s); const e = new THREE.ExtrudeGeometry(s, { depth: width - bevel * 2, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 4, curveSegments: 14 }); e.translate(0, 0, -(width - bevel * 2) / 2).rotateY(-Math.PI / 2); return e; };
-  // One outline with both wheel arches, for the skin on each side and for the block between them.
-  const arch = (s, z) => { s.lineTo(z + .426, .27); s.absarc(z, .33, .43, -.14, Math.PI + .14, false); }, belly = s => { s.lineTo(2.44, .3); arch(s, 1.5); arch(s, -1.5); s.lineTo(-2.4, .3); s.closePath(); };
-  const skin = side(s => { s.moveTo(-2.4, .3); s.quadraticCurveTo(-2.5, .55, -2.42, .73); s.quadraticCurveTo(-1.6, .85, -.72, .86); s.quadraticCurveTo(.2, .83, 1.1, .85); s.quadraticCurveTo(1.8, .9, 2.6, 1.1); s.quadraticCurveTo(2.6, .82, 2.46, .68); belly(s); }, .16, .035);
-  b.geo(P, side(s => { s.moveTo(-2.4, .3); s.quadraticCurveTo(-2.48, .55, -2.4, .72); s.quadraticCurveTo(-1.6, .85, -.7, .85); s.lineTo(-.6, .46); s.lineTo(1.24, .46); s.lineTo(1.34, .85); s.quadraticCurveTo(2, .85, 2.44, .74); belly(s); }, 1.54, .04));
-  for (const z of [-1.5, 1.5]) b.box(X, 1.36, .48, .92, 0, .24, z);
-  for (const x of [-1, 1]) {
-    b.geo(P, skin, x * .83, 0, 0);
-    // Chrome stops at the arches, which have a lip of their own.
-    for (const [z0, z1, y, h] of [[-2.38, -1.88, .6, .035], [-1.12, 1.12, .6, .035], [1.88, 2.42, .6, .035], [-1.02, 1.02, .5, .016]]) b.box(C, .014, h, z1 - z0, x * .914, y - h / 2, (z0 + z1) / 2);
-    for (const z of [-1.5, 1.5]) b.geo(C, new THREE.TorusGeometry(.432, .013, 8, 36, Math.PI + .28).rotateZ(-.14).rotateY(Math.PI / 2), x * .9, .33, z);
-    for (const z of [-.58, .78]) b.box(X, .004, .52, .008, x * .9105, .32, z); b.box(C, .03, .025, .16, x * .92, .73, .6);
-    b.geo(C, new THREE.CylinderGeometry(.02, .024, .48, 14), x * .73, 1.045, -.59, RAKE);
-    for (const o of [.5, .73]) { b.geo(C, new THREE.TorusGeometry(.1, .022, 10, 24), x * o, .6, -2.47); b.geo(k('lamp'), new THREE.SphereGeometry(.09, 18, 12), x * o, .6, -2.45, 0, 0, 0, [1, 1, .4]); }
-    b.geo(k('tail'), new THREE.SphereGeometry(.05, 18, 12), x * .83, .95, 2.6, 0, 0, 0, [1, 1, 1.5]); b.geo(C, new THREE.TorusGeometry(.054, .013, 8, 24), x * .83, .95, 2.6);
-    for (const z of [-1.5, 1.5]) { b.geo(X, new THREE.TorusGeometry(.25, .085, 12, 36), x * .79, .335, z, 0, Math.PI / 2); b.geo(S, new THREE.TorusGeometry(.235, .02, 6, 36), x * .865, .335, z, 0, Math.PI / 2); b.cyl(C, .19, .19, .14, x * .79, .265, z, { rz: Math.PI / 2, seg: 28 }); b.geo(C, new THREE.SphereGeometry(.09, 16, 10), x * .862, .335, z, 0, 0, 0, [.4, 1, 1]); }
-    b.geo(C, new THREE.CylinderGeometry(.009, .012, .14, 8), x * .9, .92, -.47, 0, 0, -x * .5); b.geo(C, new THREE.SphereGeometry(.075, 16, 12), x * .95, 1.0, -.47, 0, 0, 0, [1, .7, .5]);
-  }
-  for (const z of [-2.54, 2.56]) { b.geo(C, new THREE.CapsuleGeometry(.075, 1.72, 6, 16), 0, .4, z, 0, 0, Math.PI / 2); for (const x of [-.5, .5]) b.geo(C, new THREE.CapsuleGeometry(.06, .14, 6, 12), x, .44, z + Math.sign(z) * .05); }
-  for (let i = 0; i < 4; i++) b.box(C, .72, .014, .02, 0, .5 + i * .05, -2.52); b.box(X, .74, .24, .02, 0, .47, -2.5).box(C, 1.5, .028, .03, 0, 1.225, -.458, { rx: RAKE }).box(C, 1.48, .02, .05, 0, .845, -.725).box(C, .03, .03, 1.5, 0, .87, -1.5);
-  b.box(X, 1.6, .16, .2, 0, .76, -.6, { round: .06 }).box(X, 1.55, .02, 1.8, 0, .5, .3); b.geo(X, new THREE.TorusGeometry(.17, .013, 8, 36), -.38, .93, -.32, -.45); b.geo(C, new THREE.CylinderGeometry(.012, .012, .3, 8), -.38, .87, -.43, 1.1);
-  for (const z of [.2, 1.06]) { b.geo(S, cushion(1.5, .16, .5, .06, .02), 0, .56, z - .05); for (const x of [-.375, .375]) b.geo(S, cushion(.73, .44, .15, .06, .02), x, .8, z + .23, .17); }
-  b.flush(); return Object.fromEntries(g.children.map(m => [m.material.name, m.geometry]));
-}

@@ -63,8 +63,10 @@ function build() {
     for (const s of r.seats) { s.world = g.localToWorld(new THREE.Vector3(s.x, s.y, s.z)); s.yaw = v.rot; }
   }
   // The secrets hang their own things in the rooms, before anything is counted or photographed.
-  secrets = eggs({ scene, camera, rooms, foyer, me, people, keys, sfx, note, post, now, near, toss: () => toss, id: () => myId, found: id => awards.found(id), complete: () => awards.complete, prop: n => actions.prop(n), lock: v => { gameLock = v; }, walking: () => mode === 'walk', filled: () => fill, playing: () => !!shows[me.zone]?.playing, show: () => show,
+  secrets = eggs({ scene, camera, rooms, foyer, me, people, keys, sfx, note, post, now, near, toss: () => toss, id: () => myId, found: id => awards.found(id), complete: () => awards.complete, prop: n => actions.prop(n), lock: v => { gameLock = v; }, walking: () => mode === 'walk', filled: () => fill, playing: () => !!shows[me.zone]?.playing, show: () => show, state: () => shows[me.zone],
     kick: () => { gesture.kick = 1; me.pitch = clamp(me.pitch + .06, -1.45, 1.45); }, drop: () => hold(null), spill: k => { me.load *= k; inHand()?.userData.fill?.(me.load); }, storm: (from, to, n) => toss.storm(from, to, low ? n / 3 | 0 : n) });
+  rooms.starship.code = STAR_CODE; for (const s of rooms.drivein.seats) if (!s.world) { s.world = rooms.drivein.group.localToWorld(new THREE.Vector3(s.x, s.y, s.z)); s.yaw = rooms.drivein.rot; }
+  colliders.push(...secrets.machine.walls());
   colliders.push({ x0: -2.75, x1: -1.79, z0: SHOP.z1 - .2, z1: SHOP.z1, y0: 0, y1: 3, door: secrets.vault.door });
   for (const r of Object.values(rooms)) {
     const w = r.group; w.updateMatrixWorld(true);
@@ -118,8 +120,9 @@ function addScreen(r) {
 function drawSlide(name, time) {
   const s = slides[name], st = shows[name], g = s.g, W = 1024, H = 576, active = show?.room === name;
   const pos = st ? st.t + (st.playing ? now() - st.stamp : 0) : 0;
-  let want = 'idle';
-  if (st?.started) {
+  let want = 'idle'; const clip = name === me.zone && secrets.playing();
+  if (clip) want = show.ready && show.loaded === show.id && show.player.getPlayerState() === 1 ? 'film' : 'wait';
+  else if (st?.started) {
     if (st.until) want = 'break';
     else if (active && show.stuck === st.rev) want = 'stuck';
     else if (st.waiting) want = 'arrive';
@@ -226,6 +229,7 @@ const receive = {
 let lastMove = '', lastMoveAt = 0;
 /* Going somewhere from the tablet, without the walk. */
 function arrive(zone, x, z, yaw) {
+  secrets.below.leave();
   if (me.seat) stand(true), send({ type: 'stand' }); gameLock = false; me.zone = zone; me.vx = me.vz = me.vy = 0; me.pos.set(x, floorAt(x, z, zone), z); collide(me.pos); me.pos.y = me.y = floorAt(me.pos.x, me.pos.z, zone); if (yaw !== undefined) { me.yaw = yaw; me.pitch = 0; } sendMove(true); resume();
 }
 function enterRoom(id) { if (id === 'lobby') return arrive(id, 0, 6.2, 0); const r = rooms[id], p = r.group.localToWorld(new THREE.Vector3(0, 0, -1.7)); arrive(id, p.x, p.z, r.rot); }
@@ -286,7 +290,7 @@ function runProp(name) {
   if (name.startsWith('door:')) { const d = foyer.doors[name.slice(5)]; if (d) foyer.props[name]((s) => sfx.play(s, near(new THREE.Vector3(d.x, 1, d.z)))); return; }
   if (/^horn\d+$/.test(name)) secrets.honked();
   const [base, arg] = name.split(':'); // some props carry a value, like jump:3
-  for (const r of Object.values(rooms)) if (Object.hasOwn(r.props, base)) r.props[base](s => { if (me.zone === r.name) sfx.play(s, s === 'honk' ? 1 : .8); }, arg);
+  for (const r of Object.values(rooms)) if (Object.hasOwn(r.props, base)) r.props[base](s => { const [n, k] = s.split(':'); if (me.zone === r.name && !secrets.below.on) sfx.play(n, n === 'honk' ? 1 : .8, k); }, arg);
 }
 
 /* ---------------------------------------------------------------- Walking, sitting, using */
@@ -324,7 +328,7 @@ function collide(p) {
   }
 }
 function walk(dt) {
-  const on = mode === 'walk' && !me.seat && !gameLock, f = on ? +keys.has('f') - +keys.has('b') : 0, s = on ? +keys.has('r') - +keys.has('l') : 0;
+  const on = mode === 'walk' && !me.seat && !gameLock && !secrets.below.on && !secrets.below.falling, f = on ? +keys.has('f') - +keys.has('b') : 0, s = on ? +keys.has('r') - +keys.has('l') : 0;
   const run = keys.has('run') ? 5.2 : 2.9, len = Math.hypot(f, s) || 1, sn = Math.sin(me.yaw), cs = Math.cos(me.yaw);
   me.vx = damp(me.vx || 0, (-sn * f + cs * s) / len * run, 11, dt); me.vz = damp(me.vz || 0, (-cs * f - sn * s) / len * run, 11, dt);
   if (me.seat) return;
@@ -346,7 +350,8 @@ const findSeat = id => rooms[id.split(':')[0]]?.seats.find(s => s.id === id);
 const takenSeats = () => new Set([...people.values()].map(p => p.seat).filter(Boolean));
 function settle(seat) {
   me.seat = seat; me.pos.copy(seat.world); me.zone = seat.id.split(':')[0]; me.yaw = seat.yaw; const s = rooms[me.zone].screen;
-  if (seat.horn) helpKeys([['H', 'hold to honk'], ['F', 'stand up'], ['Esc', 'tablet']], 9000);
+  if (seat.flux) helpKeys([['W', 'hold it down and see'], ['H', 'hold to honk'], ['F', 'stand up']], 12000);
+  else if (seat.horn) helpKeys([['H', 'hold to honk'], ['F', 'stand up'], ['Esc', 'tablet']], 9000);
   me.pitch = s ? Math.atan2(s.y - (seat.y + seat.eye), seat.z - s.z) * .75 : -.06; sfx.play('sit'); document.body.classList.add('seated');
   if (me.ticket === seat.id) { note('Exactly the seat on your ticket. The usher is moved to tears.'); me.ticket = null; $('ticket').hidden = true; }
 }
@@ -395,7 +400,7 @@ function look() {
     to.copy(at).sub(camera.position); const d = to.length(); if (d > reach) return;
     // What you were already looking at keeps a small lead, so the choice does not flicker.
     const score = to.divideScalar(d || 1).dot(dir) - d * .035 + bonus + (key === last ? .035 : 0);
-    if (score > best && label) { best = score; target = { key, label, act, station }; }
+    if (score > best && label) { best = score; target = { key, label, act, station, pad: key.pad }; }
   };
   for (const i of interactables) if (i.zone === me.zone || (i.door && i.door === me.zone)) { if (i.station) i.station.point(camera.position, dir); const l = i.label(me); if (l) test(i, i.at, i.reach, l, () => i.act(actions), .06, i.half, i.station); }
   if (!me.held) for (const b of toss.bodies) if (b.still > .4) test(b, b.p, 2.6, `Pick up ${b.load ? nameOf(b.kind, b.flavor) : 'the empty'}`, () => { hold(b.kind, b.load / b.d.count, b.p, b.flavor); actions.prop('take:' + b.id); }, .08);
@@ -415,7 +420,6 @@ const actions = {
     const names = Object.keys(VENUES), n = names[Math.floor(Math.random() * 4)], list = rooms[n].seats.filter(s => !s.taken), s = list[Math.floor(Math.random() * list.length)];
     me.ticket = s.id; $('ticket-room').textContent = VENUES[n].title; $('ticket-seat').textContent = n === 'drivein' ? s.label.replace(/^c/, 'C') : 'Seat ' + s.label; $('ticket').hidden = false; sfx.play('ticket');
   },
-  code: () => ask('Star code, four digits', v => { if (v.replace(/\D/g, '') === STAR_CODE) actions.prop('jump:6'); else { sfx.play('hal'); note('That is not a place. The ship checked, and then it checked again.'); } }),
   score: n => { note(`Golden level: ${n}`); send({ type: 'score', n }); const g = foyer.game; if (!g.record || n > g.record[0]) g.record = [n, me.name]; },
   lock: v => { gameLock = !!v; if (v) note('A and D to move the bucket. Leave the burnt ones. F to stop.'); },
 };
@@ -456,7 +460,7 @@ function hold(k, load = 1, at, flavor = 0) {
 function launch(kind, p, v, spin, id, owner, load, flavor) { sfx.play('throw', near(p)); if (kind === 'handful') toss.handful(p, v); else toss.throw(kind, p, v, spin, id, owner, load, flavor); }
 /** The whole thing leaves your hand; a handful only works with popcorn. `power` 0..1. */
 function throwHeld(handful, power = 0) {
-  if (!me.held || act.take > .4 || (handful && ((me.held !== 'popcorn' && me.held !== 'worm') || me.load < .02))) return; camera.getWorldDirection(dir); const kind = handful ? 'handful' : me.held, load = me.load, flavor = me.flavor, R = Math.random;
+  if (!me.held || secrets.below.on || act.take > .4 || (handful && ((me.held !== 'popcorn' && me.held !== 'worm') || me.load < .02))) return; camera.getWorldDirection(dir); const kind = handful ? 'handful' : me.held, load = me.load, flavor = me.flavor, R = Math.random;
   const right = new THREE.Vector3(-dir.z, 0, dir.x).normalize(), p = camera.position.clone().addScaledVector(dir, .55).addScaledVector(right, .16); p.y -= .08;
   const v = dir.clone().multiplyScalar(handful ? 7 : 7.5 + power * 7.5).add(new THREE.Vector3(me.vx || 0, handful ? 2.2 : 2, me.vz || 0)), w = right.clone().multiplyScalar(-(4 + power * 7 + R() * 3)).add(new THREE.Vector3((R() - .5) * 3, (R() - .5) * 4, (R() - .5) * 3)), n = ++throws;
   if (handful) { me.load = Math.max(0, me.load - .11); inHand().userData.fill(me.load); gesture.kick = 1; } else hold(null);
@@ -745,6 +749,8 @@ addEventListener('keydown', e => {
   const k = e.key.toLowerCase(), a = MOVE[e.code] || LETTER[k];
   if (a) { e.preventDefault(); if (fill && !me.seat) setFill(false); held.set(e.code, a); keys.add(a); return; }
   if (e.repeat) return;
+  if (secrets.below.on && 'fvhgnexc'.includes(k)) { if (k === 'f') secrets.below.use(); return; }
+  if (target?.pad && /^(Digit|Numpad)\d$/.test(e.code)) { target.key.type(e.code.slice(-1), actions); return; }
   if (k === 'f') { if (gameLock) { foyer.game.on = 0; gameLock = false; } else if (fill) setFill(false); else if (me.seat) stand(); else target?.act(); }
   else if (k === 'v') { if (me.zone === 'lobby') note('Walk into a room first.'); else setFill(!fill); }
   else if (k === 'h') honk();
@@ -763,6 +769,7 @@ $('view').addEventListener('mousedown', e => {
   if (mode !== 'walk') return;
   if (!locked) { if (e.button === 0) drag = 0; return; }
   if (performance.now() - lockedAt < 200) return;
+  if (e.button === 0 && target?.pad && !me.held) return target.act();
   if (e.button === 2) throwHeld(true); else if (e.button === 0 && me.held && act.take < .4) { winding = true; wind = 0; }
 });
 // The click that takes hold of the mouse never throws anything. Where the browser will not give the mouse at all, clicks throw.
@@ -783,13 +790,13 @@ let drawn = 0;
 function chooseFilm() {
   let want = me.zone === 'lobby' ? null : me.zone;
   // From the lobby you hear the film of the nearest door, muffled.
-  let d = 9; const clip = want ? null : secrets.clip; if (clip) want = 'clip'; else if (!want) for (const [id, v] of Object.entries(VENUES)) { const k = Math.hypot(me.pos.x - v.at[0], me.pos.z - v.at[1]); if (k < d) { d = k; want = id; } }
+  let d = 9; const clip = secrets.playing(); if (clip) want = 'clip:' + me.zone; else if (!want) for (const [id, v] of Object.entries(VENUES)) { const k = Math.hypot(me.pos.x - v.at[0], me.pos.z - v.at[1]); if (k < d) { d = k; want = id; } }
   if (me.zone !== 'drivein') sfx.hush();
   if (want !== filmRoom) { filmRoom = want; if (clip) { show.loaded = null; show.enter(want, clip.state, clip.screen, clip.group); } else if (want && shows[want]) show.enter(want, shows[want], rooms[want].screen, rooms[want].group); else show.leave(); }
   if (filmRoom && !show.state && shows[filmRoom]) show.enter(filmRoom, shows[filmRoom], rooms[filmRoom].screen, rooms[filmRoom].group);
-  if (clip) return show.setVolume(volume * (ducked ? .12 : clamp(1.15 - camera.position.distanceTo(clip.group.position) / 32, .3, 1)));
+  if (clip) return show.setVolume(volume * (ducked ? .12 : me.zone !== 'lobby' ? 1 : clamp(1.15 - camera.position.distanceTo(clip.group.position) / 32, .3, 1)) * (secrets.below.on ? .1 : 1));
   const open = filmRoom ? foyer.doors[filmRoom].open : 0;
-  show.setVolume(ducked ? volume * .12 : me.zone !== 'lobby' ? volume : filmRoom ? volume * clamp(1 - d / 9) * (.12 + open * .4) : 0);
+  show.setVolume(ducked ? volume * .12 : me.zone !== 'lobby' ? volume * (secrets.below.on ? .1 : 1) : filmRoom ? volume * clamp(1 - d / 9) * (.12 + open * .4) : 0);
 }
 let zoneShown = null, ramp = 0, lampKey = '', filmLight = 0;
 const lp = new THREE.Vector3(), filmColor = new THREE.Color(), BLACK = new THREE.Color(0);
@@ -838,6 +845,11 @@ function stillness() {
   scene.traverseVisible(o => { if (!o.isMesh || !o.castShadow) return; add(o.id); place(o.matrixWorld); add(o.geometry.attributes.position.version + o.geometry.drawRange.count % 1e6); if (o.isInstancedMesh) { add(o.count); add(o.instanceMatrix.version); } });
   return h;
 }
+/** Behind Row Six there is nothing of the cinema to see, so that whole picture is skipped. */
+function beneath(dt, t) {
+  target = null; $('dot').classList.remove('on'); prompt('F', mode === 'walk' ? secrets.below.label() : null); drawn = performance.now(); chooseFilm(); show.sync(); show.paint(t); if (slides[me.zone]) drawSlide(me.zone, t); secrets.update(dt, t); show.render(false); if (++frames % 12 === 0) sfx.ambience({ palace: .12 }); sendMove();
+  renderer.shadowMap.needsUpdate = false; const u = post.finalMat.uniforms, e = u.uExposure.value, duo = u.uDuo.value; u.uExposure.value = secrets.below.dim; u.uDuo.value = 0; post.render(secrets.below.scene, camera, t, show.film, 0); u.uExposure.value = e; u.uDuo.value = duo; zoneShown = null;
+}
 let floors = null, elapsed = 0, slow = 0, frames = 0, lowered = false, raised = false;
 function frame() {
   const dt = Math.min(clock.getDelta(), .1), t = elapsed += dt;
@@ -848,11 +860,13 @@ function frame() {
   }
   if (fill && me.zone === 'lobby') setFill(false);
   const wide = fill ? 50 : me.fov; let close = .08;
+  const under = secrets.below; if (under.on || under.falling) { under.update(dt, mode === 'walk'); if (under.falling) camera.position.y -= under.drop; }
   if (camera.fov !== wide) { camera.fov = fill || Math.abs(camera.fov - wide) < .05 ? wide : damp(camera.fov, wide, 10, dt); camera.updateProjectionMatrix(); }
   if (fill) { const r = rooms[me.zone], s = r.screen, half = Math.tan(camera.fov * Math.PI / 360), d = Math.max(s.h / 2 / half, s.w / 2 / half / camera.aspect); camera.position.copy(r.group.localToWorld(lp.set(0, s.y, s.z + d))); camera.rotation.set(0, r.rot, 0); close = d - .3; }
   // Whatever stands between you and the film is cut away.
   if (camera.near !== close) { camera.near = close; camera.updateProjectionMatrix(); }
   camera.updateMatrixWorld();
+  if (under.on) return beneath(dt, t);
   look(); findWearer(); const tip = mode !== 'walk' ? null : gameLock ? null : me.seat ? (elapsed - (me.satAt ??= elapsed) < 6 ? 'Stand up' : null) : target?.label; if (!me.seat) me.satAt = undefined;
   if (mode === 'walk' && plea?.until > elapsed) prompt('G', `Take your hat off for ${plea.name}, or press N to keep it on`); else if (!tip && !gameLock && wearer && elapsed - Math.max(wearerAt, (me.satAt ?? -6) + 6) < 6) prompt('G', `Ask ${wearer.name} to take that hat off`); else prompt('F', tip);
   moveHand(dt); if (fill) hand.visible = false; for (const r of [foyer, rooms.drivein]) if (r.group.visible) for (const st of r.stations) st.update(dt, t, target?.station === st);
@@ -876,7 +890,7 @@ function frame() {
   foyer.outside.visible = me.zone === 'lobby'; lampUniforms.uOutside.value = +foyer.outside.visible; light(dt);
   // Marquees and doors belong to the lobby but the doors are also seen from inside.
   const ctx = { house, show: false, cam: null, steer: gameLock ? +keys.has('r') - +keys.has('l') : 0, sound: s => sfx.play(s), say: note, lock: actions.lock, score: actions.score };
-  foyer.update(dt, t, ctx); secrets.update(dt, t); post.finalMat.uniforms.uExposure.value *= secrets.dim;
+  foyer.update(dt, t, ctx); secrets.update(dt, t); post.finalMat.uniforms.uExposure.value *= secrets.dim * secrets.below.dim;
   for (const name of Object.keys(VENUES)) {
     const r = rooms[name], st = shows[name]; if (!r.group.visible) continue;
     drawSlide(name, t); r.group.worldToLocal(camLocal.copy(camera.position));
@@ -900,7 +914,7 @@ function frame() {
     if (!lite || frames % 2) { const sword = secrets.mine.visible; secrets.mine.visible = false; mirror.render(renderer, scene, camera); secrets.mine.visible = sword; } for (const m of floors) m.visible = true; hand.visible = !fill; if (g) g.visible = false;
   }
   post.render(scene, camera, t, show.film, me.zone !== 'lobby' && !fill && slides[me.zone].want === 'film' ? .5 : 0);
-  show.render(filmRoom === 'clip' || (!!filmRoom && rooms[filmRoom].group.visible));
+  show.render(filmRoom?.startsWith('clip') || (!!filmRoom && rooms[filmRoom].group.visible));
   // Lower the resolution in steps while this computer cannot keep up, and raise it again once if there is room. Long gaps are the browser pausing the page.
   if (document.visibilityState === 'visible' && mode === 'walk' && dt < .1 && pace === 60) {
     slow = dt > .028 ? Math.max(0, slow) + 1 : dt < .019 ? Math.min(0, slow) - 1 : slow * .98;

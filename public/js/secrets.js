@@ -13,9 +13,10 @@ export const SECRETS = [
   ['bike', '🚲', 'Late delivery', 'A bike rode past the moon.', 'In the lobby'],
   ['dance', '🕺', 'You pressed it', 'The poster told you not to.', 'In the lobby'],
   ['arcade', '🕹️', 'Extra butter', 'You put the old code into Popcorn Panic.', 'In the lobby'],
-  ['flux', '⚡', 'Great Scott', 'A parked car reached 88 and took the drive-in to 1955.', 'At Starlite'],
+  ['flux', '⚡', 'Home by yesterday', 'The Overtime reached 88 and took the drive-in to 1955.', 'At Starlite, in a car that is not always there'],
   ['ghost', '👻', 'Bad for business', 'A good honk chased the slime away from the snacks.', 'At Starlite'],
   ['duck', '🦆', 'The seventh stop', 'The ship took everybody to a planet that is not on the chart.', 'On Deck Nine'],
+  ['below', '🕳️', 'Not on the floor plan', 'You fell out of the building, followed the popcorn and found the way back.', 'In a cinema room'],
   ['duo', '💖', 'Double bill', 'Pink on one side, black and white on the other.', 'It takes two'],
 ];
 const KNOWN = new Set(SECRETS.map(s => s[0]));

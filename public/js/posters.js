@@ -37,6 +37,9 @@ export function dancer(g, t) {
   g.fillStyle = '#eec6a4'; g.beginPath(); g.ellipse(neck[0], neck[1] - 14, 12, 15, s * .12, 0, 7); g.fill(); g.fillStyle = '#a4512a'; g.beginPath(); g.ellipse(neck[0] + 1, neck[1] - 27, 14, 8, -.2 + s * .1, 0, 7); g.fill(); g.fillStyle = '#20242c'; for (const x of [-4, 4]) g.fillRect(neck[0] + x - 1, neck[1] - 15, 2.4, 2.4); line(1.6, '#8d4b3c', [neck[0] - 3, neck[1] - 6], [neck[0] + 4, neck[1] - 7]);
 }
 
+/** One long sock on a washing line. */
+const sock = g => { g.beginPath(); g.moveTo(226, 160); g.lineTo(366, 160); g.lineTo(384, 500); g.quadraticCurveTo(396, 556, 470, 572); g.quadraticCurveTo(560, 592, 552, 650); g.quadraticCurveTo(544, 690, 470, 688); g.lineTo(290, 680); g.quadraticCurveTo(206, 668, 214, 560); g.closePath(); };
+
 const ART = {
   worm(g, k) {
     k.sky('#2a0f0a', '#a33d12', '#f2a03c', '#ffd98a'); k.disc(560, 210, 62, '#fff1c8'); k.disc(660, 300, 26, '#ffe3a6');
@@ -81,6 +84,20 @@ const ART = {
     g.save(); g.translate(W / 2, 700); g.scale(3.1, 3.1); dancer(g, .35); g.restore();
     k.title("DON'T\nPRESS F", '900 140px Urbanist', '#fff', 850, 124); k.foot('We are not strangers to posters.');
   },
+  sock(g, k) {
+    k.sky('#0c0a1c', '#2a1c4a', '#5b2f57'); g.fillStyle = '#ffeec022'; g.beginPath(); g.moveTo(330, 0); g.lineTo(410, 0); g.lineTo(650, 720); g.lineTo(90, 720); g.fill(); g.fillStyle = '#160f2a'; g.fillRect(0, 690, W, H); g.fillStyle = '#ffe9b433'; g.beginPath(); g.ellipse(W / 2, 712, 290, 46, 0, 0, 7); g.fill();
+    g.strokeStyle = '#d9d2ea'; g.lineWidth = 5; g.beginPath(); g.moveTo(0, 118); g.quadraticCurveTo(W / 2, 176, W, 118); g.stroke(); g.fillStyle = '#c99a5b'; for (const x of [236, 330]) { g.beginPath(); g.roundRect(x, 126, 17, 62, 6); g.fill(); } g.strokeStyle = '#ffffff55'; g.lineWidth = 4; g.setLineDash([14, 13]);  g.setLineDash([]);
+    g.save(); g.beginPath(); sock(g); g.fillStyle = '#ff6f4e'; g.fill(); g.clip(); for (let i = 0; i < 11; i++) { g.fillStyle = i % 2 ? '#fff4dc' : '#ff6f4e'; g.fillRect(0, 160 + i * 40, W, 40); } g.fillStyle = '#2f9e96'; g.fillRect(200, 150, 190, 52); g.beginPath(); g.arc(258, 606, 74, 0, 7); g.arc(500, 640, 78, 0, 7); g.fill(); g.restore(); k.disc(300, 420, 15, '#fff'); k.disc(350, 420, 15, '#fff'); k.disc(303, 425, 7, '#1a1026'); k.disc(353, 425, 7, '#1a1026'); g.strokeStyle = '#1a1026'; g.lineWidth = 6; g.beginPath(); g.arc(327, 476, 20, 3.6, 5.8); g.stroke(); k.disc(292, 448, 7, '#8fd8ff');
+    k.title('SOCK 2', '900 160px Urbanist', '#fff', 868, 40); k.sub('The other one', '700 60px Urbanist', '#ffb59f', 944); k.foot('He went into the dryer as a pair.');
+  },
+  buffer(g, k) {
+    k.sky('#2b1140', '#a3315a', '#ff8a4c', '#ffd68a'); for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; g.strokeStyle = `rgba(255,255,255,${.12 + i / 11 * .88})`; g.lineWidth = 34; g.lineCap = 'round'; g.beginPath(); g.moveTo(W / 2 + Math.cos(a) * 104, 372 + Math.sin(a) * 104); g.lineTo(W / 2 + Math.cos(a) * 190, 372 + Math.sin(a) * 190); g.stroke(); }
+    g.fillStyle = '#7a2a3a'; g.beginPath(); g.moveTo(0, 520); for (const [x, y] of [[90, 520], [110, 440], [230, 436], [250, 530], [520, 540], [540, 470], [640, 466], [668, 520], [W, 524]]) g.lineTo(x, y); g.lineTo(W, H); g.lineTo(0, H); g.fill(); g.fillStyle = '#3a1226'; g.beginPath(); g.moveTo(0, 636); g.quadraticCurveTo(W / 2, 590, W, 640); g.lineTo(W, H); g.lineTo(0, H); g.fill();
+    g.strokeStyle = '#1d0915'; g.lineWidth = 30; g.beginPath(); g.moveTo(622, 660); g.lineTo(622, 470); g.moveTo(622, 580); g.lineTo(568, 580); g.lineTo(568, 520); g.moveTo(622, 550); g.lineTo(676, 550); g.lineTo(676, 500); g.stroke();
+    g.fillStyle = '#1d0915'; g.beginPath(); g.ellipse(300, 478, 66, 13, 0, 0, 7); g.roundRect(268, 436, 64, 42, 14); g.fill(); k.disc(300, 496, 25, '#1d0915'); g.beginPath(); g.moveTo(262, 520); g.lineTo(338, 520); g.lineTo(352, 624); g.lineTo(248, 624); g.fill(); g.lineWidth = 20; g.beginPath(); g.moveTo(280, 610); g.lineTo(266, 706); g.moveTo(320, 610); g.lineTo(334, 706); g.moveTo(264, 536); g.lineTo(234, 590); g.lineTo(262, 610); g.moveTo(336, 536); g.lineTo(366, 590); g.lineTo(338, 610); g.stroke();
+    g.fillStyle = '#ffffff44'; g.beginPath(); g.roundRect(80, 762, 580, 16, 8); g.fill(); g.fillStyle = '#ff4a3d'; g.beginPath(); g.roundRect(80, 762, 548, 16, 8); g.fill(); k.disc(628, 770, 17, '#ff4a3d');
+    k.title('BUFFERING', '900 124px Urbanist', '#fff', 900, 40); k.sub('A very slow western', '700 50px Urbanist', '#ffd68a', 962); k.foot('99% finished. It has been 99% for years.');
+  },
   shark(g, k) {
     k.sky('#bfe6f5', '#5fb4d6', '#0d5f8c', '#04203a'); g.fillStyle = '#e9f7fc'; g.fillRect(0, 288, W, 6); g.fillStyle = '#c8452f'; g.beginPath(); g.moveTo(310, 262); g.lineTo(430, 262); g.lineTo(412, 294); g.lineTo(328, 294); g.fill(); g.fillStyle = '#fff'; g.fillRect(352, 236, 30, 26); k.disc(396, 250, 9, '#e8b792');
     g.fillStyle = '#5d6f7c'; g.beginPath(); g.moveTo(370, 380); g.bezierCurveTo(520, 480, 640, 700, 660, H); g.lineTo(80, H); g.bezierCurveTo(100, 700, 220, 480, 370, 380); g.fill(); g.fillStyle = '#eef3f5'; g.beginPath(); g.moveTo(370, 560); g.bezierCurveTo(480, 600, 540, 760, 550, H); g.lineTo(190, H); g.bezierCurveTo(200, 760, 260, 600, 370, 560); g.fill();
@@ -88,7 +105,9 @@ const ART = {
     k.title('BIGGER\nSCREEN', '900 150px Urbanist', '#fff', 850, 132); k.foot("You're going to need one. Room 1 has it.");
   },
 };
-export const COMING = Object.keys(ART).filter(k => k !== 'dance');
+/** These hang in a row around the corner, next to what is on in room 1. */
+export const ROW = ['sock', 'dance', 'buffer'];
+export const COMING = Object.keys(ART).filter(k => !ROW.includes(k));
 export const fakePoster = kind => canvasTex(W, H, g => {
   const k = {
     sky: (...c) => { const s = g.createLinearGradient(0, 0, 0, H); c.forEach((q, i) => s.addColorStop(i / (c.length - 1), q)); g.fillStyle = s; g.fillRect(0, 0, W, H); },
