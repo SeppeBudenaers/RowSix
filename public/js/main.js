@@ -755,6 +755,7 @@ function light(dt) {
   for (const q of [foyer, other]) if (q) { const e = q === foyer ? 1 : .012 + .988 * h(q) ** 1.5 + (q === r ? filmLight * .05 : 0), n = q.pulse ? .1 : q.outdoors ? Math.max(.35, e) : e; if (q.envNow !== n) { q.envNow = n; for (const m of q.mats) m.envMapIntensity = n; } }
   scene.environmentIntensity = r.envNow ?? 1; post.finalMat.uniforms.uExposure.value = (EXPOSURE[me.zone] || 1) * ramp;
 }
+const CORNERS = [['starship', 'drivein'], ['imax', 'palace']];
 const EXPOSURE = { lobby: 1, imax: 1, palace: 1, starship: 1, drivein: 1 };
 
 const names = new Map();
@@ -765,7 +766,7 @@ function board() {
 }
 
 const camLocal = new THREE.Vector3(), clock = new THREE.Clock();
-let elapsed = 0, slow = 0, frames = 0, lowered = false, raised = false;
+let floors = null, elapsed = 0, slow = 0, frames = 0, lowered = false, raised = false;
 function frame() {
   const dt = Math.min(clock.getDelta(), .1), t = elapsed += dt;
   walk(dt);
@@ -793,6 +794,11 @@ function frame() {
     const door = foyer.doors[name], out = name !== 'lobby';
     r.group.visible = name === me.zone || (out ? me.zone === 'lobby' && door.open > .01 : foyer.doors[me.zone]?.open > .01);
   }
+  // These rooms overlap at their corners, which nobody can see until both doors are open. The nearest door wins, the other one shuts.
+  if (me.zone === 'lobby') for (const pair of CORNERS) if (pair.every(n => rooms[n].group.visible)) {
+    const far = n => Math.hypot(foyer.doors[n].x - me.pos.x, foyer.doors[n].z - me.pos.z), [a, b] = pair, keep = far(a) < far(b) ? a : b, lose = keep === a ? b : a;
+    rooms[lose].group.visible = false; const d = foyer.doors[lose]; d.until = 0;
+  }
   for (const [id, d] of Object.entries(foyer.doors)) d.both.visible = me.zone === 'lobby' || me.zone === id;
   foyer.outside.visible = me.zone === 'lobby'; lampUniforms.uOutside.value = +foyer.outside.visible; light(dt);
   // Marquees and doors belong to the lobby but the doors are also seen from inside.
@@ -814,9 +820,9 @@ function frame() {
   renderer.shadowMap.needsUpdate = frames % 2 === 0;
   const wet = !low && rooms[me.zone].mirror; mirror.uniforms.uMirrorOn.value = wet ? 1 : 0;
   if (wet) {
-    const r = rooms[me.zone], g = r.ghost, film = g && slides[me.zone].want === 'film'; r.floorMesh ??= r.group.children.filter(m => m.material === wet); for (const m of r.floorMesh) m.visible = false; hand.visible = false;
+    const r = rooms[me.zone], g = r.ghost, film = g && slides[me.zone].want === 'film'; floors ??= Object.values(rooms).flatMap(q => q.mirror ? q.group.children.filter(m => m.material === q.mirror) : []); for (const m of floors) m.visible = false; hand.visible = false;
     if (film) { g.visible = true; g.material.uniforms.t.value = show.film; g.material.uniforms.k.value = 1.6; }
-    if (!lite || frames % 2) mirror.render(renderer, scene, camera); for (const m of r.floorMesh) m.visible = true; hand.visible = !fill; if (g) g.visible = false;
+    if (!lite || frames % 2) mirror.render(renderer, scene, camera); for (const m of floors) m.visible = true; hand.visible = !fill; if (g) g.visible = false;
   }
   post.render(scene, camera, t, show.film, me.zone !== 'lobby' && !fill && slides[me.zone].want === 'film' ? .5 : 0);
   show.render(!!filmRoom && rooms[filmRoom].group.visible);

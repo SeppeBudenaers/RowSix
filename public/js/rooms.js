@@ -248,7 +248,7 @@ function drape(w, h, folds, depth) {
 export function drivein() {
   const W = 34, D = 47, { r, b, group, house } = room('drivein', W, D, { w: 20, h: 11.25, y: 8.1, z: -44 }, V(0, 4.6, -1.05), { floor: () => 0, outdoors: true, hard: true, haze: .5 });
   const stucco = mats.plaster(0xb8a88e), wood = mats.wood(0x5a4028), steel = mats.metal(0x8d9299, .42), white = mat(0xe2dccf, .55), pink = house.lamp(0xff3585, 6, .55), teal = house.lamp(0x2fe0cc, 5, .55), warm = house.lamp(0xffbe6a, 8, .3);
-  r.wet = mats.asphalt(); b.box(mats.grass(), 160, .1, 160, 0, -.2, -40).box(r.wet, W - .4, .1, D - 6, 0, -.1, -D / 2 + 3 - .02);
+  r.wet = mats.asphalt(); b.box(mats.grass(), 160, .1, 120, 0, -.2, -60.3).box(r.wet, W - .4, .1, D - 6, 0, -.1, -D / 2 + 3 - .02);
   const line = mat(0xb9b39c, .85); for (const z of [-13, -21, -29]) for (let i = -2; i <= 2; i++) b.box(line, .1, .006, 5, i * 6.5, .001, z);
   exitFrame(r, b, white); doorWall(b, stucco, W, 0, 7, -.16); b.box(white, W + .2, .28, .7, 0, 6.95, -.35).box(white, 4.4, .16, 1.5, 0, 2.95, -.95).box(teal, 4.42, .05, .03, 0, 3.0, -1.71);
   b.box(stucco, 3.2, 1.6, .5, 0, 3.75, -.5).box(mat(0x030303, .2), 1.4, .62, .1, 0, 4.3, -.78);
@@ -288,7 +288,7 @@ export function drivein() {
   for (const [x, z] of [[-26, -8], [-26, -34]]) r.lamps.push(lamp(x, 34, z, 0x9db8ff, 420, { to: [0, 0, z - 4], cone: [40, 70], reach: 95, kind: 'moon' }));
   // Festoon lights and trees.
   const bulbs = []; for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { b.cyl(wood, .07, .1, 5, s * 16.3, 0, -5 - i * 12, { seg: 10 }); r.lamps.push(lamp(s * 15.6, 4, -11 - i * 10, 0xffb25c, 15, { reach: 13 })); if (i < 3) for (let k = 0; k <= 18; k++) { const t = k / 18; bulbs.push({ x: s * 16.3, y: 4.85 - Math.sin(t * Math.PI) * 1.1, z: -5 - (i + t) * 12 }); } }
-  group.add(instanced(new THREE.SphereGeometry(.05, 10, 8), warm, bulbs, false)); trees(group, 110, i => { const s = i % 3; return { x: s === 2 ? -44 + rand() * 88 : (s ? 1 : -1) * (20.5 + rand() * 20), y: -.2, z: s === 2 ? -52 - rand() * 18 : 2 - rand() * 62, s: .75 + rand() * .75, ry: rand() * 6 }; });
+  group.add(instanced(new THREE.SphereGeometry(.05, 10, 8), warm, bulbs, false)); trees(group, 110, i => { const s = i % 3; return { x: s === 2 ? -44 + rand() * 88 : (s ? 1 : -1) * (20.5 + rand() * 20), y: -.2, z: s === 2 ? -52 - rand() * 18 : -5 - rand() * 55, s: .75 + rand() * .75, ry: rand() * 6 }; });
   b.flush();
   const sky = nightSky(); sky.position.set(0, 0, -20); group.add(sky);
   r.update = (dt, t, c) => { house.set(c.house, Math.sin(t * 41) * Math.sin(t * 1.3) > .97 ? .6 : 1); sky.material.uniforms.uT.value = t; };
