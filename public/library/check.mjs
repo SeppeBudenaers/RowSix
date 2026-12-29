@@ -26,6 +26,7 @@ for (const f of ['level.json', ...list('designs/').map(f => 'designs/' + f)]) {
       items++; if (seen.has(i.id)) say(`${f}: two things are called ${i.id}`); seen.add(i.id); if (!/^[a-z0-9-]{1,40}$/.test(i.id)) say(`${f}: the id ${i.id} may only have a-z, 0-9 and -`); if (!ZONES.includes(i.zone)) say(`${f}: ${i.id} is in ${i.zone}, which is not one of ${ZONES.join(', ')}`); if (![i.at, i.turn].every(v => v?.length === 3 && v.every(Number.isFinite))) say(`${f}: ${i.id} needs at and turn, three numbers each`);
       if (i.set?.models !== undefined) for (const k of String(i.set.models).split(',')) if (!/^fixed-drivein-car-\d+$/.test(i.id) || !CARS.includes(k)) say(`${f}: ${i.id} cannot have ${k}; a parking place takes ${CARS.join(', ')}`);
       if (i.id.startsWith('fixed-')) continue;
+      if (/^fixed-/.test(i.model)) continue;
       if (!names.has(i.model)) say(`${f}: ${i.id} uses ${i.model}, which is not in models`);
       if (models[i.model]) try { expand(models[i.model], i.set); } catch (e) { say(`${f}: ${i.id}: ${e.message}`); }
       if (i.set?.picture && !pictures.has(i.set.picture)) say(`${f}: ${i.id} uses a missing picture, ${i.set.picture}`);

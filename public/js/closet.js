@@ -56,7 +56,7 @@ export function closet(room, group, b, x, z, face) {
   room.props.closet = play => swing(play);
   room.interact.push({ x: x + s * .1, y: 1.2, z: z + c * .1, box: [.8, 1.6, .8], reach: 2.6, label: () => 'Knock on the closet door', act: q => { q.prop('closet'); q.say(LINES[line++ % LINES.length]); } });
   /** Somebody laughed. When the canister is full the door opens by itself and the lights go up. */
-  const away = () => g.parent?.parent?.visible === false; // hidden in the level editor
+  const away = () => g.parent?.parent?.visible === false && !room.pieces.find(p => p.id === 'fixed-closet')?.copies; // hidden in the level editor
   room.laugh = play => { if (away() || ++laughs < FULL) return play('pop'); laughs = FULL; seen = performance.now(); play('power'); setTimeout(() => { if (!away()) swing(play); laughs = 0; }, 1300); };
   return (dt, t) => {
     const now = performance.now(), want = now < until ? 1 : 0; open += (want - open) * Math.min(1, dt * 4); if (Math.abs(want - open) < .002) open = want;

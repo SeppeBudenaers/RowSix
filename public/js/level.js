@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Builder, mat, mats, neon, halo, cushion, seatParts, canvasTex, instanced, lean } from './kit.js';
 import { lamp } from './lamps.js';
 import { expand, defaults } from './recipe.js';
+import { offer } from './items.js';
 import { PLATE, STAIRS, holes, fitting, outline, cuts, within, openings } from './plan.js';
 
 const RAD = Math.PI / 180, V = (...p) => new THREE.Vector3(...p);
@@ -151,11 +152,31 @@ export class Level {
   async read() { const a = await fetch('api/library'); if (!a.ok) throw new Error('RowSix has to be restarted once for the level editor'); const l = await a.json(); this.ok = true; this.can = l.edit; const old = this.lib; this.lib = l; for (const p of l.problems) console.warn('Library:', p); return old; }
   /** After the rooms are built: remembers what is always there, and places the level. */
   open() {
-    for (const r of Object.values(this.rooms)) { const mine = k => new Set((r.pieces || []).flatMap(p => p[k])), rest = (l, k) => { const m = mine(k); return m.size ? l.filter(x => !m.has(x)) : l; }; r.always = { lamps: rest(r.lamps, 'lamps'), seats: rest(r.seats, 'seats'), interact: rest(r.interact, 'interact'), colliders: rest(r.colliders, 'solids') }; r.placed = { floors: [] }; for (const p of r.pieces || []) { p.zone = r.name; for (const s of p.seats) s.yaw ??= r.rot || 0; p.home = { at: p.at, turn: p.turn }; p.undo = matrixOf(p).invert(); this.fixed.set(p.id, p); this.things.set(p.id, { fixed: true, floors: [], spins: [], ...p }); } }
+    for (const r of Object.values(this.rooms)) { const mine = k => new Set((r.pieces || []).flatMap(p => p[k])), rest = (l, k) => { const m = mine(k); return m.size ? l.filter(x => !m.has(x)) : l; }; r.always = { lamps: rest(r.lamps, 'lamps'), seats: rest(r.seats, 'seats'), interact: rest(r.interact, 'interact'), colliders: rest(r.colliders, 'solids') }; r.always.stations = r.stations || []; r.placed = { floors: [] }; for (const p of r.pieces || []) { p.zone = r.name; for (const s of p.seats) s.yaw ??= r.rot || 0; for (const s of p.seats) s.was ??= { x: s.x, y: s.y, z: s.z, yaw: s.yaw, exit: s.exit }; p.home = { at: p.at, turn: p.turn }; p.undo = matrixOf(p).invert(); this.fixed.set(p.id, p); this.things.set(p.id, { fixed: true, floors: [], spins: [], ...p }); } }
     for (const i of this.lib.items) this.put(i, true); for (const r of Object.values(this.rooms)) this.settle(r.name);
   }
+  /** The piece of the building behind an id, also behind a copy that has settings of its own. */
+  piece(id) { return this.fixed.get(id) || this.things.get(id)?.own; }
+  /** Whether there can be more than one. A route, or a thing that only an Easter egg brings out, stays where the egg looks for it. */
+  copies(id) { const f = this.fixed.get(id); return !!f && !f.route && !/roll$|ducks|overtime|slime|clock-tower|banner-1955|pennants/.test(id); }
+  /** What the library offers from the building: one of each kind, by room. */
+  offers() {
+    const out = new Map(), seen = new Set(); for (const f of this.fixed.values()) { if (!this.copies(f.id) || f.shy || f.shell && !/column|sign|banner|ticket-wall/.test(f.id)) continue; const key = f.zone + f.name.replace(/^Row .*/, 'Row').replace(/,? (left|right)$|, (low|high)|\d+/g, ''); if (seen.has(key)) continue; seen.add(key); if (!out.has(f.zone)) out.set(f.zone, []); out.get(f.zone).push(f); } return out;
+  }
+  /** Only the looks of a piece, for its little picture. */
+  portrait(f) { const g = f.group.clone(true), own = new Map(); g.visible = true; g.position.set(0, 0, 0); g.rotation.set(0, 0, 0); g.scale.set(1, 1, 1); for (const c of g.children) c.visible = true; g.traverse(o => { if (o.material?.isMeshStandardMaterial) { if (!own.has(o.material)) own.set(o.material, o.material.clone()); o.material = own.get(o.material); } }); return g; }
+  /** Another one of something that belongs to the building. It shares its shapes, and everything that moves there moves here too. */
+  twin(f, item, r) {
+    const t = { twin: f, floors: [], spins: [], loads: [], leaves: [], shell: f.shell, lid: f.lid, about: f.about };
+    if (f.fresh) { const own = f.fresh(item.id, item.zone, item.set); return Object.assign(t, own, { own, twin: { zone: f.zone } }); }
+    const map = new Map(), pair = (a, b) => { map.set(a, b); a.children.forEach((c, i) => pair(c, b.children[i])); }, group = f.group.clone(true); pair(f.group, group); group.visible = true; for (const c of group.children) c.visible = true;
+    for (const [a, b] of map) if (a.isInstancedMesh) { b.instanceMatrix = a.instanceMatrix; b.instanceColor = a.instanceColor; }
+    if (f.zone !== item.zone) { const other = new Map(); for (const b of map.values()) if (b.material?.isMeshStandardMaterial && !Object.hasOwn(b.material, 'onBeforeCompile')) { if (!other.has(b.material)) other.set(b.material, b.material.clone()); b.material = other.get(b.material); } }
+    const stations = [], interact = f.interact.filter(n => !n.pad).map(n => { if (!n.station?.twin) return n; const st = n.station.twin(map.get(n.station.root)), { station, act, label, ...place } = n; stations.push(st); n.station.root.traverse(o => { if (o !== n.station.root) map.delete(o); }); return offer(st, place); });
+    map.delete(f.group); return Object.assign(t, { group, stations, interact, lamps: f.lamps, solids: f.solids, seats: f.seats, pairs: [...map].map(([a, b]) => [a, b, b.parent === group]) });
+  }
   model(id) { const m = this.lib.models[id]; return m?.file ? { name: id.replace(/-/g, ' '), group: 'Your models', on: 'floor', ...m, options: { solid: { name: 'You bump into it', is: true } }, parts: [] } : m; }
-  nameOf(i) { return i.name || this.fixed.get(i.id)?.name || this.model(i.model)?.name || i.model; }
+  nameOf(i) { return i.name || (this.fixed.get(i.id) || this.fixed.get(i.model))?.name || this.model(i.model)?.name || i.model; }
   /** Places a thing, or changes it. The shapes are only made again if they have to be. */
   put(item, quiet) {
     const t = this.things.get(item.id), r = this.rooms[item.zone]; if (!r) return;
@@ -163,10 +184,11 @@ export class Level {
     const key = this.keyOf(item); let zone = null;
     if (t && t.key === key) this.move(t, item); else {
       if (t) { zone = t.zone; this.drop(t); }
-      const m = this.model(item.model); let n;
-      if (m?.file) { n = { group: new THREE.Group(), lamps: [], seats: [], solids: [], floors: [], spins: [], loads: [] }; n.loads.push(sculpture(m.file, this.lib.when[m.file], item.zone).then(({ group, size }) => { if (this.things.get(item.id) !== n) return; n.group.add(group); group.traverse(o => { if (o.isMesh) for (const k of [o.material].flat()) belongs(k, r); }); if (item.set?.solid !== false) n.solids.push({ x0: -size.x / 2, x1: size.x / 2, z0: -size.z / 2, z1: size.z / 2, y0: 0, y1: size.y }); this.settle(item.zone); }, e => { this.say?.(`${m.file} could not be shown: ${e.message}`); })); }
+      const m = this.model(item.model), f = this.fixed.get(item.model); let n;
+      if (f) n = this.twin(f, item, r);
+      else if (m?.file) { n = { group: new THREE.Group(), lamps: [], seats: [], solids: [], floors: [], spins: [], loads: [] }; n.loads.push(sculpture(m.file, this.lib.when[m.file], item.zone).then(({ group, size }) => { if (this.things.get(item.id) !== n) return; n.group.add(group); group.traverse(o => { if (o.isMesh) for (const k of [o.material].flat()) belongs(k, r); }); if (item.set?.solid !== false) n.solids.push({ x0: -size.x / 2, x1: size.x / 2, z0: -size.z / 2, z1: size.z / 2, y0: 0, y1: size.y }); this.settle(item.zone); }, e => { this.say?.(`${m.file} could not be shown: ${e.message}`); })); }
       else try { n = build(m || LOST, m ? this.whole(item) : {}, item.zone, this.lib); } catch (e) { console.warn(item.model, e.message); this.say?.(`${this.nameOf(item)}: ${e.message}`); n = build(LOST, {}, item.zone, this.lib); }
-      Object.assign(n, { id: item.id, zone: item.zone, key }); this.things.set(item.id, n); r.group.add(n.group); n.group.traverse(o => { o.userData.thing = item.id; if (o.material) belongs(o.material, r); }); this.move(n, item);
+      Object.assign(n, { id: item.id, zone: item.zone, key }); this.things.set(item.id, n); r.group.add(n.group); n.group.traverse(o => { o.userData.thing = item.id; if (o.material && (!f || f.zone !== item.zone)) for (const k of [o.material].flat()) belongs(k, r); }); this.move(n, item);
     }
     this.items.set(item.id, item); if (!quiet) { this.settle(item.zone); if (zone && zone !== item.zone) this.settle(zone); }
   }
@@ -176,21 +198,23 @@ export class Level {
   /** Changes when the model or the picture itself was changed on disk. */
   stamp(i) { const m = this.lib.models[i.model], set = { ...(m && !m.file ? defaults(m) : {}), ...i.set }; return [m?.file ? this.lib.when[m.file] : this.lib.when[i.model + '.json'], ...Object.values(set).map(v => this.lib.when[v]).filter(Boolean)]; }
   move(t, i) { t.group.position.set(...i.at); t.group.rotation.set(...i.turn.map(v => v * RAD), 'YXZ'); t.group.scale.set(...(i.size || [1, 1, 1])); t.group.updateMatrix(); }
-  drop(t) { discard(t.group); this.things.delete(t.id); }
+  drop(t) { t.own?.end(); if (t.twin) t.group.removeFromParent(); else discard(t.group); this.things.delete(t.id); }
   remove(id, quiet) { const t = this.things.get(id), i = this.items.get(id); this.items.delete(id); if (!t) return; if (t.fixed) { const f = this.fixed.get(id); f.tune?.(); this.move(t, f.home); t.group.visible = true; } else this.drop(t); if (!quiet) this.settle(t.zone || i.zone); }
   /** The files changed: shows the level as it is there now. */
   async again() { const was = this.lib; await this.read(); const now = new Set(this.lib.items.map(i => i.id)); for (const id of [...this.items.keys()]) if (!now.has(id)) this.remove(id, true); for (const i of this.lib.items) this.put(i, true); for (const r of Object.values(this.rooms)) this.settle(r.name); return JSON.stringify(was.room) !== JSON.stringify(this.lib.room); }
 
   /** Works out for one room where everything ended up: seats, lamps, walls, floors, and what F does. */
   settle(zone) {
-    const r = this.rooms[zone]; r.before?.(); for (const t of [...this.things.values()]) { const i = t.zone === zone && this.items.get(t.id); if (i?.model === PLATE && t.key !== this.keyOf(i)) this.put(i, true); } const add = { lamps: [], seats: [], interact: [], colliders: [], floors: [] }; r.group.updateMatrixWorld(true); if (zone === 'lobby') r.dancer = null;
+    const r = this.rooms[zone]; r.before?.(); for (const t of [...this.things.values()]) { const i = t.zone === zone && this.items.get(t.id); if (i?.model === PLATE && t.key !== this.keyOf(i)) this.put(i, true); } const add = { lamps: [], seats: [], interact: [], colliders: [], floors: [], stations: [] }; r.group.updateMatrixWorld(true); if (zone === 'lobby') r.dancer = null;
+    for (const p of r.pieces || []) p.copies = 0; for (const t of this.things.values()) if (t.twin?.id && t.zone === zone && t.group.visible) t.twin.copies = 1;
     for (const t of this.things.values()) {
-      if (t.zone !== zone || !t.group.visible) continue; const i = this.items.get(t.id) || t, f = this.fixed.get(t.id), at = matrixOf(i.at ? i : f.home); if (f) at.multiply(f.undo);
+      if (t.zone !== zone || !t.group.visible) continue; const i = this.items.get(t.id) || t, f = this.fixed.get(t.id), at = matrixOf(i.at ? i : f.home); if (f || t.twin?.undo) at.multiply((f || t.twin).undo); if (t.stations) add.stations.push(...t.stations);
       const spot = (x, y, z) => V(x, y, z).applyMatrix4(at), e = at.elements, yaw = Math.atan2(e[8], e[10]);
       // A lamp of the building may change by itself, such as the one of the closet; its copy here follows it.
-      for (const l of t.lamps) { const p = spot(...l.p), to = spot(l.p[0] + l.d[0], l.p[1] + l.d[1], l.p[2] + l.d[2]).sub(p); add.lamps.push(f ? Object.assign(Object.create(l), { p: p.toArray(), d: to.toArray() }) : { ...l, p: p.toArray(), d: to.toArray() }); }
+      for (const l of t.lamps) { const p = spot(...l.p), to = spot(l.p[0] + l.d[0], l.p[1] + l.d[1], l.p[2] + l.d[2]).sub(p); add.lamps.push(f || t.twin ? Object.assign(Object.create(l), { p: p.toArray(), d: to.toArray() }) : { ...l, p: p.toArray(), d: to.toArray() }); }
       t.seats.forEach((s, k) => {
         if (f) { if (!s.was) s.was = { x: s.x, y: s.y, z: s.z, yaw: s.yaw, exit: s.exit }; const w = s.was, p = spot(w.x, w.y, w.z), q = spot(w.exit.x, 0, w.exit.z); Object.assign(s, { x: p.x, y: p.y, z: p.z, yaw: w.yaw + yaw, exit: { x: q.x, z: q.z } }); s.world = r.group.localToWorld(p); add.seats.push(s); return; }
+        if (t.twin) { const w = s.was || s, p = spot(w.x, w.y, w.z), q = spot(w.exit.x, 0, w.exit.z); add.seats.push({ ...s, id: `${zone}:${t.id}-${k}`, x: p.x, y: p.y, z: p.z, yaw: w.yaw - this.rooms[t.twin.zone].group.rotation.y + r.group.rotation.y + yaw, exit: { x: q.x, z: q.z }, world: r.group.localToWorld(p.clone()) }); return; }
         const p = spot(...s.p), turn = yaw + s.turn, q = V(Math.sin(turn), 0, Math.cos(turn)).multiplyScalar(.78).add(p);
         add.seats.push({ x: p.x, y: p.y, z: p.z, id: `${zone}:${t.id}-${k}`, label: s.chair ? `seat ${k + 1}` : `the ${this.nameOf(i).toLowerCase()}`, on: s.chair ? 'in' : 'on', eye: 1.18, exit: { x: q.x, z: q.z }, yaw: r.group.rotation.y + turn + Math.PI, world: r.group.localToWorld(p.clone()) });
       });
@@ -204,7 +228,7 @@ export class Level {
       // The poster that starts the dance still does, wherever it hangs.
       if (zone === 'lobby' && i.set?.picture === 'dont-press-f.svg') r.dancer = spot(0, -.4, .1);
     }
-    r.seats = [...r.always.seats, ...add.seats]; r.interact = [...r.always.interact, ...add.interact]; r.solid = [...r.always.colliders, ...add.colliders]; r.placed.floors = add.floors;
+    r.seats = [...r.always.seats, ...add.seats]; r.interact = [...r.always.interact, ...add.interact]; r.solid = [...r.always.colliders, ...add.colliders]; r.placed.floors = add.floors; r.stations = [...r.always.stations, ...add.stations];
     if (add.lamps.length || r.lamps !== r.always.lamps) { const key = JSON.stringify(add.lamps); if (key !== r.lampKey) { r.lampKey = key; r.lamps = [...r.always.lamps, ...add.lamps]; r.lampMap?.t.dispose(); r.lampMap = null; r.relit = true; } }
     this.changed?.(zone);
   }
@@ -216,7 +240,9 @@ export class Level {
   /** `people` are the places where somebody stands: a drawn door opens for them. */
   update(dt, people = []) {
     for (const t of this.things.values()) {
-      if (!t.spins?.length && !t.leaves?.length || !this.rooms[t.zone].group.visible) continue; for (const [g, v] of t.spins) g.rotation.y += v * RAD * dt;
+      if (!t.spins?.length && !t.leaves?.length && !t.pairs || !this.rooms[t.zone].group.visible) continue;
+      for (const [a, c, first] of t.pairs || []) { c.position.copy(a.position); c.quaternion.copy(a.quaternion); c.scale.copy(a.scale); if (!first) c.visible = a.visible; if (a.isInstancedMesh) c.count = a.count; }
+      for (const [g, v] of t.spins) g.rotation.y += v * RAD * dt;
       for (const l of t.leaves || []) { t.group.localToWorld(P.set(...l.mid)); const near = people.some(p => Math.abs(p.y + 1 - P.y) < 1.2 && Math.hypot(p.x - P.x, p.z - P.z) < 1.7); l.open += ((near ? 1 : 0) - l.open) * Math.min(1, dt * 6); if (l.open < .001) l.open = 0; l.g.rotation.y = l.s * l.open * 1.5; }
     }
   }

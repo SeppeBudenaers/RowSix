@@ -1,7 +1,7 @@
 // IMAX, The Palace and Starlite; Deck Nine is in starship.js. Each is built in its own coordinates: you enter at the
 // origin and face -z, the screen hangs at the far end, the projector is above the door.
 import * as THREE from 'three';
-import { Builder, mat, mats, neon, glowMat, textTex, canvasTex, plane, halo, seatParts, strip, cushion, instanced, pieces, hung, movable, rand, luck } from './kit.js';
+import { SHELL, SHY, LID, Builder, mat, mats, neon, glowMat, textTex, canvasTex, plane, halo, seatParts, strip, cushion, instanced, pieces, hung, movable, rand, luck } from './kit.js';
 import { lamp } from './lamps.js';
 import { station } from './items.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -41,6 +41,9 @@ export function doorWall(b, material, width, y0, y1, z, t = 0.28, solid = true) 
   b.box(material, DOOR.w, y1 - DOOR.h, t, 0, DOOR.h, z);
   if (y0 < 0) b.box(material, DOOR.w, -y0 - .03, t, 0, y0, z);
 }
+
+/** What keeps you inside a hall at its sides: just behind the wall, so that hiding the wall does not let you walk away. */
+const edge = (b, s, W, D) => b.solid(Math.min(s * (W / 2 + .3), s * (W / 2 + .5)), Math.max(s * (W / 2 + .3), s * (W / 2 + .5)), -D, 0);
 
 /** A run of moulding: a 2D profile [x out from the wall, y] pulled along z. */
 function moulding(b, material, points, x, y, z0, z1, side) {
@@ -109,14 +112,14 @@ export function imax() {
   const blue = 0x2f6bff, led = house.lamp(blue, 5, .3), thin = neon(blue, 1.7);
   const m = { wall: mats.fabric(0x363b4c, 1.2), carpet: mats.carpet(0x30364a, 0x5a6fb0, .12), cloth: mats.upholstery(0x5a5f6c), frame: mat(0x101114, .55), metal: mat(0x2a2c30, .35, .8), trim: mats.metal(0x2b2d33, .4), ceiling: mats.ceiling(0x2a2c33) };
   // Stands.
-  b.box(m.carpet, W, .3, -z0, 0, -.3, z0 / 2);
+  const stands = piece.open('stands', 'Stands', 0, 0, 0, SHY); b.box(m.carpet, W, .3, -z0, 0, -.3, z0 / 2);
   const nose = [];
   for (let i = 0; i < rows; i++) {
     const zc = z0 - i * pitch - pitch / 2, y = -rise * (i + 1); b.box(m.carpet, W, .7, pitch, 0, y - .7, zc);
     for (const [x, w] of [[0, 2.04], [-11.2, 1.6], [11.2, 1.6]]) { b.box(m.carpet, w, rise / 2, .5, x, y, z0 - i * pitch - .25); for (const [dy, dz] of [[rise / 2, .5], [0, pitch]]) nose.push({ x, y: y + dy + .004, z: z0 - i * pitch - dz + .012, w }); }
   }
   for (const n of nose) b.box(thin, n.w - .1, .008, .02, n.x, n.y, n.z);
-  b.box(m.carpet, W, .3, D + z0 - rows * pitch, 0, low - .3, (z0 - rows * pitch - D) / 2);
+  b.box(m.carpet, W, .3, D + z0 - rows * pitch, 0, low - .3, (z0 - rows * pitch - D) / 2); stands();
   // Rows of seats.
   const spots = [];
   for (let i = 0; i < rows; i++) {
@@ -126,24 +129,26 @@ export function imax() {
   spots.sort((a, c) => a.row - c.row || a.col - c.col); seating(r, piece, 'modern', spots, m, .7, (row, s, y, z) => b.solid(s < 0 ? -10.35 : 1.08, s < 0 ? -1.08 : 10.35, z - .3, z + .4, y, y + 1.2));
   // Shell.
   for (const s of [-1, 1]) {
-    b.box(m.wall, .3, top - low, D, s * (W / 2 + .15), low, -D / 2, { solid: true });
+    // What keeps you inside stays, also when the wall itself is hidden or somewhere else.
+    edge(b, s, W, D); const w = s < 0 ? 'left' : 'right', wall = piece.open('wall-' + w, `Wall, ${w}`, s * (W / 2 + .15), -D / 2, 0, SHELL); b.solid(s * (W / 2 + .15) - .15, s * (W / 2 + .15) + .15, -D, 0, low, top);
+    b.box(m.wall, .3, top - low, D, s * (W / 2 + .15), low, -D / 2);
     // A line of light follows the stands down to the screen.
     const run = rows * pitch, x = s * (W / 2 - .05), line = [[-.3, 1.4], [z0, 1.4], [z0 - run, 1.4 - rows * rise], [-D + .95, 1.4 - rows * rise]];
     strip(b, m.trim, line, x, .1, .16); strip(b, led, line, x - s * .055, .03, .035);
+    for (let i = 0; i < 5; i++) r.lamps.push(lamp(s * 11.4, 1.3 - i * 1.05, -3 - i * 4.4, blue, 1.7, { reach: 5, kind: 'accent' }));
+    for (let i = 0; i < 6; i++) r.lamps.push(lamp(s * 11, 8.3, -2.6 - i * 4.4, 0xffd9b0, 16, { to: [s * 12, 2, -2.6 - i * 4.4], cone: [16, 40], reach: 14 })); wall();
     for (let i = 0; i < 6; i++) piece(`speaker-${i + 1}-${s < 0 ? 'left' : 'right'}`, 'Wall speaker', s * W / 2, -4 - i * 4.2, -s * Math.PI / 2, () => speaker(b, m.frame, m.metal, s * (W / 2 - .26), 6.75 - i * .1, -4 - i * 4.2, -s * Math.PI / 2), { y: 6.75 - i * .1, on: 'wall' });
     // Outline lettering across the wall.
     const sign = canvasTex(2048, 640, g => { g.font = '800 500px Urbanist'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.letterSpacing = '26px'; g.lineWidth = 11; g.lineJoin = 'round'; g.strokeStyle = '#fff'; g.strokeText('IMAX', 1024, 340); });
     const mm = new THREE.MeshBasicMaterial({ map: sign, transparent: true, depthWrite: false }); mm.color.setHex(0x5b8cff).multiplyScalar(3.4); house.mats.push([mm, mm.color.clone(), .05]);
     piece(`letters-${s < 0 ? 'left' : 'right'}`, 'IMAX letters', s * W / 2, -13.6, -s * Math.PI / 2, () => { group.add(plane(mm, 9.6, 3, s * (W / 2 - .03), 3.7, -13.6, -s * Math.PI / 2)); r.lamps.push(lamp(s * 10.4, 3.7, -13.6, 0x4a7dff, 5, { reach: 9 })); }, { y: 3.7, on: 'wall' });
-    for (let i = 0; i < 5; i++) r.lamps.push(lamp(s * 11.4, 1.3 - i * 1.05, -3 - i * 4.4, blue, 1.7, { reach: 5, kind: 'accent' }));
-    for (let i = 0; i < 6; i++) r.lamps.push(lamp(s * 11, 8.3, -2.6 - i * 4.4, 0xffd9b0, 16, { to: [s * 12, 2, -2.6 - i * 4.4], cone: [16, 40], reach: 14 }));
   }
-  exitFrame(r, b, m.trim, led); doorWall(b, m.wall, W, -.7, top, -.16); b.box(m.wall, W, .3, .0 + .3, 0, top - .31, -.17);
-  b.box(mat(0x050506, 1), W, top - low, .3, 0, low, -D - .15, { solid: true }); b.solid(-W / 2, W / 2, -D, -29.1);
-  b.box(m.ceiling, W, .3, D, 0, top, -D / 2);
-  for (let i = 0; i < 5; i++) for (const x of [-9, -5.4, -1.8, 1.8, 5.4, 9]) (i + (x > 0)) % 1 === 0 && (Math.abs(x) !== 5.4 || i % 2 === 0) && downlight(r, b, x, top, -2 - i * 4.6, 0xffe3c2, 62 + i * 22, { cone: [16, 42], reach: 22 });
+  exitFrame(r, b, m.trim, led); const back = piece.open('wall-back', 'Wall with the doors', 0, -.16, 0, SHELL); doorWall(b, m.wall, W, -.7, top, -.16); b.box(m.wall, W, .3, .0 + .3, 0, top - .31, -.17); back();
+  piece('wall-screen', 'Wall behind the screen', 0, -D - .15, 0, () => b.box(mat(0x050506, 1), W, top - low, .3, 0, low, -D - .15), SHELL); b.solid(-W / 2, W / 2, -D - .3, -D, low, top); b.solid(-W / 2, W / 2, -D, -29.1);
+  const lid = piece.open('ceiling', 'Ceiling', 0, -D / 2, 0, LID); b.box(m.ceiling, W, .3, D, 0, top, -D / 2);
+  for (let i = 0; i < 5; i++) for (const x of [-9, -5.4, -1.8, 1.8, 5.4, 9]) (i + (x > 0)) % 1 === 0 && (Math.abs(x) !== 5.4 || i % 2 === 0) && downlight(r, b, x, top, -2 - i * 4.6, 0xffe3c2, 62 + i * 22, { cone: [16, 42], reach: 22 }); lid();
   // Black masking, a low stage lip and the grey wash of an empty screen.
-  for (const s of [-1, 1]) b.box(m.frame, 1.3, 12.6, .2, s * 11.3, low, -29.55); b.box(m.frame, W, .5, .5, 0, low, -29.4).box(led, 20.6, .025, .03, 0, low + .5, -29.13);
+  piece('masking', 'Black edges of the screen', 0, -29.4, 0, () => { for (const s of [-1, 1]) b.box(m.frame, 1.3, 12.6, .2, s * 11.3, low, -29.55); b.box(m.frame, W, .5, .5, 0, low, -29.4).box(led, 20.6, .025, .03, 0, low + .5, -29.13); }, SHELL);
   booth(b, m, 6.5);
   // Balustrade along the back row, with a gap for the stairs.
   for (const s of [-1, 1]) piece(`railing-${s < 0 ? 'left' : 'right'}`, 'Railing', s * 5.75, z0 + .12, 0, () => { b.box(m.trim, 9.1, .05, .06, s * 5.75, .98, z0 + .12, { round: .02 }); for (let i = 0; i < 6; i++) b.box(m.trim, .04, .98, .04, s * (1.25 + i * 1.8), 0, z0 + .12); b.solid(s < 0 ? -10.3 : 1.2, s < 0 ? -1.2 : 10.3, z0 + .06, z0 + .18, 0, 1); }, { on: 'floor' });
@@ -159,23 +164,24 @@ export function palace() {
   const { r, b, group, house, piece } = room('palace', W, D, { w: 12.4, h: 6.975, y: 2.39, z: -26.2 }, V(0, 5.95, -0.7), { floor: (x, z) => slope(z) });
   const gold = mats.metal(0xb98235, .3), m = { floor: mats.carpet(0x4a0b12, 0x8a2a24, .12), wall: mats.damask(0x4a0c14, 0x7c2526, .45), wood: mats.wood(0x4a2413), cloth: mats.velvet(0x7c0d18), frame: mats.wood(0x2c150b), metal: gold, trim: gold, ceiling: mats.plaster(0xc9b592) };
   const bulb = house.lamp(0xffc98a, 12), aisle = neon(0xffa03c, 1.6), velvet = mats.velvet(0x860b18); velvet.side = THREE.DoubleSide;
-  ramp(b, m.floor, -W / 2, W / 2, [[0, 0], [-4, 0], [-21, low], [-24.2, low]]);
-  b.box(m.wood, W, -1.5 - low, D - 24.2, 0, low, -(24.2 + D) / 2).box(gold, W, .06, .08, 0, -1.55, -24.18);
+  piece('floor', 'Floor', 0, 0, 0, () => ramp(b, m.floor, -W / 2, W / 2, [[0, 0], [-4, 0], [-21, low], [-24.2, low]]), SHY);
+  piece('stage', 'Stage', 0, -(24.2 + D) / 2, 0, () => b.box(m.wood, W, -1.5 - low, D - 24.2, 0, low, -(24.2 + D) / 2).box(gold, W, .06, .08, 0, -1.55, -24.18), SHELL);
   for (const s of [-1, 1]) {
     const X = s * W / 2, x = s * (W / 2 - .02);
-    b.box(m.wall, .3, top - low, D, s * (W / 2 + .15), low, -D / 2, { solid: true });
+    edge(b, s, W, D); const side = s < 0 ? 'left' : 'right', wall = piece.open('wall-' + side, `Wall, ${side}`, s * (W / 2 + .15), -D / 2, 0, SHELL); b.solid(s * (W / 2 + .15) - .15, s * (W / 2 + .15) + .15, -D, 0, low, top);
+    b.box(m.wall, .3, top - low, D, s * (W / 2 + .15), low, -D / 2);
     // Panelling follows the slope of the floor.
     const follow = h => [[-.3, h], [-4, h], [-21, low + h], [-24.2, low + h]];
     strip(b, m.wood, follow(.46), x - s * .02, .07, 1.12); strip(b, gold, follow(1.055), x - s * .03, .13, .07); strip(b, m.wood, follow(.07), x - s * .04, .1, .16);
     // Cornice with a hidden strip of light washing the ceiling.
     moulding(b, m.ceiling, [[0, 0], [.1, 0], [.12, .12], [.3, .22], [.34, .4], [.55, .5], [.55, .62], [0, .62]], X, 6.9, -.32, -24, s); moulding(b, gold, [[0, 0], [.06, .02], [.08, .09], [0, .12]], X, 6.74, -.32, -24, s);
-    b.box(bulb, .04, .02, 23, s * (W / 2 - .3), 7.54, -12.3);
+    b.box(bulb, .04, .02, 23, s * (W / 2 - .3), 7.54, -12.3); wall();
     for (let i = 0; i < 5; i++) {
       const z = -2.2 - i * 4.7;
       // Fluted pilaster.
-      b.box(m.ceiling, .16, 8.1, .74, X - s * .08, low, z); for (let f = -2; f <= 2; f++) b.geo(m.ceiling, new THREE.CylinderGeometry(.052, .052, 5.1, 10), X - s * .16, 3.35, z + f * .13);
+      const pilaster = piece.open(`pilaster-${i + 1}-${side}`, `Pilaster ${i + 1}, ${side}`, X, z, -s * Math.PI / 2, { on: 'wall', y: 2.9 }); b.box(m.ceiling, .16, 8.1, .74, X - s * .08, low, z); for (let f = -2; f <= 2; f++) b.geo(m.ceiling, new THREE.CylinderGeometry(.052, .052, 5.1, 10), X - s * .16, 3.35, z + f * .13);
       b.box(gold, .3, .16, .9, X - s * .15, 5.95, z).box(gold, .24, .5, .8, X - s * .12, 6.2, z).box(gold, .26, .22, .84, X - s * .13, .66, z);
-      for (const k of [-1, 1]) b.geo(gold, new THREE.TorusGeometry(.13, .05, 8, 20), X - s * .22, 6.42, z + k * .3, 0, Math.PI / 2);
+      for (const k of [-1, 1]) b.geo(gold, new THREE.TorusGeometry(.13, .05, 8, 20), X - s * .22, 6.42, z + k * .3, 0, Math.PI / 2); pilaster();
       if (i < 4) {
         const zz = z - 2.35, cx = X - s * .06, close = piece.open(`niche-${i + 1}-${s < 0 ? 'left' : 'right'}`, 'Arch with candles', X, zz, -s * Math.PI / 2, { y: 2.9, on: 'wall' });
         // Arched niche: frame, dark mirror-like panel and a pair of candle lamps.
@@ -206,13 +212,14 @@ export function palace() {
     }
   }
   // The panelling goes on around the back, up to a gilded door frame.
-  exitFrame(r, b, gold); for (const s of [-1, 1]) { const w = W / 2 - DOOR.w / 2 - .22, x = s * (W / 2 - w / 2); b.box(m.wood, w, 1.02, .07, x, 0, -.335).box(gold, w, .07, .13, x, 1.02, -.36).box(m.wood, w, .15, .1, x, 0, -.35); for (const k of [2.6, 5.4]) r.lamps.push(lamp(s * k, 3.3, -1, 0xffa552, 2.6, { reach: 5 })); }
-  doorWall(b, m.wall, W, -.6, top, -.16); b.box(mat(0x080304, 1), W, top - low, .3, 0, low, -D - .15, { solid: true }); b.solid(-W / 2, W / 2, -D, -25.95);
+  exitFrame(r, b, gold); const back = piece.open('wall-back', 'Wall with the doors', 0, -.16, 0, SHELL); for (const s of [-1, 1]) { const w = W / 2 - DOOR.w / 2 - .22, x = s * (W / 2 - w / 2); b.box(m.wood, w, 1.02, .07, x, 0, -.335).box(gold, w, .07, .13, x, 1.02, -.36).box(m.wood, w, .15, .1, x, 0, -.35); for (const k of [2.6, 5.4]) r.lamps.push(lamp(s * k, 3.3, -1, 0xffa552, 2.6, { reach: 5 })); }
+  doorWall(b, m.wall, W, -.6, top, -.16); back(); piece('wall-screen', 'Wall behind the screen', 0, -D - .15, 0, () => b.box(mat(0x080304, 1), W, top - low, .3, 0, low, -D - .15), SHELL); b.solid(-W / 2, W / 2, -D - .3, -D, low, top); b.solid(-W / 2, W / 2, -D, -25.95);
   // Coffered ceiling with a shallow dome.
+  const lid = piece.open('ceiling', 'Ceiling', 0, -D / 2, 0, LID);
   b.box(m.ceiling, W, .3, D, 0, top, -D / 2);
   for (let i = 0; i < 6; i++) { const z = -2.2 - i * 4.7; b.box(m.ceiling, W, .34, .5, 0, top - .34, z).box(gold, W, .05, .56, 0, top - .39, z); }
   for (const x of [-5, 5]) b.box(m.ceiling, .5, .34, 24, x, top - .34, -12.2).box(gold, .56, .05, 24, x, top - .385, -12.2);
-  b.geo(gold, new THREE.TorusGeometry(2.05, .1, 10, 64), 0, top - .06, -9.25, Math.PI / 2); b.geo(m.dome ??= mats.plaster(0xe2cfa6), new THREE.CircleGeometry(2, 48), 0, top - .03, -9.25, Math.PI / 2);
+  b.geo(gold, new THREE.TorusGeometry(2.05, .1, 10, 64), 0, top - .06, -9.25, Math.PI / 2); b.geo(m.dome ??= mats.plaster(0xe2cfa6), new THREE.CircleGeometry(2, 48), 0, top - .03, -9.25, Math.PI / 2); lid();
   // Chandelier: tiers of candles over strings of crystal.
   const hung = piece.open('chandelier', 'Chandelier', 0, -9.25, 0, { y: 6.4, on: 'air' }), cz = -9.25, crystal = new THREE.MeshStandardMaterial({ color: 0xfff1dc, roughness: .03, metalness: .1, emissive: 0xffb060, emissiveIntensity: .35 }), beads = [];
   b.cyl(gold, .02, .02, 1.3, 0, 6.7, cz); b.geo(gold, new THREE.SphereGeometry(.14, 18, 14), 0, 6.62, cz);
@@ -225,16 +232,17 @@ export function palace() {
   r.lamps.push(lamp(0, 6.2, cz, 0xffb870, 46, { reach: 17 }), lamp(0, 6.9, cz, 0xffc88a, 7, { reach: 4 })); hung();
   // Proscenium.
   for (const s of [-1, 1]) {
-    b.cyl(m.ceiling, .4, .44, 6.5, s * 7.05, -.75, -24.9, { seg: 32 }).cyl(gold, .56, .62, .22, s * 7.05, -1.5, -24.9, { seg: 32 }).cyl(gold, .5, .56, .3, s * 7.05, -1.28, -24.9, { seg: 32 }).cyl(gold, .46, .5, .22, s * 7.05, -.98, -24.9, { seg: 32 }).cyl(gold, .62, .42, .6, s * 7.05, 5.7, -24.9, { seg: 32 });
-    for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; b.cyl(m.ceiling, .05, .055, 6.4, s * 7.05 + Math.cos(a) * .4, -.74, -24.9 + Math.sin(a) * .4, { seg: 8 }); }
+    const pillar = piece.open(`column-${s < 0 ? 'left' : 'right'}`, `Column at the stage, ${s < 0 ? 'left' : 'right'}`, s * 7.05, -24.9, 0, { ...SHELL, y: -1.5 }); b.cyl(m.ceiling, .4, .44, 6.5, s * 7.05, -.75, -24.9, { seg: 32 }).cyl(gold, .56, .62, .22, s * 7.05, -1.5, -24.9, { seg: 32 }).cyl(gold, .5, .56, .3, s * 7.05, -1.28, -24.9, { seg: 32 }).cyl(gold, .46, .5, .22, s * 7.05, -.98, -24.9, { seg: 32 }).cyl(gold, .62, .42, .6, s * 7.05, 5.7, -24.9, { seg: 32 });
+    for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; b.cyl(m.ceiling, .05, .055, 6.4, s * 7.05 + Math.cos(a) * .4, -.74, -24.9 + Math.sin(a) * .4, { seg: 8 }); } pillar();
   }
-  b.box(m.ceiling, 15.9, .5, .9, 0, 6.3, -24.9).box(gold, 15.9, .1, 1, 0, 6.3, -24.9).box(gold, 15.9, .1, 1.04, 0, 6.8, -24.9).box(m.wall, 15.9, 1.2, .3, 0, 6.9, -24.95);
+  const arch = piece.open('stage-arch', 'Arch over the stage', 0, -24.9, 0, { ...SHELL, y: 6.3 }); b.box(m.ceiling, 15.9, .5, .9, 0, 6.3, -24.9).box(gold, 15.9, .1, 1, 0, 6.3, -24.9).box(gold, 15.9, .1, 1.04, 0, 6.8, -24.9).box(m.wall, 15.9, 1.2, .3, 0, 6.9, -24.95);
   for (let i = 0; i < 40; i++) b.box(gold, .2, .14, .1, -7.8 + i * .4, 6.52, -24.42);
   const shield = new THREE.Shape(); shield.moveTo(0, -.7); shield.bezierCurveTo(.7, -.4, .8, .1, .62, .6); shield.quadraticCurveTo(.3, .5, 0, .72); shield.quadraticCurveTo(-.3, .5, -.62, .6); shield.bezierCurveTo(-.8, .1, -.7, -.4, 0, -.7);
-  b.geo(gold, new THREE.ExtrudeGeometry(shield, { depth: .12, bevelSize: .08, bevelThickness: .08, bevelSegments: 5 }), 0, 6.75, -24.45);
+  b.geo(gold, new THREE.ExtrudeGeometry(shield, { depth: .12, bevelSize: .08, bevelThickness: .08, bevelSegments: 5 }), 0, 6.75, -24.45); arch();
+  const foot = piece.open('footlights', 'Footlights', 0, -24.36, 0, { ...SHELL, y: -1.42 });
   for (let i = 0; i < 15; i++) b.geo(bulb, new THREE.SphereGeometry(.045, 10, 8), -6.3 + i * .9, -1.42, -24.36);
-  for (const x of [-4.5, 0, 4.5]) r.lamps.push(lamp(x, -1.2, -24.4, 0xffa45a, 4, { reach: 7, to: [x, 3, -25.8], cone: [30, 75] }));
-  b.geo(velvet, drape(14.4, 1.3, 30, .13), 0, 5.75, -25.15);
+  for (const x of [-4.5, 0, 4.5]) r.lamps.push(lamp(x, -1.2, -24.4, 0xffa45a, 4, { reach: 7, to: [x, 3, -25.8], cone: [30, 75] })); foot();
+  piece('valance', 'Velvet over the screen', 0, -25.15, 0, () => b.geo(velvet, drape(14.4, 1.3, 30, .13), 0, 5.75, -25.15), { ...SHELL, y: 5.75 });
   // Seats.
   const spots = [];
   for (let i = 0; i < 8; i++) { const z = -6.2 - i * 1.85, y = slope(z); for (const s of [-1, 1]) { for (let k = 0; k < 9; k++) spots.push({ x: s * (1.42 + k * .64), y, z, row: i, col: s < 0 ? 9 - k : 10 + k }); } }
@@ -262,18 +270,19 @@ export const NO_CAR = 'empty', CARS = { comet: 'Convertible', hauler: 'Truck', r
 export function drivein() {
   const W = 34, D = 47, { r, b, group, house, piece } = room('drivein', W, D, { w: 20, h: 11.25, y: 8.1, z: -44 }, V(0, 4.6, -1.05), { floor: () => 0, outdoors: true, hard: true, haze: .5 });
   const stucco = mats.plaster(0xb8a88e), wood = mats.wood(0x5a4028), steel = mats.metal(0x8d9299, .42), white = mat(0xe2dccf, .55), pink = house.lamp(0xff3585, 6, .55), teal = house.lamp(0x2fe0cc, 5, .55), warm = house.lamp(0xffbe6a, 8, .3);
-  r.wet = mats.asphalt(); b.box(mats.grass(), 160, .1, 120, 0, -.2, -60.3).box(r.wet, W - .4, .1, D - 6, 0, -.1, -D / 2 + 3 - .02);
-  const line = mat(0xb9b39c, .85); for (const z of [-13, -21, -29]) for (let i = -2; i <= 2; i++) b.box(line, .1, .006, 5, i * 6.5, .001, z);
-  exitFrame(r, b, white); doorWall(b, stucco, W, 0, 7, -.16); b.box(white, W + .2, .28, .7, 0, 6.95, -.35).box(white, 4.4, .16, 1.5, 0, 2.95, -.95).box(teal, 4.42, .05, .03, 0, 3.0, -1.71);
-  b.box(stucco, 3.2, 1.6, .5, 0, 3.75, -.5).box(mat(0x030303, .2), 1.4, .62, .1, 0, 4.3, -.78);
-  for (const s of [-1, 1]) { b.box(wood, .12, 2.3, D, s * (W / 2 + .1), 0, -D / 2, { solid: true }); for (let i = 0; i < 16; i++) b.box(wood, .14, 2.45, .14, s * (W / 2 - .02), 0, -1 - i * 3); }
-  b.box(wood, W, 2.3, .12, 0, 0, -D, { solid: true });
+  r.wet = mats.asphalt(); piece('grass', 'Grass', 0, -60.3, 0, () => b.box(mats.grass(), 160, .1, 120, 0, -.2, -60.3), SHY); piece('asphalt', 'Asphalt', 0, -D / 2, 0, () => b.box(r.wet, W - .4, .1, D - 6, 0, -.1, -D / 2 + 3 - .02), SHY);
+  const line = mat(0xb9b39c, .85); piece('lines', 'Lines between the cars', 0, -21, 0, () => { for (const z of [-13, -21, -29]) for (let i = -2; i <= 2; i++) b.box(line, .1, .006, 5, i * 6.5, .001, z); }, SHY);
+  exitFrame(r, b, white); const front = piece.open('wall-back', 'Wall with the doors', 0, -.16, 0, SHELL); doorWall(b, stucco, W, 0, 7, -.16); b.box(white, W + .2, .28, .7, 0, 6.95, -.35).box(white, 4.4, .16, 1.5, 0, 2.95, -.95).box(teal, 4.42, .05, .03, 0, 3.0, -1.71);
+  b.box(stucco, 3.2, 1.6, .5, 0, 3.75, -.5).box(mat(0x030303, .2), 1.4, .62, .1, 0, 4.3, -.78); front();
+  for (const s of [-1, 1]) { edge(b, s, W, D); const side = s < 0 ? 'left' : 'right'; piece('fence-' + side, `Fence, ${side}`, s * (W / 2 + .1), -D / 2, 0, () => { b.box(wood, .12, 2.3, D, s * (W / 2 + .1), 0, -D / 2, { solid: true }); for (let i = 0; i < 16; i++) b.box(wood, .14, 2.45, .14, s * (W / 2 - .02), 0, -1 - i * 3); }, SHELL); }
+  piece('fence-back', 'Fence behind the screen', 0, -D, 0, () => b.box(wood, W, 2.3, .12, 0, 0, -D, { solid: true }), SHELL); b.solid(-W / 2, W / 2, -D - .2, -D);
   // Screen tower on a lattice of steel.
-  b.box(mat(0x0b0b0d, 1), 21.2, 12.4, .4, 0, 1.9, -44.3); b.solid(-10.8, 10.8, -45, -43.6);
+  b.solid(-10.8, 10.8, -45, -43.6); const tower = piece.open('screen-tower', 'Frame of the screen', 0, -44.3, 0, SHELL); b.box(mat(0x0b0b0d, 1), 21.2, 12.4, .4, 0, 1.9, -44.3);
   for (const x of [-9.6, -4.8, 0, 4.8, 9.6]) { b.box(steel, .26, 14.2, .26, x, 0, -44.75).box(steel, .2, 10.4, .2, x, 0, -46.6, { rx: .32 }); if (x < 9) b.geo(steel, new THREE.CylinderGeometry(.05, .05, 5.1, 8), x + 2.4, 1, -44.7, 0, 0, 1.25); }
   b.box(white, 21.6, .26, .8, 0, 14.25, -44.2).box(white, .26, 12.7, .8, -10.7, 1.75, -44.2).box(white, .26, 12.7, .8, 10.7, 1.75, -44.2).box(white, 21.6, .22, .8, 0, 1.6, -44.2);
+  tower();
   // Neon.
-  b.box(pink, W - 1, .045, .045, 0, 6.6, -.36).box(teal, W - 1, .045, .045, 0, 6.42, -.36);
+  piece('neon-lines', 'Neon lines', 0, -.36, 0, () => b.box(pink, W - 1, .045, .045, 0, 6.6, -.36).box(teal, W - 1, .045, .045, 0, 6.42, -.36), { ...SHELL, y: 6.5 });
   const sm = new THREE.MeshBasicMaterial({ map: textTex('Starlite', '400 190px Yellowtail', '#ffffff'), transparent: true, side: THREE.DoubleSide, depthWrite: false }); sm.color.setHex(0xff3f92).multiplyScalar(5); house.mats.push([sm, sm.color.clone(), .5]);
   piece('sign', 'Starlite sign', -9.5, -.3, Math.PI, () => { group.add(plane(sm, 8.5, 2.1, -9.5, 5.1, -.36, Math.PI)); for (const x of [-15, -9.5, -4.5]) r.lamps.push(lamp(x, 5.6, -1.6, 0xff4a94, 12, { reach: 12, kind: 'accent' })); }, { y: 5.1, on: 'wall' }); for (const x of [5, 15]) r.lamps.push(lamp(x, 6.2, -1.4, 0x3fdccb, 6, { reach: 10, kind: 'accent' }));
   // Snack bar: chrome diner front with a striped awning.
@@ -293,23 +302,31 @@ export function drivein() {
   const PLATES = ['OUTATIME', 'KA CHOW', 'VROOM 1', 'ECTO 12', '88 MPH', 'FAMILY', 'NO 5 LIVE', 'BEEP BEEP', 'RU 18', 'GREASED', 'I M LATE', 'NOT A BOT'], plates = new THREE.MeshStandardMaterial({ roughness: .4, map: canvasTex(1024, 1024, (g, w) => PLATES.forEach((t, i) => { const x = i % 3 * w / 3, y = Math.floor(i / 3) * 90; g.fillStyle = ['#f4f1e6', '#1d3f7d', '#f0b429'][i % 3]; g.fillRect(x, y, w / 3, 90); g.fillStyle = i % 3 === 1 ? '#fff' : '#1a1d28'; g.font = '900 62px Urbanist'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x + w / 6, y + 48, 310); })) }), black = mat(0x0c0c0e, .75);
   /** One car, standing at 0, 0. */
   const body = (model, color, paint = lacquer, window = pane) => { const m = shape(model), im = instanced(m.body, paint, [{ x: 0, y: 0, z: 0 }]), g = new THREE.Group(); im.setColorAt(0, new THREE.Color(color)); g.add(im, new THREE.Mesh(m.panes, window)); return g; };
-  const lot = LOT.map(([first, color], i) => {
-    const x = [-9.75, -3.25, 3.25, 9.75][i % 4], z = [-13, -21, -29][i >> 2], close = piece.open(`car-${i + 1}`, `Parking place ${i + 1}`, x, z, 0, { on: 'floor' });
-    b.cyl(steel, .03, .045, 1.25, x + 1.95, 0, z, { seg: 12 }).cyl(black, .16, .2, .08, x + 1.95, 0, z).box(steel, .2, .27, .13, x + 1.95, 1.2, z, { round: .04 }).box(black, .15, .14, .02, x + 1.95, 1.29, z + .06); close();
-    const p = r.pieces.at(-1), cars = {}, horn = 'horn' + i, s = { model: null, list: [first] }; r.props[horn] = play => { if (s.model !== NO_CAR) play('honk:' + s.model); };
+  const extra = new Map(), draw = (s, day) => { const n = CAR_ORDER.filter(k => s.list.includes(k)); return n[Math.floor(luck(day, s.n) * n.length)]; };
+  /** A place around x, z for the piece `p`. `i` chooses its plate, `n` its luck, `who` tells whose seats are taken. */
+  const place = (p, { i, n, who, x, z, first, color, horn, id, name }) => {
+    const cars = {}, s = { model: null, list: [first], n, who }; r.props[horn] = play => { if (s.model !== NO_CAR) play('honk:' + s.model); };
     /** Puts this model here, with its own seats, horn and size. */
     s.park = model => {
       s.model = model; for (const k in cars) cars[k].visible = k === model; p.seats.length = p.solids.length = p.interact.length = 0; if (model === NO_CAR) return; const m = shape(model);
       if (!cars[model]) { const g = cars[model] = body(model, color), k = new Builder(g), [py, pz] = m.plate, q = new THREE.PlaneGeometry(.38, .1), uv = q.attributes.uv; for (let j = 0; j < 4; j++) uv.setXY(j, (i % 3 + uv.getX(j)) / 3, 1 - (Math.floor(i / 3) * 90 + (1 - uv.getY(j)) * 90) / 1024); k.box(steel, .41, .13, .02, 0, py - .065, pz + .01, { round: .008 }).geo(plates, q, 0, py, pz + .0215); k.flush(); p.group.add(g); }
       p.solids.push({ x0: x - 1, x1: x + 1, z0: z + m.box[0], z1: z + m.box[1], y0: 0, y1: 1.2 }); voiceOf[horn] = model;
-      m.seats.forEach((q, k) => p.seats.push({ id: `drivein:${i * 4 + k}`, x: x + q.x, y: q.y, z: z + q.z, yaw: r.rot, label: `car ${i + 1}, ${m.seats.length < 3 ? k ? 'passenger' : 'driver' : k < 2 ? 'front' : 'back'}`, eye: q.eye, horn: k === 0 ? horn : null, exit: { x: x + (q.x < 0 ? -1.5 : 1.5), z: z + q.z } }));
+      m.seats.forEach((q, k) => p.seats.push({ id: id(k), x: x + q.x, y: q.y, z: z + q.z, yaw: r.rot, label: `${name}, ${m.seats.length < 3 ? k ? 'passenger' : 'driver' : k < 2 ? 'front' : 'back'}`, eye: q.eye, horn: k === 0 ? horn : null, exit: { x: x + (q.x < 0 ? -1.5 : 1.5), z: z + q.z } }));
       p.interact.push({ x, y: m.honk[0], z: z + m.honk[1], label: () => 'Honk', act: a => a.prop(horn) });
     };
     /** The level says which models may stand here. */
-    p.tune = set => { const l = String(set?.models ?? '').split(',').filter(k => CARS[k]); s.list = l.length ? l : [first]; }; p.pick = { key: 'models', names: CARS, first, now: () => s.model, title: 'May park here', draw: k => k === NO_CAR ? null : body(k, color, carMaterial(), pane.clone()) }; s.park(first); return s;
+    p.tune = set => { const l = String(set?.models ?? '').split(',').filter(k => CARS[k]); s.list = l.length ? l : [first]; }; p.pick = { key: 'models', names: CARS, first, now: () => s.model, title: 'May park here', draw: k => k === NO_CAR ? null : body(k, color, carMaterial(), pane.clone()) }; return s;
+  };
+  const lot = LOT.map(([first, color], i) => {
+    const x = [-9.75, -3.25, 3.25, 9.75][i % 4], z = [-13, -21, -29][i >> 2], close = piece.open(`car-${i + 1}`, `Parking place ${i + 1}`, x, z, 0, { on: 'floor' });
+    b.cyl(steel, .03, .045, 1.25, x + 1.95, 0, z, { seg: 12 }).cyl(black, .16, .2, .08, x + 1.95, 0, z).box(steel, .2, .27, .13, x + 1.95, 1.2, z, { round: .04 }).box(black, .15, .14, .02, x + 1.95, 1.29, z + .06); close();
+    const p = r.pieces.at(-1), s = place(p, { i, n: 100 + i, who: i, x, z, first, color, horn: 'horn' + i, id: k => `drivein:${i * 4 + k}`, name: `car ${i + 1}` }); s.park(first);
+    /** Another place like this one, wherever the level puts it. Its horn and its luck follow from its name, so everybody has the same. */
+    p.fresh = (id, zone, set) => { let h = 7; for (const c of id) h = (h * 31 + c.charCodeAt(0)) % 899999; const own = { group: new THREE.Group(), lamps: [], seats: [], solids: [], interact: [], end: () => extra.delete(id) }, q = place(own, { i, n: 1000 + h, who: `${zone}:${id}-`, x: 0, z: 0, first, color, horn: 'horn' + (1000 + h), id: k => `${zone}:${id}-${k}`, name: 'the car' }); own.tune(set); extra.set(id, q); q.park(draw(q, r.day ?? 0)); return own; };
+    return s;
   });
-  /** Lets every place show what it has to show on `day`. `busy(i)` says whether somebody sits there: then that car stays. Tells whether anything changed. */
-  r.park = (day, busy = () => false) => { let other = false; lot.forEach((s, i) => { const n = CAR_ORDER.filter(k => s.list.includes(k)), want = n[Math.floor(luck(day, 100 + i) * n.length)]; if (want !== s.model && !busy(i)) { s.park(want); other = true; } }); return other; };
+  /** Lets every place show what it has to show on `day`. `busy(who)` says whether somebody sits there: then that car stays. Tells whether anything changed. */
+  r.park = (day, busy = () => false) => { r.day = day; let other = false; for (const s of [...lot, ...extra.values()]) { const want = draw(s, day); if (want !== s.model && !busy(s.who)) { s.park(want); other = true; } } return other; };
   for (const [x, z] of [[-26, -8], [-26, -34]]) r.lamps.push(lamp(x, 34, z, 0x9db8ff, 420, { to: [0, 0, z - 4], cone: [40, 70], reach: 95, kind: 'moon' }));
   // Festoon lights and trees.
   const bulbs = []; for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { b.cyl(wood, .07, .1, 5, s * 16.3, 0, -5 - i * 12, { seg: 10 }); r.lamps.push(lamp(s * 15.6, 4, -11 - i * 10, 0xffb25c, 15, { reach: 13 })); if (i < 3) for (let k = 0; k <= 18; k++) { const t = k / 18; bulbs.push({ x: s * 16.3, y: 4.85 - Math.sin(t * Math.PI) * 1.1, z: -5 - (i + t) * 12 }); } }

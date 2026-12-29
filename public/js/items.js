@@ -130,9 +130,18 @@ export function station(room, group, kind, x, y, z, { row = 3, gap = .24, turn =
   const text = canvasTex(1024, 256, (c, w, h) => { c.fillStyle = '#0d1b4c'; c.beginPath(); c.roundRect(6, 6, w - 12, h - 12, 46); c.fill(); c.fillStyle = '#fff'; c.font = '900 150px Urbanist'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(d.sign, w / 2, h * .53, 900); }), board = new THREE.MeshBasicMaterial({ map: text, transparent: true, side: THREE.DoubleSide }), plate = new THREE.Mesh(new THREE.PlaneGeometry(.72, .18), board); plate.position.set(0, sign, -.06); root.add(plate);
   for (const s of [-1, 1]) root.add(mesh(new THREE.CylinderGeometry(.006, .006, sign - .06, 8), mat(0xb9bcc2, .3, 1), s * .3, (sign - .06) / 2, -.065));
   // Every item rises, turns and lights its own spot when it is the one you point at.
-  const spots = items.map((g, i) => { const c = FLAVORS[kind]?.[i % 4][3] ?? 0xffb52a, m = new THREE.Mesh(new THREE.RingGeometry(.085, .1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0, depthWrite: false })); m.material.color.multiplyScalar(4); m.scale.setScalar(kind === 'nachos' ? 1.5 : kind === 'popcorn' ? 1.05 : .8); m.position.set(g.position.x, .0145, 0); root.add(m); return { m, hot: 0, gone: 0 }; });
-  const at = new THREE.Vector3(), off = new THREE.Vector3();
+  items.forEach((g, i) => { const c = FLAVORS[kind]?.[i % 4][3] ?? 0xffb52a, m = new THREE.Mesh(new THREE.RingGeometry(.085, .1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0, depthWrite: false })); m.material.color.multiplyScalar(4); m.scale.setScalar(kind === 'nachos' ? 1.5 : kind === 'popcorn' ? 1.05 : .8); m.position.set(g.position.x, .0145, 0); root.add(m); });
+  const st = counter(kind, root, row); (room.stations ??= []).push(st); room.interact.push(offer(st, { x, y: y + .3, z, box, reach })); return st;
+}
+/** What F does at a counter. */
+export const offer = (st, place) => ({ ...place, station: st, act: c => c.give(st.kind, st),
+  label: me => { const { kind } = st, name = nameOf(kind, st.flavor); return me.held === kind && (me.flavor || 0) === st.flavor ? me.load < .98 ? 'Fill it up again' : null : `${me.held ? 'Swap for' : 'Take'} ${name}`; } });
+/** The working part of a counter: which item you point at, and what that looks like. `root` holds the shapes in the order in which
+ *  station() makes them, so that a copy of the shapes can work by itself: `st.twin(copy)`. */
+function counter(kind, root, row) {
+  const all = root.children, items = all.slice(2, 2 + row), plate = all[2 + row], glow = all[1].material, board = plate.material, spots = all.slice(5 + row, 5 + row * 2).map(m => ({ m, hot: 0, gone: 0 })), big = 1.25, at = new THREE.Vector3(), off = new THREE.Vector3();
   const st = { kind, root, items, item: 0, hot: 0,
+    twin(copy) { copy.children.forEach((o, i) => { if (i === 1 || i === 2 + row || i >= 5 + row) o.material = o.material.clone(); }); return counter(kind, copy, row); },
     /** Which item lies closest to the line of sight. */
     point(eye, dir) { let best = 9; items.forEach((g, i) => { if (spots[i].gone > .5) return; g.getWorldPosition(at); off.copy(at).sub(eye); const d = off.addScaledVector(dir, -off.dot(dir)).length() - (i === st.item ? .02 : 0); if (d < best) { best = d; st.item = i; } }); return st.item; },
     get flavor() { return FLAVORS[kind] ? st.item % 4 : 0; },
@@ -141,9 +150,6 @@ export function station(room, group, kind, x, y, z, { row = 3, gap = .24, turn =
       items.forEach((g, i) => { const s = spots[i], on = hot && i === st.item; s.hot += ((on ? 1 : 0) - s.hot) * (1 - Math.exp(-(on ? 13 : 8) * dt)); s.gone = Math.max(0, s.gone - dt); const k = s.hot, back = clamp(1 - s.gone / .5); g.visible = back > 0; g.position.y = g.userData.y + k * (.07 + Math.sin(t * 3) * .008); g.position.z = k * .05; g.scale.setScalar(big * (back * (2 - back)) * (1 + k * .16) || .001); if (k > .01) g.rotation.y += dt * k * 1.8; s.m.material.opacity = k; });
     },
     take() { spots[st.item].gone = 1.1; return items[st.item].getWorldPosition(new THREE.Vector3()); } };
-  (room.stations ??= []).push(st);
-  room.interact.push({ x, y: y + .3, z, box, reach, station: st, act: c => c.give(kind, st),
-    label: me => { const name = nameOf(kind, st.flavor); return me.held === kind && (me.flavor || 0) === st.flavor ? me.load < .98 ? 'Fill it up again' : null : `${me.held ? 'Swap for' : 'Take'} ${name}`; } });
   return st;
 }
 

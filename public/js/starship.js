@@ -1,7 +1,7 @@
 // Deck Nine: the bridge of a ship that happens to have a cinema on it. The helm by the door
 // really flies: every jump ends somewhere else, for everybody on board.
 import * as THREE from 'three';
-import { mat, mats, neon, textTex, canvasTex, plane, strip, GLOW } from './kit.js';
+import { SHELL, SHY, LID, mat, mats, neon, textTex, canvasTex, plane, strip, GLOW } from './kit.js';
 import { lamp } from './lamps.js';
 import { room, ramp, doorWall, seating, booth, DOOR } from './rooms.js';
 
@@ -93,24 +93,25 @@ export function starship() {
   const path = h => [[-.3, h], [-4, h], [-21, low + h], [-24.2, low + h]];
 
   // Deck: dark plating with a lighter walkway between two lines of light.
-  ramp(b, dark, -W / 2, W / 2, [[0, 0], [-4, 0], [-21, low], [-24.2, low]]); b.box(dark, W, -1.5 - low, D - 24.2, 0, low, -(24.2 + D) / 2).box(white, W, .05, .06, 0, -1.55, -24.18).box(cyan, W - 1, .025, .02, 0, -1.62, -24.21);
-  strip(b, hull, path(.006), 0, 1.8, .016); for (const s of [-1, 1]) { strip(b, grey, path(.012), s * .94, .08, .028); strip(b, cyan, path(.026), s * .94, .026, .008); }
+  const deck = piece.open('floor', 'Deck', 0, 0, 0, SHY); ramp(b, dark, -W / 2, W / 2, [[0, 0], [-4, 0], [-21, low], [-24.2, low]]); b.box(dark, W, -1.5 - low, D - 24.2, 0, low, -(24.2 + D) / 2).box(white, W, .05, .06, 0, -1.55, -24.18).box(cyan, W - 1, .025, .02, 0, -1.62, -24.21);
+  strip(b, hull, path(.006), 0, 1.8, .016); for (const s of [-1, 1]) { strip(b, grey, path(.012), s * .94, .08, .028); strip(b, cyan, path(.026), s * .94, .026, .008); } deck();
 
   // Ribs, each with one unbroken line of light around the inside of the opening.
   const wallLine = [[-8, -2.6], [-8, 7.6], [8, 7.6], [8, -2.6]], open = [[-7.4, -2.6], [-7.1, 1.4], [-7.4, 4.6], [-5.9, 6.9], [5.9, 6.9], [7.4, 4.6], [7.1, 1.4], [7.4, -2.6]];
   const rib = ring(wallLine, open, .5), groove = ring(inset(open, -.02), inset(open, .012), .2), light = ring(inset(open, .004), inset(open, .024), .05);
   const ribs = Array.from({ length: 6 }, (_, i) => -1.9 - i * 4.3);
-  for (const z of ribs) {
+  for (const [n, z] of ribs.entries()) {
+    const close = piece.open(`rib-${n + 1}`, `Rib ${n + 1}`, 0, z, 0, SHELL);
     b.geo(white, rib, 0, 0, z).geo(rubber, groove, 0, 0, z).geo(cyan, light, 0, 0, z);
     for (const s of [-1, 1]) { r.lamps.push(lamp(s * 6.7, 3.2, z, 0x5cd4ff, 3, { reach: 6, kind: 'accent' })); for (const y of [-1.6, 5.75]) b.box(grey, .5, .1, .54, s * (y < 0 ? 7.68 : 7.5), y, z, { round: .02 }); }
-    r.lamps.push(lamp(-2.4, 6.75, z, 0xdbeaff, 17, { cone: [40, 78], reach: 13 }), lamp(2.4, 6.75, z, 0xdbeaff, 17, { cone: [40, 78], reach: 13 }));
+    r.lamps.push(lamp(-2.4, 6.75, z, 0xdbeaff, 17, { cone: [40, 78], reach: 13 }), lamp(2.4, 6.75, z, 0xdbeaff, 17, { cone: [40, 78], reach: 13 })); close();
   }
   // Ceiling between the ribs: a light panel in a frame, with ducts on both sides.
-  for (const z of ribs.slice(0, 5).map(z => z - 2.15)) {
+  const lid = piece.open('ceiling', 'Ceiling', 0, -D / 2, 0, LID); for (const z of ribs.slice(0, 5).map(z => z - 2.15)) {
     b.box(white, 5.2, .16, 2.3, 0, top - .16, z, { round: .05 }).box(rubber, 4.7, .03, 1.8, 0, top - .185, z).box(cool, 4.5, .02, .5, 0, top - .2, z - .5).box(cool, 4.5, .02, .5, 0, top - .2, z + .5).box(grey, 4.7, .06, .12, 0, top - .22, z);
     for (const s of [-1, 1]) { b.cyl(m.metal, .15, .15, 3.8, s * 3.3, top - .22 - 1.9, z, { rx: Math.PI / 2, seg: 20 }).cyl(rubber, .08, .08, 3.8, s * 3.68, top - .14 - 1.9, z, { rx: Math.PI / 2, seg: 14 }).cyl(white, .1, .1, 3.8, s * 4.0, top - .16 - 1.9, z, { rx: Math.PI / 2, seg: 14 }); for (const k of [-1, 1]) b.box(grey, 1.1, .34, .1, s * 3.62, top - .36, z + k * 1.2, { round: .02 }); }
   }
-  b.box(dark, W, .3, D, 0, top, -D / 2);
+  b.box(dark, W, .3, D, 0, top, -D / 2); lid();
 
   // Sides: windows, a sill to lean on, screens above, and a rail and a line of light that follow the floor.
   const view = space(), glass = new THREE.MeshStandardMaterial({ color: 0x88aacc, roughness: .04, metalness: .2, transparent: true, opacity: .08, depthWrite: false });
@@ -124,28 +125,28 @@ export function starship() {
   for (const s of [-1, 1]) {
     const X = s * W / 2;
     b.solid(Math.min(X, X + s * .3), Math.max(X, X + s * .3), -D, 0); // all the way up: nobody jumps out of the window
-    b.box(hull, .3, 3.7, D, X + s * .15, low, -D / 2).box(hull, .3, 3.7, D, X + s * .15, 3.9, -D / 2).box(rubber, .3, 2.6, 2, X + s * .15, 1.3, -26);
+    const side = s < 0 ? 'left' : 'right', wall = piece.open('wall-' + side, `Wall with windows, ${side}`, X + s * .15, -D / 2, 0, SHELL); b.solid(X + s * .15 - .15, X + s * .15 + .15, -D, 0, low, top); b.box(hull, .3, 3.7, D, X + s * .15, low, -D / 2).box(hull, .3, 3.7, D, X + s * .15, 3.9, -D / 2).box(rubber, .3, 2.6, 2, X + s * .15, 1.3, -26);
     group.add(plane(view, 25, 2.6, X + s * .25, 2.6, -12.5, -s * Math.PI / 2)); b.geo(glass, new THREE.PlaneGeometry(25, 2.6), X - s * .01, 2.6, -12.5, 0, -s * Math.PI / 2);
     b.box(white, .34, .1, 24.7, X - s * .17, 1.2, -12.65, { round: .03 }).box(white, .2, .12, 24.7, X - s * .1, 3.88, -12.65, { round: .03 }).box(amber, .02, .025, 24.6, X - s * .325, 1.175, -12.65);
     strip(b, white, path(.92), X - s * .14, .07, .07); strip(b, rubber, path(.16), X - s * .03, .06, .32); strip(b, cyan, path(.34), X - s * .05, .03, .025);
-    for (let i = 0; i < 4; i++) r.lamps.push(lamp(s * 7.55, .9 - i * .55, -4 - i * 5.6, 0xffa04a, 1.5, { reach: 4, kind: 'accent' }));
+    for (let i = 0; i < 4; i++) r.lamps.push(lamp(s * 7.55, .9 - i * .55, -4 - i * 5.6, 0xffa04a, 1.5, { reach: 4, kind: 'accent' })); wall();
     for (let i = 0; i < 5; i++) {
       const z = ribs[i] - 2.15, h = slope(z), k = i + (s > 0 ? 5 : 0), g = new THREE.PlaneGeometry(1.9, .757), uv = g.attributes.uv; for (let j = 0; j < 4; j++) uv.setXY(j, (k % 2 + uv.getX(j)) / 2, 1 - (Math.floor(k / 2) * 408 + (1 - uv.getY(j)) * 408) / 2048);
       piece(`screen-${k + 1}`, 'Wall screen', X, z, -s * Math.PI / 2, () => b.box(rubber, .14, .87, 2.02, X - s * .2, 4.42, z, { rz: s * .22, round: .03 }).geo(shown, g, X - s * .285, 4.855 - .02, z, .22, -s * Math.PI / 2), { y: 4.855, on: 'wall' });
       // Service panels between rail and sill, each with a row of lights.
-      for (const k of [-1, 1]) { b.box(grey, .06, .5, 1.3, X - s * .03, h + .38 + .1, z + k * .78, { round: .02 }); b.box(k > 0 ? amber : cyan, .012, .03, .5, X - s * .064, h + .85, z + k * .78 - .2).box(rubber, .012, .2, .7, X - s * .064, h + .55, z + k * .78 + .1); }
-      for (const k of [-1.7, 1.7]) b.box(grey, .16, .06, .08, X - s * .07, h + .89 - k * .141 * (z < -6 ? 1 : 0), z + k);
+      const panels = piece.open(`panels-${i + 1}-${side}`, `Service panels ${i + 1}, ${side}`, X, z, -s * Math.PI / 2, { on: 'wall', y: h + .73 }); for (const k of [-1, 1]) { b.box(grey, .06, .5, 1.3, X - s * .03, h + .38 + .1, z + k * .78, { round: .02 }); b.box(k > 0 ? amber : cyan, .012, .03, .5, X - s * .064, h + .85, z + k * .78 - .2).box(rubber, .012, .2, .7, X - s * .064, h + .55, z + k * .78 + .1); }
+      for (const k of [-1.7, 1.7]) b.box(grey, .16, .06, .08, X - s * .07, h + .89 - k * .141 * (z < -6 ? 1 : 0), z + k); panels();
     }
   }
   // Bow: the screen sits in a frame with cut corners.
-  b.box(mat(0x030305, 1), W, top - low, .3, 0, low, -D - .15, { solid: true }); b.solid(-W / 2, W / 2, -D, -25.95);
-  const bay = [[-6.95, -1.45], [-6.95, 5.6], [-6.35, 6.25], [6.35, 6.25], [6.95, 5.6], [6.95, -1.45]]; b.geo(dark, ring([[-8, -1.5], [-8, 7.6], [8, 7.6], [8, -1.5]], bay, .3), 0, 0, -25.95).geo(white, ring(inset(bay, -.18), inset(bay, .02), .1), 0, 0, -25.78).geo(cyan, ring(inset(bay, .018), inset(bay, .045), .04), 0, 0, -25.77);
+  b.solid(-W / 2, W / 2, -D - .3, -D, low, top); const bow = piece.open('wall-screen', 'Wall around the screen', 0, -D - .15, 0, SHELL); b.box(mat(0x030305, 1), W, top - low, .3, 0, low, -D - .15); b.solid(-W / 2, W / 2, -D, -25.95);
+  const bay = [[-6.95, -1.45], [-6.95, 5.6], [-6.35, 6.25], [6.35, 6.25], [6.95, 5.6], [6.95, -1.45]]; b.geo(dark, ring([[-8, -1.5], [-8, 7.6], [8, 7.6], [8, -1.5]], bay, .3), 0, 0, -25.95).geo(white, ring(inset(bay, -.18), inset(bay, .02), .1), 0, 0, -25.78).geo(cyan, ring(inset(bay, .018), inset(bay, .045), .04), 0, 0, -25.77); bow();
 
   // Airlock: the way in, seen from the inside.
-  doorWall(b, hull, W, -.6, top, -.16); const w2 = DOOR.w / 2, gate = [[-w2 - .75, -.5], [-w2 - .75, 2.75], [-w2 - .1, 3.75], [w2 + .1, 3.75], [w2 + .75, 2.75], [w2 + .75, -.5]], way = [[-w2, -.45], [-w2, DOOR.h], [w2, DOOR.h], [w2, -.45]];
+  const lock = piece.open('wall-back', 'Wall with the airlock', 0, -.16, 0, SHELL); doorWall(b, hull, W, -.6, top, -.16); const w2 = DOOR.w / 2, gate = [[-w2 - .75, -.5], [-w2 - .75, 2.75], [-w2 - .1, 3.75], [w2 + .1, 3.75], [w2 + .75, 2.75], [w2 + .75, -.5]], way = [[-w2, -.45], [-w2, DOOR.h], [w2, DOOR.h], [w2, -.45]];
   b.geo(white, ring(gate, way, .16), 0, 0, -.37).geo(rubber, ring(inset(gate, .13), inset(gate, .2), .03), 0, 0, -.45).geo(cyan, ring(inset(gate, .15), inset(gate, .18), .03), 0, 0, -.455);
   const hazard = canvasTex(1024, 64, (g, w, h) => { g.fillStyle = '#e9a11c'; g.fillRect(0, 0, w, h); g.fillStyle = '#14151a'; for (let i = -1; i < 17; i++) { g.beginPath(); g.moveTo(i * 64, h); g.lineTo(i * 64 + 32, h); g.lineTo(i * 64 + 64, 0); g.lineTo(i * 64 + 32, 0); g.fill(); } }); group.add(plane(new THREE.MeshStandardMaterial({ map: hazard, roughness: .7 }), 1.8, .13, 0, .021, -.62, Math.PI, 0)); group.children.at(-1).rotation.set(-Math.PI / 2, 0, Math.PI);
-  const plate = new THREE.MeshBasicMaterial({ map: textTex('DECK 9', '400 150px Michroma', '#bff3ff', { w: 1024, h: 220, bg: '#0a1119' }) }); group.add(plane(plate, 1.7, .365, 0, 3.24, -.47, Math.PI));
+  const plate = new THREE.MeshBasicMaterial({ map: textTex('DECK 9', '400 150px Michroma', '#bff3ff', { w: 1024, h: 220, bg: '#0a1119' }) }); group.add(plane(plate, 1.7, .365, 0, 3.24, -.47, Math.PI)); lock();
 
   // Seats.
   const spots = [];

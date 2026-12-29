@@ -80,8 +80,8 @@ function build() {
 /** The day of the cars at Starlite. The server says when a new one starts: in the morning, and never while somebody sits there. */
 const today = () => Math.floor((now() - 5 * 3600) / 86400); let carDay = today(), ahead = 0;
 /** Does somebody sit in the car on this place? */
-const parked = i => [me.seat?.id, ...[...people.values()].map(p => p.seat)].some(id => { const n = /^drivein:(\d+)$/.exec(id || ''); return n && n[1] >> 2 === i; });
-function repark() { if (rooms.drivein.park(carDay + ahead, parked)) { level.settle('drivein'); editor?.changed(); } }
+const parked = i => [me.seat?.id, ...[...people.values()].map(p => p.seat)].some(id => { if (typeof i === 'string') return id?.startsWith(i); const n = /^drivein:(\d+)$/.exec(id || ''); return n && n[1] >> 2 === i; });
+function repark() { if (rooms.drivein.park(carDay + ahead, parked)) { for (const z of new Set(['drivein', ...[...level.things.values()].filter(t => t.own).map(t => t.zone)])) level.settle(z); editor?.changed(); } }
 /** Everything you can bump into and use, worked out again whenever the level changes. */
 function layout() {
   interactables.length = colliders.length = 0; cells.clear();
@@ -350,11 +350,11 @@ function honk() {
 }
 function letGo() { if (!honking) return; clearInterval(honking.timer); const { name } = honking; honking = null; actions.prop(name + ':0'); }
 /** Somebody who is gone or got up no longer honks. */
-const quiet = seat => { const s = seat && rooms.drivein?.seats.find(k => k.id === seat); if (s?.horn) sfx.horn(s.horn, 0); };
+const quiet = seat => { const s = seat && findSeat(seat); if (s?.horn) sfx.horn(s.horn, 0); };
 function runProp(name) {
   if (name.startsWith('saber:')) { secrets.saber(name.slice(6)); return; }
   if (name.startsWith('hat:')) { hatTalk(...name.split(':').slice(1)); return; }
-  if (/^horn\d+:/.test(name)) { const [id, on] = name.split(':'); sfx.horn(id, on === '1' && me.zone === 'drivein' ? 2.5 : 0); if (on === '1') secrets.honked(); return; }
+  if (/^horn\d+:/.test(name)) { const [id, on] = name.split(':'); sfx.horn(id, on === '1' && rooms[me.zone].seats.some(s => s.horn === id) ? 2.5 : 0); if (on === '1') secrets.honked(); return; }
   if (name.startsWith('take:')) { const b = toss.bodies.find(k => k.id === name.slice(5)); if (b) toss.drop(b); return; }
   if (name.startsWith('door:')) { const d = foyer.doors[name.slice(5)]; if (d) foyer.props[name]((s) => sfx.play(s, near(new THREE.Vector3(d.x, 1, d.z)))); return; }
   if (/^horn\d+$/.test(name)) secrets.honked();
@@ -998,7 +998,7 @@ function frame() {
   if (under.on) return beneath(dt, t);
   look(); findWearer(); const tip = mode !== 'walk' ? null : gameLock ? null : me.seat ? (elapsed - (me.satAt ??= elapsed) < 6 ? 'Stand up' : null) : target?.label; if (!me.seat) me.satAt = undefined;
   if (mode === 'walk' && plea?.until > elapsed) prompt('G', `Take your hat off for ${plea.name}, or press N to keep it on`); else if (!tip && !gameLock && wearer && elapsed - Math.max(wearerAt, (me.satAt ?? -6) + 6) < 6) prompt('G', `Ask ${wearer.name} to take that hat off`); else prompt('F', tip);
-  moveHand(dt); if (fill || mode === 'edit') hand.visible = false; bash.update(dt, fill || secrets.armed ? 0 : 2 - !!(me.held || act.fling) - !!hushed.k); for (const r of [foyer, rooms.drivein]) if (r.group.visible) for (const st of r.stations) st.update(dt, t, target?.station === st);
+  moveHand(dt); if (fill || mode === 'edit') hand.visible = false; bash.update(dt, fill || secrets.armed ? 0 : 2 - !!(me.held || act.fling) - !!hushed.k); for (const r of Object.values(rooms)) if (r.group.visible && r.stations) for (const st of r.stations) st.update(dt, t, target?.station === st);
   $('dot').classList.toggle('on', !!target);
 
   // Doors stay open while somebody stands in them.

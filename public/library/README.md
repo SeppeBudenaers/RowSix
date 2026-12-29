@@ -46,6 +46,14 @@ One thing per line:
 - The lobby itself: `fixed-wall-imax-left`, `-right` and `-top` (also `palace`, `starship`, `drivein`), `fixed-column-1` to `4`, `fixed-shop-side-left`,
   `fixed-shop-front-left` (and `-right`), `fixed-shop-sign`, `fixed-ticket-wall`, `fixed-banner`, `fixed-belt-imax-left`, `fixed-cove-left`, `fixed-glass-front`,
   `fixed-floor-hall`, `fixed-floor-doors`, `fixed-ceiling`, `fixed-low-ceiling`, `fixed-beams`. You cannot walk out of the building where a wall is gone.
+- **A copy** of something from the building has its own id and the name of the original as `model`, in any room:
+  `{"id": "bar-popcorn", "model": "fixed-popcorn", "zone": "imax", "at": [0, 0, -2], "turn": [0, 90, 0]}`. Counters give snacks, sofas and rows have
+  seats, and Gus comes out of every copy at once. A copied parking place takes `models` too, may turn, and has its own car. Only the shark route, the
+  screen that comes down and the 1955 things cannot be copied.
+- The shells of the halls: `fixed-imax-wall-left`, `-right`, `-back`, `-screen`, `-ceiling`, `-stands`, `-masking`; `fixed-palace-` with the same walls,
+  `-ceiling`, `-floor`, `-stage`, `-stage-arch`, `-column-left`, `-footlights`, `-valance`, `-pilaster-1-left` to `5`; `fixed-starship-` walls, `-ceiling`, `-floor`,
+  `-rib-1` to `6`, `-panels-1-left` to `5`; `fixed-drivein-wall-back`, `-fence-left`, `-right`, `-back`, `-screen-tower`, `-neon-lines`, `-lines`, `-asphalt`, `-grass`.
+  Hiding a floor does not change where you walk.
 - The easter eggs too: `fixed-closet` (Gus), `fixed-phone`, `fixed-shelf`, `fixed-roll` (the screen that comes down), `fixed-shark-1` to `16` (its route),
   `fixed-starship-ducks`, `fixed-drivein-overtime-1` to `4` (where the time machine can stand), `fixed-drivein-slime-1` to `14`,
   `fixed-drivein-clock-tower`, `-banner-1955` and `-pennants`.

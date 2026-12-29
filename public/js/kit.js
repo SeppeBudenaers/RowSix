@@ -261,6 +261,7 @@ export const luck = (n, k) => { let h = Math.imul(n | 0, 374761393) + Math.imul(
  * shapes, lamps, seats, walls and what you can do there. `piece` does the same for one function. */
 /* `shell` is a wall, floor or ceiling of the building: other things may still be put against it. `shy` ones you pick from the list,
  * not by clicking, and `lid` is what hides the room from above. */
+export const SHELL = { shell: true, on: 'air' }, SHY = { ...SHELL, shy: true }, LID = { ...SHY, lid: true };
 export function pieces(r, b, group, prefix = '') {
   const all = r.pieces = [], open = (id, name, x, z, ry = 0, { y = 0, on, lift, ...flags } = {}) => {
     const parts = b.parts, into = b.group, was = new Set(group.children), lists = [['lamps', r.lamps], ['solids', b.colliders], ['interact', r.interact], ['seats', r.seats ??= []]], from = lists.map(([, l]) => l.length), inner = new THREE.Group(), pivot = new THREE.Group(); b.parts = new Map(); b.group = inner;

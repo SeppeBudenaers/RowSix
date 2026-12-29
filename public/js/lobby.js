@@ -1,6 +1,6 @@
 // The foyer, after the big Belgian multiplexes: glass front, ticket wall, candy shop.
 import * as THREE from 'three';
-import { Builder, pieces, mat, mats, neon, textTex, canvasTex, plane, halo, instanced, cushion, rand, clamp } from './kit.js';
+import { Builder, pieces, SHELL, SHY, LID, mat, mats, neon, textTex, canvasTex, plane, halo, instanced, cushion, rand, clamp } from './kit.js';
 import { DOOR, doorWall, nightSky, trees } from './rooms.js';
 import { lamp } from './lamps.js';
 import { popGeo, corn, station } from './items.js';
@@ -35,7 +35,6 @@ export function lobby() {
   /** Everything `build` adds hangs together, so that the level editor can move it: shapes, lamps, seats, walls and what you can do there. */
   const piece = pieces(room, b, group);
 
-  const SHELL = { shell: true, on: 'air' }, SHY = { ...SHELL, shy: true }, LID = { ...SHY, lid: true };
   // Floors: polished stone in the hall, carpet under the low ceiling where the doors are.
   room.mirror = mats.tile(0x6b6660, 2, 1.8); const carpet = mats.carpet(0x2b2a2e, 0x55525a, .2);
   piece('floor-hall', 'Floor of the hall', 0, (Z + EDGE) / 2, 0, () => b.box(room.mirror, X * 2, .2, Z - EDGE, 0, -.2, (Z + EDGE) / 2), SHY); piece('floor-doors', 'Floor by the doors', 0, (EDGE - Z) / 2, 0, () => b.box(carpet, X * 2, .2, Z + EDGE, 0, -.2, (EDGE - Z) / 2).box(steel, X * 2, .008, .04, 0, -.002, EDGE), SHY);
