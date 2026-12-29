@@ -33,7 +33,7 @@ MAX_FILMS = 200
 VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 ITEMS = {"popcorn", "worm", "soda", "shake", "nachos", "sweets"}
 LOOK_PARTS = ("outfit", "skin", "hair", "tint", "beard", "hat", "glasses")
-SEAT_ID = re.compile(r"^(palace|imax|starship|drivein):\d{1,3}$")
+SEAT_ID = re.compile(r"^(lobby|palace|imax|starship|drivein):\d{1,3}$")
 PART = 1024 * 1024                # shared films travel in pieces of this size
 MAX_FILE = 20 * 1024 ** 3
 MAX_FILES = 8                     # per party
@@ -663,7 +663,7 @@ def handle(party, member, msg):
         if member.zone != room:
             member.zone = room
             party.update_audience()
-        if not party.shows[room].started:
+        if room in party.shows and not party.shows[room].started:
             party.shows[room].goto(party.shows[room].index, LEAD_IN)
             party.send_show(room)
     elif kind == "stand":

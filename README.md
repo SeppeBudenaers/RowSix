@@ -42,7 +42,7 @@ Add `?party=some-name` to the address for a separate cinema with its own program
 The foyer borrows from Kinepolis Hasselt: glass front, navy ticket wall, candy shop. The
 posters beside each door show what is on in that room and what is next. The other posters are for
 films that will never come out. There is a small museum of film props, and a popcorn bucket
-shaped like a sandworm. Typing "chicken jockey" in the chat has consequences.
+shaped like a sandworm. You can sit on the sofas by the window. Typing "chicken jockey" in the chat has consequences.
 
 - **IMAX**: steep stadium rows, a 21 metre screen and blue light along the stairs
 - **The Palace**: golden age velvet, gilding and curtains that open for the film

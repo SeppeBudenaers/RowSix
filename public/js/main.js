@@ -289,7 +289,7 @@ const findSeat = id => rooms[id.split(':')[0]]?.seats.find(s => s.id === id);
 const takenSeats = () => new Set([...people.values()].map(p => p.seat).filter(Boolean));
 function settle(seat) {
   me.seat = seat; me.pos.copy(seat.world); me.zone = seat.id.split(':')[0]; me.yaw = seat.yaw; const s = rooms[me.zone].screen;
-  me.pitch = Math.atan2(s.y - (seat.y + seat.eye), seat.z - s.z) * .75; sfx.play('sit'); document.body.classList.add('seated');
+  me.pitch = s ? Math.atan2(s.y - (seat.y + seat.eye), seat.z - s.z) * .75 : -.06; sfx.play('sit'); document.body.classList.add('seated');
   if (me.ticket === seat.id) { note('Exactly the seat on your ticket. The usher is moved to tears.'); me.ticket = null; $('ticket').hidden = true; }
 }
 function stand(quiet) {
@@ -315,9 +315,9 @@ function look() {
   };
   for (const i of interactables) if (i.zone === me.zone || (i.door && i.door === me.zone)) { if (i.station) i.station.point(camera.position, dir); const l = i.label(me); if (l) test(i, i.at, i.reach, l, () => i.act(actions), .06, i.half, i.station); }
   if (!me.held) for (const b of toss.bodies) if (b.still > .4) test(b, b.p, 2.6, `Pick up ${b.load ? nameOf(b.kind, b.flavor) : 'the empty'}`, () => { hold(b.kind, b.load / b.d.count, b.p, b.flavor); actions.prop('take:' + b.id); }, .08);
-  if (me.zone !== 'lobby') {
+  {
     const busy = takenSeats(), p = new THREE.Vector3();
-    for (const s of rooms[me.zone].seats) if (!s.taken && !busy.has(s.id)) { p.copy(s.world); p.y += .75; test(s, p, 2.4, `Sit in ${s.label}`, () => send({ type: 'sit', seat: s.id })); }
+    for (const s of rooms[me.zone].seats) if (!s.taken && !busy.has(s.id)) { p.copy(s.world); p.y += .75; test(s, p, 2.4, `Sit ${me.zone === 'lobby' ? 'on' : 'in'} ${s.label}`, () => send({ type: 'sit', seat: s.id })); }
   }
 }
 const actions = {
@@ -587,7 +587,7 @@ function wearLook(look) {
 wardrobe = characterApp($('character'), { get: () => me.look, set: wearLook, name: () => me.name });
 mine = myList($('mylist'), { store, stamp, queue: (ids, when, t) => here() || void ctl('add', { ids, when, t }) });
 friends = friendsApp($('friends'), {
-  people: () => [...people.values()].map(p => ({ id: p.id, name: p.name, color: p.color, sits: !!p.seat, place: p.zone === 'lobby' ? 'In the lobby' : p.seat ? `${VENUES[p.zone].title}, ${p.zone === 'drivein' ? '' : 'seat '}${findSeat(p.seat)?.label}` : `Walking around in ${VENUES[p.zone].title}` })),
+  people: () => [...people.values()].map(p => ({ id: p.id, name: p.name, color: p.color, sits: !!p.seat, place: p.zone === 'lobby' ? p.seat ? 'On a sofa in the lobby' : 'In the lobby' : p.seat ? `${VENUES[p.zone].title}, ${p.zone === 'drivein' ? '' : 'seat '}${findSeat(p.seat)?.label}` : `Walking around in ${VENUES[p.zone].title}` })),
   rooms: () => ['lobby', ...Object.keys(VENUES)].map(id => { const s = shows[id], n = [...people.values()].filter(p => p.zone === id).length, on = !s ? '' : s.until ? `On at ${clockTime(s.until)}` : s.started ? names.get(s.ids[s.index]) || 'A film' : 'Not started'; return { id, title: s ? VENUES[id].title : 'Lobby', here: me.zone === id, on: [on, n && (n === 1 ? '1 friend' : `${n} friends`)].filter(Boolean).join(', ') || 'Nobody there' }; }),
   join: joinFriend, enter: enterRoom, say: text => send({ type: 'chat', text }), changed: () => { $('unread').hidden = !friends.unread; $('unread').textContent = friends.unread; },
 });
