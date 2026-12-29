@@ -17,6 +17,7 @@ import { Beam } from './beam.js';
 import { Person } from './people.js';
 import { COLORS, tidy, newcomer, ownArm } from './looks.js';
 import { characterApp } from './character.js';
+import { feedbackApp } from './feedback.js';
 import { Show, title } from './show.js';
 import { youtubeApp } from './youtube.js';
 import { peek, ready } from './peek.js';
@@ -205,6 +206,7 @@ const receive = {
     if (m.host === myId && old.host !== myId) note('You are the host of this lobby now.'); else if (m.rule !== old.rule) note(RULES[m.rule][1]);
   },
   vote(m) { votes.heard(m, me.name); },
+  report(m) { feedback.heard(m); },
   score(m) { foyer.game.record = [m.n, m.name]; if (m.fresh && me.zone === 'lobby') { note(`New golden record on Popcorn Panic: ${m.n}`, m.name); sfx.play('award', .7); } },
   pong(m) { const rtt = (performance.now() - m.c) / 1000; if (rtt < bestRtt * 1.1) { bestRtt = Math.min(bestRtt, rtt); offset = m.now + rtt / 2 - Date.now() / 1000; } },
   join(m) { people.set(m.player.id, new Person(m.player, scene)); note(`${m.player.name} walked in`); talk.event(`${m.player.name} walked in`, now()); },
@@ -546,13 +548,13 @@ let asked = null;
 function ask(label, then) { asked = then; $('chat').classList.add('asking'); $('chat-text').placeholder = label; $('chat-text').value = ''; openChat(); }
 /** The chat in the corner. It stays open after a message, so you can go back and forth while the film runs; Esc closes it. */
 function openChat() { mode = 'chat'; wanted++; winding = eating = false; showFree(); keys.clear(); held.clear(); letLoose(); talk.open(); $('chat-text').focus(); }
-const APPS = ['home', 'youtube', 'movies', 'mylist', 'remote', 'socials', 'character', 'awards', 'settings'];
-let ducked = false, tube, socials, talk, mine, subs, captions, wardrobe;
+const APPS = ['home', 'youtube', 'movies', 'mylist', 'remote', 'socials', 'character', 'awards', 'settings', 'feedback'];
+let ducked = false, tube, socials, talk, mine, subs, captions, wardrobe, feedback;
 function openPanel(id) {
   const fresh = $('tablet').hidden; if (fresh) sfx.play('pop', .4); tube.closePreview();
   document.body.classList.remove('touch'); $('touch-done').hidden = true; talk.close(); $('tablet').hidden = false; for (const a of APPS) $(a).hidden = a !== id;
   mode = 'panel'; wanted++; winding = eating = false; showFree(); keys.clear(); held.clear(); letLoose(); $('t-home').disabled = id === 'home';
-  $('t-place').textContent = me.zone === 'lobby' ? 'Lobby' : VENUES[me.zone].title; tick(); refreshRemote(); if (id === 'youtube') tube.show(); if (id === 'socials') { fillInvite(); socials.show(); talk.show(); } if (id === 'mylist') mine.show(); if (id === 'remote') captions?.show(); if (id === 'character') wardrobe.show(); if (id === 'awards') awards.show();
+  $('t-place').textContent = me.zone === 'lobby' ? 'Lobby' : VENUES[me.zone].title; tick(); refreshRemote(); if (id === 'youtube') tube.show(); if (id === 'socials') { fillInvite(); socials.show(); talk.show(); } if (id === 'mylist') mine.show(); if (id === 'remote') captions?.show(); if (id === 'character') wardrobe.show(); if (id === 'awards') awards.show(); if (id === 'feedback') feedback.show();
 }
 /** Everything closed, and you walk around again. */
 function shut() { if (asked) $('chat-text').value = ''; asked = null; $('chat-text').placeholder = 'Say something'; tube.closePreview(); $('tablet').hidden = true; for (const a of APPS) $(a).hidden = true; talk.close(); talk.back(); mode = 'walk'; document.body.classList.remove('touch'); $('touch-done').hidden = true; document.activeElement?.blur?.(); showFree(); }
@@ -737,6 +739,7 @@ const prizes = [];
 function toast(icon, name, line) { if (icon) prizes.push([icon, name, line]); if (!$('award').hidden || !prizes.length) return; const [i, n, l] = prizes.shift(), e = $('award'); e.querySelector('i').textContent = i; e.querySelector('b').textContent = n; e.querySelector('small').textContent = l; e.hidden = false; sfx.play('award'); setTimeout(() => { e.hidden = true; toast(); }, 5500); }
 awards = achievements($('awards'), { store, toast, send: ids => send({ type: 'secrets', ids }), all: () => { note('You found every secret. Go and have a look at the sign about throwing popcorn, at the back of the candy shop.'); sfx.music('win'); } });
 wardrobe = characterApp($('character'), { get: () => me.look, set: wearLook, name: () => me.name });
+feedback = feedbackApp($('feedback'), { send, about: () => ({ card: CARD, low }) });
 mine = myList($('mylist'), { store, stamp, queue: (ids, when, t) => enqueue('add', { ids, when, t }) });
 socials = socialsApp($('socials'), {
   people: () => [...people.values()].map(p => ({ id: p.id, name: p.name, color: p.color, sits: !!p.seat, place: p.zone === 'lobby' ? p.seat ? 'On a sofa in the lobby' : 'In the lobby' : p.seat ? `${VENUES[p.zone].title}, ${p.zone === 'drivein' ? '' : 'seat '}${findSeat(p.seat)?.label}` : `Walking around in ${VENUES[p.zone].title}` })),

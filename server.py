@@ -29,6 +29,7 @@ from pathlib import Path
 
 import lobbies
 import torrents
+from reports import Reports
 
 PUBLIC = (Path(__file__).parent / "public").resolve()
 WS_GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -1027,7 +1028,7 @@ def control(party, member, msg, agreed=False):
     party.send_show(room)
 
 
-def handle(party, member, msg):
+def handle(party, member, msg, browser=""):
     kind = msg.get("type")
     if kind == "move":
         p = msg.get("p")
@@ -1153,6 +1154,8 @@ def handle(party, member, msg):
                 del party.votes[key]
                 party.send({"type": "vote", "key": key, "done": None})
             party.tell()
+    elif kind == "report":
+        Reports.take(member, msg, browser)
     elif kind == "secrets":
         Memory.remember(member.known, msg.get("ids"))
     elif kind == "score":
@@ -1234,7 +1237,7 @@ async def websocket(reader, writer, headers, query):
             if msg.get("type") == "ping":
                 member.send({"type": "pong", "c": msg.get("c"), "now": time.time()})
             elif party:
-                handle(party, member, msg)
+                handle(party, member, msg, headers.get("user-agent", ""))
             elif msg.get("type") == "hello":
                 if isinstance(msg.get("token"), str) and lobbies.TOKEN.match(msg["token"]):
                     member.token = msg["token"]
@@ -1905,6 +1908,7 @@ async def main():
             webbrowser.open(f"http://localhost:{args.port}")
         return
     Memory.load(Path(__file__).resolve().parent / f".queues-{args.port}.json")
+    Reports.load(Path(__file__).resolve().parent / f".reports-{args.port}.json")
     # Whatever an earlier run left behind is of no use: its queues are gone.
     Film.folder = Path(tempfile.gettempdir()) / f"rowsix-films-{args.port}"
     shutil.rmtree(Film.folder, ignore_errors=True)
@@ -1916,6 +1920,7 @@ async def main():
     if args.open:
         webbrowser.open(f"http://localhost:{args.port}")
     mover, films = asyncio.create_task(broadcast_moves()), asyncio.create_task(projectionist())
+    reports = asyncio.create_task(Reports.run())
     link = asyncio.create_task(tunnel(args.port)) if args.online and not args.link else None
     async with server:
         try:
@@ -1924,6 +1929,7 @@ async def main():
             Memory.save()
             mover.cancel()
             films.cancel()
+            reports.cancel()
             torrents.Engine.stop()
             shutil.rmtree(Film.folder, ignore_errors=True)
             if link:

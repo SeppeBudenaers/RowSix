@@ -46,7 +46,7 @@ The first time this version starts, the queues from before go into a private lob
 | W A S D | walk (the same positions work on AZERTY) |
 | Shift, Space | run, jump |
 | F | use, sit down, stand up, pick up something you threw |
-| Esc | your tablet: YouTube, Movies, My list, Queue, Socials, Character, Achievements, Settings |
+| Esc | your tablet: YouTube, Movies, My list, Queue, Socials, Character, Achievements, Settings, Bugs & ideas |
 | Click | throw what you hold; keep the button down to throw harder |
 | Right click | toss a handful of popcorn |
 | E | eat or drink, until it is empty; F at the bar fills it up |
@@ -139,6 +139,16 @@ glasses, which you can swap afterwards. The school uniform comes in four houses:
 the outfits. Hats stay on when you sit down, so a tall one blocks the
 view of whoever sits behind you, and the really tall top hat reaches past the top of the screen. They can ask
 you to take it off, which is up to you.
+
+## Bugs and ideas
+
+Anyone can press Esc, open Bugs & ideas and send one. It becomes an issue on GitHub, labelled `bug` or `enhancement`;
+the sender needs no account. Issues are public, so a name only goes along when the sender ticks that, bad words become stars
+and links are left out. One person can send three in ten minutes, and everybody together forty a day.
+
+This needs a key, once: run `Add GitHub key.bat` on the computer that runs RowSix. The key stays in `github-key.txt` there
+and can do nothing but issues of this project. Without a key, or while GitHub is away, reports wait in
+`.reports-<port>.json` and go out by themselves later.
 
 ## Films from your own computer
 
