@@ -27,6 +27,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
+import lobbies
 import torrents
 
 PUBLIC = (Path(__file__).parent / "public").resolve()
@@ -34,6 +35,7 @@ WS_GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_FRAME = 64 * 1024
 MAX_PER_PARTY = 24
 MAX_PARTIES = 200
+MAX_KEPT = 1000     # lobbies remembered while nobody is in them
 MAX_FILMS = 200
 VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 ITEMS = {"popcorn", "worm", "soda", "shake", "nachos", "sweets"}
@@ -199,19 +201,87 @@ class Show:
 
 
 class Party:
-    def __init__(self, code):
-        self.code = code
+    """One lobby: its people, its four screens, and who decides about them."""
+
+    def __init__(self, code, owner=None):
+        old = Memory.parties.get(code, {})
+        self.code, self.open = code, code in lobbies.OPEN
+        self.owner = owner or str(old.get("owner", ""))     # the browser that made this lobby
+        self.rule = "vote" if self.open else old.get("rule") if old.get("rule") in lobbies.RULES else "all"
+        self.host = None    # the member who is host now: whoever made it, or else whoever is here longest
+        self.votes = {}     # room, or "*" for the whole lobby: the vote that runs there
+        self.ends = {}      # room: (revision, who saw the film end, since when)
+        self.banned = {}    # browser or address: until when
         self.members = {}
         self.shows = {name: Show(ids) for name, ids in PROGRAMMES.items()}
         self.moved = set()
         self.said = []      # the last messages, for whoever comes in later; gone when everybody has left
         self.danced = 0.0   # when somebody last pressed the poster
         self.place = 0      # where Deck Nine is, for whoever comes in later
-        for name, old in Memory.parties.get(code, {}).get("shows", {}).items():
+        for name, old in old.get("shows", {}).items():
             try:
                 self.shows[name].restore(old)
             except (KeyError, TypeError, AttributeError):
                 pass    # a damaged entry: that room opens with the programme of the house
+
+    def info(self):
+        return {"code": self.code, "open": self.open, "title": lobbies.OPEN.get(self.code), "rule": self.rule, "host": self.host and self.host.id}
+
+    def choose_host(self):
+        """True when somebody else is host now. Open lobbies have none."""
+        old, there = self.host, list(self.members.values())
+        self.host = None if self.open else next((m for m in there if m.token == self.owner), there[0] if there else None)
+        return self.host is not old
+
+    def tell(self):
+        self.send({"type": "lobby", **self.info()})
+
+    def voters(self, key, but=None):
+        return [m for m in self.members.values() if (key == "*" or m.zone == key) and m.token != but]
+
+    def start_vote(self, key, member, ask, act, still=lambda: True, but=None):
+        """Asks the others, or does it at once when there is nobody to ask."""
+        if key in self.votes:
+            return member.say("There is a vote going on already.")
+        if (left := member.vote_at - time.time()) > 0:
+            return member.say(f"Your last vote did not pass. You can start another in {math.ceil(left)} seconds.")
+        vote = lobbies.Vote(member, ask, act, lambda: self.voters(key, but), still)
+        self.votes[key] = vote
+        if not self.count_vote(key):
+            self.show_vote(key, vote.state(key), but)
+
+    def show_vote(self, key, message, but=None):
+        for m in self.voters(key, but):
+            m.send(message)
+
+    def count_vote(self, key):
+        """Carries out a vote that is decided. True when it is over."""
+        vote = self.votes[key]
+        passed = vote.verdict() if vote.still() else False
+        if passed is None:
+            return False
+        del self.votes[key]
+        if vote.still() and not passed:
+            vote.by.vote_at = time.time() + lobbies.AGAIN
+        for m in vote.voters():
+            m.send({"type": "vote", "key": key, "done": passed if vote.still() else None, "ask": vote.ask})
+        if passed:
+            vote.act()
+        return True
+
+    def remove(self, member):
+        """Out, and not back in for a while. In a private lobby only that browser: friends can share an address."""
+        until = time.time() + (lobbies.BANNED if self.open else 86400)
+        self.banned[member.token] = until
+        if self.open and member.address:
+            self.banned[member.address] = until
+        for m in [m for m in self.members.values() if m.token == member.token]:
+            m.send({"type": "refused", "why": "removed"})
+            m.writer.close()
+
+    def keeps_out(self, member):
+        now = time.time()
+        return any(self.banned.get(k, 0) > now for k in (member.token, member.address) if k)
 
     def occupied(self, room):
         return any(m.zone == room for m in self.members.values())
@@ -253,6 +323,13 @@ class Memory:
             cls.found = {str(n)[:20]: cls.secrets(l) for n, l in extra.get("found", {}).items()}
             cls.best = {str(c): [int(number(b[0], 0, 9999)), str(b[1])[:20]] for c, b in extra.get("best", {}).items()}
             cls.parties = {k: v for k, v in found.items() if isinstance(v, dict) and time.time() - number(v.get("at"), 0, 1e12) < KEEP_DAYS * 86400}
+            # From before there were lobbies: the cinema everybody shared becomes a private one with a code.
+            if "main" in cls.parties:
+                code = lobbies.new_code()
+                cls.parties[code] = cls.parties.pop("main")
+                if "main" in cls.best:
+                    cls.best[code] = cls.best.pop("main")
+                print(f"The queues from before are in private lobby {code}", flush=True)
         except (OSError, ValueError, AttributeError, TypeError, IndexError):
             cls.parties = {}
 
@@ -274,12 +351,16 @@ class Memory:
 
     @classmethod
     def keep(cls, code, party):
-        shows = {name: old for name, show in party.shows.items() if (old := show.saved())}
         cls.parties.pop(code, None)
-        if shows:
-            cls.parties[code] = {"at": int(time.time()), "shows": shows}
-        while len(cls.parties) > MAX_PARTIES:
-            cls.parties.pop(next(iter(cls.parties)))
+        if party.open:
+            return
+        # Also without films: the code has to go on working.
+        shows = {name: old for name, show in party.shows.items() if (old := show.saved())}
+        cls.parties[code] = {"at": int(time.time()), "owner": party.owner, "rule": party.rule, "shows": shows}
+        while len(cls.parties) > MAX_KEPT:
+            # Lobbies where nothing was ever queued go first.
+            idle = [c for c in cls.parties if c not in parties]
+            cls.parties.pop(next((c for c in idle if not cls.parties[c].get("shows")), idle[0] if idle else next(iter(cls.parties))))
 
     @classmethod
     def save(cls):
@@ -542,6 +623,8 @@ files = {}
 
 def no_room(party, size):
     """Why a film of this size cannot come in, if so."""
+    if party.open:
+        return "Open lobbies play YouTube only. Make a private lobby to share your own films."
     if size > MAX_FILE:
         return "This file is too big. The limit is 20 GB."
     if sum(f.party is party for f in files.values()) >= MAX_FILES:
@@ -614,7 +697,12 @@ async def projectionist():
         if now - Memory.at > 10:
             Memory.save()
         for party in list(parties.values()):
+            for key in list(party.votes):
+                party.count_vote(key)
             for name, show in party.shows.items():
+                if half_saw_it(party, name, show):
+                    show.goto(show.index + 1, GAP)
+                    party.send_show(name)
                 if show.until and now >= show.until:
                     if party.occupied(name):
                         show.resume()
@@ -675,6 +763,9 @@ class Member:
         self.look = {}
         self.budget, self.budget_at = 60.0, time.time()
         self.langs = []     # languages of the browser, to find subtitles in
+        self.token, self.address = secrets.token_hex(16), None      # the browser, and where it comes from
+        self.known = "Guest"    # the name as typed; in the lobby it may have a number behind it
+        self.vote_at, self.talked = 0.0, collections.deque()
 
     def write(self, data):
         if self.writer.is_closing():
@@ -687,6 +778,17 @@ class Member:
 
     def send(self, message):
         self.write(frame(json.dumps(message, separators=(",", ":")).encode()))
+
+    def say(self, text):
+        self.send({"type": "note", "text": text, "room": self.zone})
+
+    def chatty(self):
+        """More than five messages in eight seconds."""
+        now = time.time()
+        while self.talked and self.talked[0] < now - 8:
+            self.talked.popleft()
+        self.talked.append(now)
+        return len(self.talked) > 5
 
     def allowed(self):
         now = time.time()
@@ -735,10 +837,84 @@ async def read_frame(reader):
             return kind, whole
 
 
-def control(party, member, msg):
+def permitted(party, member, room, msg):
+    """Whether somebody may do this at once. If the others have to agree, it asks them and does it afterwards."""
+    show, op = party.shows[room], msg.get("op")
+    if op in lobbies.FREE or party.rule == "all" or member is party.host:
+        return True
+    index = int(number(msg.get("index"), 0, MAX_FILMS, -1))
+    film = show.ids[index] if 0 <= index < len(show.ids) else None
+    if op == "add" and msg.get("when") not in ("now", "next"):
+        return True
+    if op == "remove" and film and show.by[index] == member.name:
+        return True
+    if op == "play" and not show.until:     # going on bothers nobody
+        return True
+    if party.rule == "host":
+        member.say(f"Only {party.host.name if party.host else 'the host'} works the screen in this lobby. You can add films to the end of the queue.")
+        return False
+    if op not in ("add", "load", "pause", "seek", "jump", "next", "remove", "reset", "rest", "play"):
+        return False
+    ask = {"op": op}
+    if op in ("add", "load"):
+        ids = msg.get("ids")
+        if not isinstance(ids, list) or not ids or not isinstance(ids[0], str) or not VIDEO_ID.match(ids[0]):
+            return False
+        ask |= {"id": ids[0], "when": "next" if msg.get("when") == "next" else "now", "count": min(len(ids), MAX_FILMS)}
+    elif op in ("jump", "next", "remove"):
+        if not film:
+            return False
+        ask |= {"id": film, "skip": op == "jump" and index == (show.index + 1) % len(show.ids)}
+    elif op == "seek":
+        ask["t"] = number(msg.get("t"), 0, 86400)
+    elif op == "rest":
+        ask["seconds"] = number(msg.get("seconds"), 0, MAX_BREAK)
+    now_on, rev, asked = show.ids[show.index], show.rev, time.time()
+
+    def still():
+        """A vote about a film that is over, or gone from the queue, is about nothing."""
+        if op in ("pause", "seek") or ask.get("skip"):
+            return show.ids[show.index] == now_on
+        return op not in ("jump", "next", "remove") or film in show.ids
+
+    def act():
+        done = dict(msg)
+        if op in ("jump", "next", "remove") and (index >= len(show.ids) or show.ids[index] != film):
+            done["index"] = show.ids.index(film)
+        if op == "seek" and show.playing and show.rev == rev:
+            done["t"] = ask["t"] + time.time() - asked      # the film ran on during the vote
+        control(party, member, done, True)
+
+    party.start_vote(room, member, ask, act, still)
+    return False
+
+
+def seen_out(party, room, show, member):
+    """In an open lobby one browser cannot say that a film is over: it takes more than half the room."""
+    if not party.open:
+        return True
+    rev, who, since = party.ends.get(room, (None, set(), 0))
+    if rev != show.rev:
+        rev, who, since = show.rev, set(), time.time()
+    who.add(member.token)
+    party.ends[room] = (rev, who, since)
+    there = {m.token for m in party.voters(room)}
+    return len(who & there) * 2 > len(there)
+
+
+def half_saw_it(party, room, show):
+    """The other half of the room may have a film that will not play, so after a while the film moves on."""
+    rev, who, since = party.ends.get(room, (None, set(), 0))
+    there = {m.token for m in party.voters(room)}
+    return bool(there) and rev == show.rev and show.playing and time.time() - since > 15 and len(who & there) * 2 == len(there)
+
+
+def control(party, member, msg, agreed=False):
     room, op = msg.get("room"), msg.get("op")
     # You can only work the projector of the room you are in.
-    if not isinstance(room, str) or room not in PROGRAMMES or member.zone != room:
+    if not isinstance(room, str) or room not in PROGRAMMES or member.zone != room and not agreed:
+        return
+    if not agreed and not permitted(party, member, room, msg):
         return
     show = party.shows[room]
     if op in ("load", "add"):
@@ -749,6 +925,13 @@ def control(party, member, msg):
         if not ids:
             return
     if op == "add":
+        if party.open and not agreed:
+            waiting = show.by[show.index + 1:].count(member.name)
+            if waiting >= lobbies.WAITING:
+                return member.say(f"You have {waiting} videos waiting here. Give the others a turn, or remove one of yours.")
+            if len(ids) > lobbies.WAITING - waiting:
+                ids = ids[:lobbies.WAITING - waiting]
+                member.say(f"In an open lobby you can have {lobbies.WAITING} videos waiting, so only the first {len(ids)} went in.")
         now = msg.get("when") == "now"
         ids = show.add(ids, member.name, now or msg.get("when") == "next")
         if not ids:
@@ -835,7 +1018,7 @@ def control(party, member, msg):
         party.send({"type": "note", "text": f"{member.name} put the programme of the house back on", "room": room})
     elif op == "ended":
         # Every viewer reports the end of a film; only the first one counts.
-        if msg.get("rev") != show.rev or not show.playing:
+        if msg.get("rev") != show.rev or not show.playing or not seen_out(party, room, show, member):
             return
         show.goto(show.index + 1, GAP)
     else:
@@ -880,6 +1063,10 @@ def handle(party, member, msg):
         control(party, member, msg)
     elif kind == "chat":
         text = str(msg.get("text", "")).strip()[:200]
+        if text and party.open:
+            text = lobbies.Words.clean(text)[:200]
+            if member.chatty():
+                return member.say("That is a lot of messages. Wait a moment.")
         if text:
             line = {"type": "chat", "id": member.id, "name": member.name, "color": member.color, "text": text, "zone": member.zone, "at": round(time.time(), 3)}
             if msg.get("room") is True:     # only for the people in the same room, and not kept
@@ -930,11 +1117,38 @@ def handle(party, member, msg):
                 return
             party.danced = time.time()
             for room, show in party.shows.items():
-                if show.interrupt():
+                # Among strangers it dances in the entrance only and leaves the films alone.
+                if not party.open and show.interrupt():
                     party.send_show(room)
         party.send({"type": "prop", "name": name}, skip=member)
+    elif kind == "ballot":
+        vote = party.votes.get(msg.get("key")) if isinstance(msg.get("key"), str) else None
+        if vote and member in vote.voters() and isinstance(msg.get("yes"), bool):
+            vote.answer(member, msg["yes"])
+            if not party.count_vote(msg["key"]):
+                for m in vote.voters():
+                    m.send(vote.state(msg["key"]))
+    elif kind == "kick":
+        other = party.members.get(msg.get("id")) if isinstance(msg.get("id"), int) else None
+        if not other or other.token == member.token:
+            return
+        if member is party.host:
+            party.remove(other)
+        elif party.rule != "vote" or other is party.host:
+            member.say("Only the host can remove people from this lobby.")
+        elif len({m.token for m in party.voters("*", other.token)}) < 2:
+            member.say("A vote needs somebody else besides you two. You can mute them, or go to another lobby.")
+        else:
+            party.start_vote("*", member, {"op": "kick", "name": other.name, "who": other.id}, lambda: party.remove(other), lambda: other.id in party.members, other.token)
+    elif kind == "rule":
+        if member is party.host and msg.get("rule") in lobbies.RULES:
+            party.rule = msg["rule"]
+            for key in list(party.votes):
+                del party.votes[key]
+                party.send({"type": "vote", "key": key, "done": None})
+            party.tell()
     elif kind == "secrets":
-        Memory.remember(member.name, msg.get("ids"))
+        Memory.remember(member.known, msg.get("ids"))
     elif kind == "score":
         # The record of the secret level in the arcade, for the whole party.
         score = int(number(msg.get("n"), 0, 9999))
@@ -943,6 +1157,45 @@ def handle(party, member, msg):
             while len(Memory.best) > 200:
                 Memory.best.pop(next(iter(Memory.best)))
             party.send({"type": "score", "n": score, "name": member.name, "fresh": True})
+
+
+making, making_at = 20.0, time.time()
+
+
+def find_lobby(wish, member):
+    """The code of the lobby somebody wants to go into, and why they cannot, if so."""
+    global making, making_at
+    if wish == "new":
+        # A public link must not fill the memory with lobbies.
+        now = time.time()
+        making, making_at = min(20.0, making + (now - making_at) * .5), now
+        if making < 1 or len(parties) >= MAX_PARTIES:
+            return None, "busy"
+        making -= 1
+        while (code := lobbies.new_code()) in parties or code in Memory.parties:
+            pass
+        return code, None
+    code = lobbies.clean_code(wish)
+    if not code or code not in lobbies.OPEN and code not in parties and code not in Memory.parties:
+        return None, "missing"
+    if party := parties.get(code):
+        if party.keeps_out(member):
+            return None, "removed"
+        if len(party.members) >= MAX_PER_PARTY:
+            return None, "full"
+    elif len(parties) >= MAX_PARTIES + len(lobbies.OPEN):
+        return None, "busy"
+    return code, None
+
+
+def free_name(party, member):
+    """Two people with one name cannot be told apart, so the second gets a number. The same browser keeps its name."""
+    name = lobbies.Words.clean(member.known)[:20] if party.open else member.known
+    taken, n = {m.name.lower() for m in party.members.values() if m.token != member.token}, 2
+    free = name
+    while free.lower() in taken:
+        free, n = f"{name[:17]} {n}", n + 1
+    return free
 
 
 async def websocket(reader, writer, headers, query):
@@ -954,8 +1207,9 @@ async def websocket(reader, writer, headers, query):
     writer.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
                   f"Connection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n").encode())
 
-    code = re.sub(r"[^a-z0-9-]", "", query.get("party", ["main"])[0].lower())[:24] or "main"
-    member, party = Member(writer), None
+    wish = query.get("lobby", [""])[0]
+    code, member, party = None, Member(writer), None
+    member.address = headers.get("cf-connecting-ip")    # behind a tunnel everybody seems to come from this computer
     try:
         while True:
             opcode, data = await asyncio.wait_for(read_frame(reader), 60)
@@ -976,21 +1230,29 @@ async def websocket(reader, writer, headers, query):
             elif party:
                 handle(party, member, msg)
             elif msg.get("type") == "hello":
-                full = code not in parties and len(parties) >= MAX_PARTIES
-                if full or (code in parties and len(parties[code].members) >= MAX_PER_PARTY):
-                    member.send({"type": "full"})
+                if isinstance(msg.get("token"), str) and lobbies.TOKEN.match(msg["token"]):
+                    member.token = msg["token"]
+                code, why = find_lobby(wish, member)
+                if why:
+                    if why == "missing":
+                        await asyncio.sleep(.5)     # guessing codes takes time
+                    member.send({"type": "refused", "why": why})
                     break
-                party = parties.get(code) or parties.setdefault(code, Party(code))
-                member.name = str(msg.get("name", "")).strip()[:20] or "Guest"
+                party = parties.get(code) or parties.setdefault(code, Party(code, member.token if wish == "new" else None))
+                member.known = str(msg.get("name", "")).strip()[:20] or "Guest"
+                member.name = free_name(party, member)
                 member.dress(msg)
                 langs = msg.get("langs")
                 member.langs = [l for l in langs[:4] if isinstance(l, str) and re.match(r"^[a-z]{2}$", l)] if isinstance(langs, list) else []
                 party.members[member.id] = member
-                member.send({"type": "welcome", "id": member.id, "place": party.place, "magnets": MAGNETS, "now": time.time(), "lan": ONLINE_URL or LAN_URL, "online": ONLINE,
+                new_host = party.choose_host()
+                member.send({"type": "welcome", "id": member.id, "name": member.name, "lobby": party.info(), "place": party.place, "magnets": MAGNETS, "now": time.time(), "lan": ONLINE_URL or LAN_URL, "online": ONLINE,
                              "players": [m.info() for m in party.members.values() if m is not member],
-                             "secrets": Memory.found.get(member.name.lower(), []), "best": Memory.best.get(code), "said": party.said,
+                             "secrets": Memory.found.get(member.known.lower(), []), "best": Memory.best.get(code), "said": party.said,
                              "shows": {k: s.state() for k, s in party.shows.items()}})
                 party.send({"type": "join", "player": member.info()}, skip=member)
+                if new_host:
+                    party.tell()
     except (asyncio.IncompleteReadError, asyncio.TimeoutError, ConnectionError, ValueError):
         pass
     finally:
@@ -998,6 +1260,8 @@ async def websocket(reader, writer, headers, query):
             party.members.pop(member.id, None)
             party.moved.discard(member.id)
             party.send({"type": "leave", "id": member.id})
+            if party.choose_host():
+                party.tell()
             party.update_audience()
             if not party.members and parties.get(code) is party:
                 Memory.keep(code, party)
@@ -1472,6 +1736,9 @@ async def client(reader, writer):
         url = urllib.parse.urlsplit(target)
         if url.path == "/ws":
             await websocket(reader, writer, headers, urllib.parse.parse_qs(url.query))
+        elif url.path == "/api/lobbies" and method == "GET":
+            there = [{"code": c, "title": t, "people": len(parties[c].members) if c in parties else 0} for c, t in lobbies.OPEN.items()]
+            respond(writer, 200, json.dumps({"open": there, "most": MAX_PER_PARTY}).encode(), "application/json")
         elif url.path == "/api/playlist" and method == "GET":
             ids = await playlist(urllib.parse.parse_qs(url.query))
             respond(writer, 200, json.dumps(ids).encode(), "application/json")

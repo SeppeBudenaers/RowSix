@@ -10,6 +10,7 @@ import { Subtitles, isSubs, readSubs, labelOf } from './subs.js';
 import { subtitleControls } from './subsapp.js';
 import { socialsApp } from './socials.js';
 import { chat } from './chat.js';
+import { RULES, address, browserToken, entrance, leave, voting } from './lobbies.js';
 import { myList } from './mylist.js';
 import { Post, Mirror, polish } from './post.js';
 import { Beam } from './beam.js';
@@ -26,7 +27,7 @@ import * as sfx from './audio.js';
 const $ = id => document.getElementById(id);
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('rowsix.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('rowsix.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const EMOTES = ['👏', '😂', '😱', '😭', '❤️', '🤫'];
-const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T or Enter', 'chat'], ['1 to 6', 'react'], ['H', 'hold to honk, behind the wheel of a car'], ['G', 'ask somebody to take their hat off'], ['V', 'fill your view with the film'], ['Wheel', 'zoom']];
+const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T or Enter', 'chat'], ['1 to 6', 'react'], ['Y or N', 'vote'], ['H', 'hold to honk, behind the wheel of a car'], ['G', 'ask somebody to take their hat off'], ['V', 'fill your view with the film'], ['Wheel', 'zoom']];
 
 /* ---------------------------------------------------------------- Scene */
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, alpha: true, powerPreference: 'high-performance' });
@@ -170,18 +171,20 @@ function drawSlide(name, time) {
 
 /* ---------------------------------------------------------------- Network */
 const send = m => { if (socket?.readyState === 1) socket.send(JSON.stringify(m)); };
-const party = (new URLSearchParams(location.search).get('party') || 'main').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 24) || 'main';
+let wish = '', club = { code: '', open: false, rule: 'all', host: null }, votes, door;
+const token = browserToken(store), muted = new Set();
 function connect() {
-  socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?party=${encodeURIComponent(party)}`);
-  let full = false;
-  socket.onopen = () => { send({ type: 'hello', name: me.name, color: me.color, look: worn(), langs: [...new Set(navigator.languages.map(l => l.slice(0, 2).toLowerCase()))] }); ping(); };
+  socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?lobby=${encodeURIComponent(wish)}`);
+  let refused = false;
+  socket.onopen = () => { send({ type: 'hello', token, name: me.name, color: me.color, look: worn(), langs: [...new Set(navigator.languages.map(l => l.slice(0, 2).toLowerCase()))] }); ping(); };
   socket.onmessage = e => {
     const m = JSON.parse(e.data);
-    if (m.type === 'full') { full = true; note('This party is full. Add a different ?party=name to the address to start another.'); } else receive[m.type]?.(m);
+    if (m.type === 'refused') { refused = true; if (mode === 'start') door.refused(m.why); else leave(m.why); } else receive[m.type]?.(m);
   };
   socket.onclose = () => {
-    myId = null; for (const p of people.values()) p.remove(); people.clear();
-    if (!full) { if (!connect.told) note('Lost the connection to RowSix. Trying again…'); connect.told = true; setTimeout(connect, 2000); }
+    myId = null; for (const p of people.values()) p.remove(); people.clear(); votes.clear(); if (refused) return;
+    if (mode === 'start') return door.refused('away');
+    if (!connect.told) note('Lost the connection to RowSix. Trying again…'); connect.told = true; setTimeout(connect, 2000);
   };
 }
 const ping = () => send({ type: 'ping', c: performance.now() });
@@ -189,13 +192,19 @@ setInterval(ping, 4000);
 const receive = {
   welcome(m) {
     offset = m.now - Date.now() / 1000; bestRtt = Infinity; ping(); ping();
-    myId = m.id; lanUrl = m.lan; online = m.online; $('m-magnet').hidden = !m.magnets;
+    myId = m.id; lanUrl = m.lan; online = m.online; me.name = m.name; club = m.lobby; wish = club.code; history.replaceState(null, '', address(wish)); $('m-magnet').hidden = !m.magnets || club.open;
+    if (mode === 'start') goIn(); drawLobby();
     for (const p of m.players) people.set(p.id, new Person(p, scene));
     rooms.starship.arrive(m.place || 0); Object.assign(shows, m.shows); if (shows[show?.room]) show.setState(shows[show.room]);
     if (connect.told) note('Connected again.'); connect.told = false;
     sendMove(true); if (me.held) send({ type: 'hold', item: me.held, flavor: me.flavor }); if (me.seat) send({ type: 'sit', seat: me.seat.id });
     talk.earlier(m.said || [], me.name); refreshRemote(); if (m.secrets) awards.merge(m.secrets); if (m.best) foyer.game.record = m.best;
   },
+  lobby(m) {
+    const old = club; club = m; drawLobby(); refreshRemote();
+    if (m.host === myId && old.host !== myId) note('You are the host of this lobby now.'); else if (m.rule !== old.rule) note(RULES[m.rule][1]);
+  },
+  vote(m) { votes.heard(m, me.name); },
   score(m) { foyer.game.record = [m.n, m.name]; if (m.fresh && me.zone === 'lobby') { note(`New golden record on Popcorn Panic: ${m.n}`, m.name); sfx.play('award', .7); } },
   pong(m) { const rtt = (performance.now() - m.c) / 1000; if (rtt < bestRtt * 1.1) { bestRtt = Math.min(bestRtt, rtt); offset = m.now + rtt / 2 - Date.now() / 1000; } },
   join(m) { people.set(m.player.id, new Person(m.player, scene)); note(`${m.player.name} walked in`); talk.event(`${m.player.name} walked in`, now()); },
@@ -212,11 +221,11 @@ const receive = {
   note(m) { if (m.room === me.zone) note(m.text); },
   rest(m) { note(`${VENUES[m.room].title} ${shows[m.room]?.t > 0 ? 'goes on' : 'starts'} at ${clockTime(m.until)}`, m.name); sfx.play('chime', .7); },
   chat(m) {
-    talk.heard(m, m.id === myId); const by = people.get(m.id); by?.say(m.text); sfx.play('pop', .5);
+    if (muted.has(m.id)) return; talk.heard(m, m.id === myId); const by = people.get(m.id); by?.say(m.text); sfx.play('pop', .5);
     // You know what happens now.
     const zone = m.id === myId ? me.zone : by?.zone; if (!zone) return; if (isJockey(m.text) && zone === me.zone) { jockey(); awards.found('jockey'); } secrets.chat(m.text, zone, m.id);
   },
-  emote(m) { const p = people.get(m.id); if (p) { react(p, m.n); if (m.n === 1) foyer.laugh(playIn('lobby')); } },
+  emote(m) { const p = people.get(m.id); if (p && !muted.has(m.id)) { react(p, m.n); if (m.n === 1) foyer.laugh(playIn('lobby')); } },
   throw(m) { launch(m.item, new THREE.Vector3(...m.p), new THREE.Vector3(...m.v), new THREE.Vector3(...m.w), `${m.id}-${m.n}`, m.id, m.load, m.flavor); const p = people.get(m.id); if (p) p.fling = 1; },
   hold(m) { people.get(m.id)?.hold(m.item, m.flavor); },
   eat(m) { const p = people.get(m.id); if (p) p.eat = 1; },
@@ -620,8 +629,8 @@ function refreshHome(s) {
 }
 /** Films people brought along, in the queue of this room. */
 function refreshMovies(s) {
-  if ($('movies').hidden) return; $('r-share').disabled = !s; const list = s ? s.ids.map((id, i) => ({ id, i })).filter(f => isFile(f.id)) : [];
-  $('m-count').textContent = !s ? 'Walk into a room to share a film there.' : list.length ? 'Shared in this room' : 'No films shared in this room yet';
+  if ($('movies').hidden) return; $('r-share').disabled = !s || club.open; const list = s ? s.ids.map((id, i) => ({ id, i })).filter(f => isFile(f.id)) : [];
+  $('m-count').textContent = club.open ? 'Open lobbies play YouTube only. Make a private lobby to share your own films.' : !s ? 'Walk into a room to share a film there.' : list.length ? 'Shared in this room' : 'No films shared in this room yet';
   $('m-list').replaceChildren(...list.map(({ id, i }) => {
     const li = document.createElement('li'), text = document.createElement('span'), b = document.createElement('b'), small = document.createElement('small'), d = arriving.get(id), on = i === s.index; title(id).then(t => { b.textContent = t; });
     small.textContent = [s.by[i] && `Added by ${s.by[i]}`, s.subs?.[id] && `subtitles: ${s.subs[id].join(', ')}`, FOUND[s.finds?.[id]?.status]?.(s.finds[id]).replace(/^[FLN](?=o)/, c => c.toLowerCase()).replace(/ Pick.*| Try .*/, '').replace(/\.$/, ''), on ? 'on now' : i < s.index ? 'already shown' : 'in the queue', d < 100 && `${d}% in`].filter(Boolean).join(', '); text.append(b, small); li.append(text);
@@ -652,6 +661,7 @@ $('m-subs').onchange = e => { const f = [...e.target.files], id = bring.to; e.ta
 /** One film at a time; more of them line up. */
 async function shareFilm(file, zone = me.zone) {
   const say = t => { $('r-share-status').textContent = t + (waiting.length ? ` ${waiting.length} more to go.` : ''); };
+  if (club.open) return note('Open lobbies play YouTube only. Make a private lobby to share your own films.');
   if (zone === 'lobby') return note('Walk into a room first, then share the film there.');
   if (sharing) { waiting.push([file, zone]); return; }
   sharing = file; $('m-send').hidden = false; $('m-name').textContent = file.name; const fill = $('m-send').querySelector('i'); fill.style.width = 0;
@@ -681,9 +691,23 @@ addEventListener('drop', e => { e.preventDefault(); document.body.classList.remo
 function fillInvite() {
   const localhost = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname), base = localhost ? lanUrl : location.origin;
   const isPublic = base?.startsWith('https:');
-  $('i-text').textContent = isPublic ? 'This link works anywhere, and whoever opens it lands in this lobby.' : online ? 'Getting a public link. This takes a few seconds…' : base ? 'This link works on your own network, and whoever opens it lands in this lobby.' : 'Only this computer can reach RowSix right now. Close it and start “Open RowSix online” to get a link your friends can open anywhere.';
-  $('i-link').value = base ? base + (party === 'main' ? '/' : `/?party=${party}`) : ''; $('i-link').parentElement.hidden = !base;
+  const who = club.open ? 'Whoever opens it lands in this lobby.' : 'Whoever opens it lands in this lobby. The code alone works too, on the front page.';
+  $('i-text').textContent = isPublic ? who : online ? 'Getting a public link. This takes a few seconds…' : base ? `This link works on your own network. ${who}` : 'Only this computer can reach RowSix right now. Close it and start “Open RowSix online” to get a link your friends can open anywhere.';
+  $('i-link').value = base ? `${base}/?lobby=${club.code}` : ''; $('i-link').parentElement.hidden = !base;
 }
+/** The lobby you are in, at the top of Socials. The host chooses who works the screens. */
+function drawLobby() {
+  const mineToSet = club.host === myId; $('l-kind').textContent = club.open ? 'Open lobby' : 'Private lobby, code'; $('l-code').textContent = club.open ? club.title : club.code;
+  $('l-rule').value = club.rule; $('l-rule').parentElement.hidden = !mineToSet; $('l-text').textContent = RULES[club.rule][1] + (club.open ? ' YouTube only.' : ''); fillInvite();
+}
+$('l-rule').append(...Object.entries(RULES).map(([k, [t]]) => new Option(t, k))); $('l-rule').onchange = e => send({ type: 'rule', rule: e.target.value }); $('l-leave').onclick = () => leave();
+/** Why this film cannot go into the queue at once, if so. In a vote the others are asked first. */
+function waits(ids, when) {
+  if (when === 'last') { const s = shows[me.zone], n = s.by.slice(s.index + 1).filter(b => b === me.name).length; return club.open && n >= 3 ? 'You have 3 waiting already' : null; }
+  if (club.rule === 'all' || club.host === myId) return null; if (club.rule === 'host') return 'Only the host can do that';
+  return [...people.values()].some(p => p.zone === me.zone) ? 'Asking the others' : null;
+}
+const enqueue = (op, more) => { const no = here(); if (no) return no; const why = waits(more.ids, more.when || 'now'); if (why !== 'Only the host can do that') ctl(op, more); return why || undefined; };
 $('i-copy').onclick = async () => { try { await navigator.clipboard.writeText($('i-link').value); } catch { $('i-link').select(); document.execCommand('copy'); } $('i-copy').textContent = 'Copied'; setTimeout(() => { $('i-copy').textContent = 'Copy'; }, 1500); };
 $('tablet').onclick = e => {
   const app = e.target.closest('[data-app]')?.dataset.app; if (app) return openPanel(app);
@@ -695,7 +719,7 @@ $('tablet').onclick = e => {
 for (const v of document.querySelectorAll('.volume')) { v.value = volume; v.oninput = () => { volume = +v.value; store.set('volume', volume); for (const o of document.querySelectorAll('.volume')) o.value = volume; }; }
 tube = youtubeApp($('youtube'), {
   playing: () => { const s = shows[me.zone], id = s?.ids[s.index]; return id && !isFile(id) ? id : null; }, duck: v => { ducked = v; },
-  saved: id => mine.has(id), save: v => mine.toggle(v), queue: (ids, when) => here() || void ctl('add', { ids, when }), replace: (ids, index) => here() || void ctl('load', { ids, index }),
+  saved: id => mine.has(id), save: v => mine.toggle(v), queue: (ids, when) => enqueue('add', { ids, when }), replace: (ids, index) => enqueue('load', { ids, index }),
 });
 /** Puts a look on: your own sleeve at once, the others a moment later. */
 function wearLook(look) {
@@ -707,12 +731,14 @@ const prizes = [];
 function toast(icon, name, line) { if (icon) prizes.push([icon, name, line]); if (!$('award').hidden || !prizes.length) return; const [i, n, l] = prizes.shift(), e = $('award'); e.querySelector('i').textContent = i; e.querySelector('b').textContent = n; e.querySelector('small').textContent = l; e.hidden = false; sfx.play('award'); setTimeout(() => { e.hidden = true; toast(); }, 5500); }
 awards = achievements($('awards'), { store, toast, send: ids => send({ type: 'secrets', ids }), all: () => { note('You found every secret. Go and have a look at the sign about throwing popcorn, at the back of the candy shop.'); sfx.music('win'); } });
 wardrobe = characterApp($('character'), { get: () => me.look, set: wearLook, name: () => me.name });
-mine = myList($('mylist'), { store, stamp, queue: (ids, when, t) => here() || void ctl('add', { ids, when, t }) });
+mine = myList($('mylist'), { store, stamp, queue: (ids, when, t) => enqueue('add', { ids, when, t }) });
 socials = socialsApp($('socials'), {
   people: () => [...people.values()].map(p => ({ id: p.id, name: p.name, color: p.color, sits: !!p.seat, place: p.zone === 'lobby' ? p.seat ? 'On a sofa in the lobby' : 'In the lobby' : p.seat ? `${VENUES[p.zone].title}, ${p.zone === 'drivein' ? '' : 'seat '}${findSeat(p.seat)?.label}` : `Walking around in ${VENUES[p.zone].title}` })),
   rooms: () => ['lobby', ...Object.keys(VENUES)].map(id => { const s = shows[id], n = [...people.values()].filter(p => p.zone === id).length, on = !s ? '' : s.until ? `On at ${clockTime(s.until)}` : s.started ? names.get(s.ids[s.index]) || 'A film' : 'Not started'; return { id, title: s ? VENUES[id].title : 'Lobby', here: me.zone === id, on: [on, n && (n === 1 ? '1 friend' : `${n} friends`)].filter(Boolean).join(', ') || 'Nobody there' }; }),
-  join: joinFriend, enter: enterRoom,
+  join: joinFriend, enter: enterRoom, muted: id => muted.has(id), mute: id => { if (!muted.delete(id)) muted.add(id); }, host: id => club.host === id,
+  remove: id => club.host === myId ? 'Remove' : club.rule === 'vote' && club.host !== id ? 'Vote to remove' : null, out: id => send({ type: 'kick', id }),
 });
+votes = voting([$('vote'), $('t-vote')], { send, title, clock: t => stamp(t), now, note, sound: () => sfx.play('chime', .7) });
 const TITLE = document.title;
 talk = chat({
   corner: $('chat'), app: $('socials'), zone: () => me.zone, place: z => z === 'lobby' ? 'the lobby' : VENUES[z]?.title || '', time: at => clockTime(at), leave: () => resume(),
@@ -779,6 +805,7 @@ addEventListener('keydown', e => {
   if (k === 'f') { if (gameLock) { foyer.game.on = 0; gameLock = false; } else if (fill) setFill(false); else if (me.seat) stand(); else target?.act(); }
   else if (k === 'v') { if (me.zone === 'lobby') note('Walk into a room first.'); else setFill(!fill); }
   else if (k === 'h') honk();
+  else if ((k === 'y' || k === 'n') && !(plea?.until > elapsed) && votes.answer(k === 'y')) return;
   else if (k === 'g' || k === 'n') hatKey(k === 'g');
   else if (k === 't' || k === 'enter') { e.preventDefault(); openChat(); }
   else if (k === 'e' && me.held) { eating = true; bite(); }
@@ -840,7 +867,7 @@ function light(dt) {
     if (out) { const s = r.screen; key.position.copy(r.group.localToWorld(lp.set(0, s.y, s.z + .5))); key.target.position.copy(r.group.localToWorld(lp.set(0, r.outdoors ? 0 : -1.5, s.z + 17))); key.angle = 1.2; } else { key.position.set(0, 7, 2.2); key.target.position.set(0, 0, 2.19); key.angle = 1.2; key.color.set(0xf0e6ff); }
     key.target.updateMatrixWorld(); scene.environment = r.env;
     if (mode !== 'start') { $('venue').textContent = out ? r.title : 'RowSix'; $('venue').classList.add('on'); clearTimeout(light.h); light.h = setTimeout(() => $('venue').classList.remove('on'), 2400); if (out && !light.told) { light.told = 1; helpKeys([['F', 'sit down'], ['Esc', 'queue, subtitles and more']], 14000); } }
-    refreshRemote();
+    refreshRemote(); votes.moved(me.zone);
   }
   ramp = Math.min(1, ramp + dt * 1.5);
   const st = shows[me.zone], pos = st ? st.t + (st.playing ? now() - st.stamp : 0) : 0, dark = out && st?.started && st.playing && pos > -5;
@@ -971,21 +998,25 @@ addEventListener('resize', resize);
 /* ---------------------------------------------------------------- Opening night */
 $('colors').replaceChildren(...Object.entries(COLORS).map(([c, label]) => { const r = document.createElement('input'); r.type = 'radio'; r.name = 'color'; r.value = c; r.style.setProperty('--c', c); r.checked = c === store.get('color', '#e8a33c'); r.ariaLabel = r.title = label; return r; }));
 $('name').value = store.get('name', '');
-$('enter').onsubmit = e => {
-  e.preventDefault(); if ($('go').disabled) return;
-  me.name = $('name').value.trim() || 'Guest'; store.set('name', me.name);
+door = entrance($('enter'), to => {
+  wish = to; me.name = $('name').value.trim() || 'Guest'; store.set('name', me.name);
   const color = document.querySelector('[name=color]:checked')?.value || '#e8a33c', saved = store.get('look', null); wearLook(saved ? tidy(saved, color) : newcomer(color));
-  sfx.startAudio(); sfx.setLevel(store.get('fx', 60) / 100);
-  $('start').classList.add('gone'); $('start').inert = true; $('hud').hidden = false; mode = 'walk'; document.activeElement?.blur(); grab(true); connect();
+  sfx.startAudio(); sfx.setLevel(store.get('fx', 60) / 100); connect();
+});
+/** The lobby let you in. */
+function goIn() {
+  $('start').classList.add('gone'); $('start').inert = true; $('hud').hidden = false; mode = 'walk'; document.activeElement?.blur(); grab(true);
   show.open().catch(() => note('YouTube is out of reach, so the screens stay dark. Check the internet connection and reload.'));
   helpKeys([['WASD', 'walk'], ['F', 'use'], ['Shift', 'run'], ['Esc', 'tablet']], 16000);
-};
+  note(club.open ? `This is ${club.title}, an open lobby. ${RULES.vote[1]}` : `You are in private lobby ${club.code}. Friends get in with that code, or with the link in Socials.`);
+}
+const over = { rev: null, at: 0 }; // the last film end we told about, so that it is not told every frame
 async function start() {
   // Signs are painted onto textures, so their lettering has to be here first.
   await Promise.race([Promise.all(['400 40px Limelight', '400 40px Michroma', '400 40px Yellowtail', '600 40px Urbanist', '700 40px Urbanist', '800 40px Urbanist', '900 40px Urbanist'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 5000))]).catch(() => {});
   lean.on = true; build(); makeHand(); lean.on = false; await cooked();
   for (const g of hand.userData.grip) g.castShadow = false;
-  show = new Show($('film'), camera, { now, notice: note, ended: (room, rev) => { if (room === me.zone) send({ type: 'ctl', room, op: 'ended', rev }); },
+  show = new Show($('film'), camera, { now, notice: note, ended: (room, rev) => { const t = performance.now(); if (room === me.zone && (over.rev !== rev || t - over.at > 3000)) { over.rev = rev; over.at = t; send({ type: 'ctl', room, op: 'ended', rev }); } },
     loaded: (room, rev) => { if (room === me.zone) send({ type: 'ctl', room, op: 'loaded', rev }); } });
   subs = new Subtitles(show, store, (op, more) => ctl(op, more));
   captions = subtitleControls($('remote'), $('h-subs'), { subs, stamp, say: f => FOUND[f?.status]?.(f) || '', ask: () => { const id = subs.id; openPanel('movies'); askTitle(id); }, closed: () => { queueKey = ''; refreshRemote.at = null; refreshRemote(); } });
@@ -998,7 +1029,7 @@ async function start() {
   // Door leaves are seen from both sides, so they stand on their own once photographed.
   for (const d of Object.values(foyer.doors)) { d.both = new THREE.Group(); d.both.position.copy(d.group.position); d.both.rotation.copy(d.group.rotation); for (const l of d.leaves) d.both.add(l.pivot); scene.add(d.both); }
   scene.matrixWorldAutoUpdate = false; renderer.setAnimationLoop(paced);
-  $('go').disabled = false; $('go').textContent = 'Go in';
+  door.ready();
 }
-window.rowsix = { walk, keys, collide, get ratio() { return ratio; }, set ratio(v) { ratio = v; resize(); }, set low(v) { low = v; quality(); }, draw: () => { frame(); const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }, look3: (x, y, z, yaw, pitch = 0) => { me.seat = null; me.pos.set(x, y, z); me.y = y; me.yaw = yaw; me.pitch = pitch; me.vx = me.vz = 0; me.zone = zoneAt(x, z); }, foyer: () => foyer, hold, throwHeld, bite, act, hand, shareFilm, get target() { return target; }, set wind(v) { wind = v; winding = v > 0; }, post, mirror, scene, get toss() { return toss; }, send, me, rooms, people, shows, get show() { return show; }, frame, camera, renderer, now, get secrets() { return secrets; }, awards, note };
+window.rowsix = { get lobby() { return club; }, get votes() { return votes; }, walk, keys, collide, get ratio() { return ratio; }, set ratio(v) { ratio = v; resize(); }, set low(v) { low = v; quality(); }, draw: () => { frame(); const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }, look3: (x, y, z, yaw, pitch = 0) => { me.seat = null; me.pos.set(x, y, z); me.y = y; me.yaw = yaw; me.pitch = pitch; me.vx = me.vz = 0; me.zone = zoneAt(x, z); }, foyer: () => foyer, hold, throwHeld, bite, act, hand, shareFilm, get target() { return target; }, set wind(v) { wind = v; winding = v > 0; }, post, mirror, scene, get toss() { return toss; }, send, me, rooms, people, shows, get show() { return show; }, frame, camera, renderer, now, get secrets() { return secrets; }, awards, note };
 start().catch(e => { console.error(e); $('go').textContent = 'Closed'; $('start-error').textContent = 'The cinema could not be built: ' + e.message; });

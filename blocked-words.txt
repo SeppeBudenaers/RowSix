@@ -1,0 +1,31 @@
+# Words that become stars in the chat and in names, in open lobbies only.
+# One word per line. Capitals, accents, stretched letters and 1 for i are recognised by themselves.
+# RowSix reads this file again when you save it; no restart is needed.
+nigger
+nigga
+faggot
+fag
+kike
+spic
+chink
+gook
+paki
+tranny
+retarded
+cunt
+whore
+slut
+neger
+nikker
+flikker
+mongool
+kankerlijer
+kankerhoer
+kutwijf
+hoer
+slet
+makak
+bougnoule
+negre
+salope
+pute

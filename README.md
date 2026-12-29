@@ -15,8 +15,29 @@ You need Python 3.10 or newer and an internet connection. Nothing to install.
 
 The online link runs through a free Cloudflare tunnel, for which `cloudflared.exe` has to be in
 the `tools` folder. Without it RowSix falls back to localhost.run, which is very slow. It works
-while that window is open and your computer is awake, and it is a new link each time. Anyone who has it can walk in, so only share it with people you know.
-Add `?party=some-name` to the address for a separate cinema with its own programme.
+while that window is open and your computer is awake, and it is a new link each time. Whoever has the link sees the front page; what they get into from there depends on the lobby.
+
+## Lobbies
+
+On the front page you make a private lobby, type the code of one, or walk into an open lobby. Every
+lobby is a cinema of its own, with its own people, queues and chat, for up to 24 people.
+
+- **Private:** six letters and numbers, such as `K7QF4M`. The link in *Socials* has the code in it, so whoever
+  opens that goes straight there. The code keeps working after everybody left, with the queues, until it has not
+  been used for 60 days. Whoever made the lobby is the host; while they are away it is whoever has been there longest.
+- **The host** can remove people, and chooses in *Socials* who works the screens: everybody (as it starts), only
+  the host, or by vote.
+- **Open:** Matinee and Late Show, for anybody. They have no host. Pausing, skipping, moving through the film and changing the
+  queue go by vote; going on after a pause does not. Everybody can add films to the end, three waiting at a time, and
+  take their own out again. YouTube only, links in the chat are left out, and the poster in the entrance does not interrupt films.
+  When the last person leaves, everything starts afresh.
+- **Votes:** press Y or N, or use the buttons on the tablet. More than half of the people in the room decide at once. After
+  20 seconds those who voted decide, if at least two people and a third of the room said yes. Alone in a room you just do it.
+- **Trouble:** *Mute* in *Socials* hides somebody's messages for you alone. In a lobby that votes, *Vote to remove* puts somebody
+  out: for 15 minutes in an open lobby. This keeps out the casual pest, not somebody determined with another connection.
+- The words in `blocked-words.txt` become stars in open lobbies. Edit the file as you like; it is read again when you save it.
+
+The first time this version starts, the queues from before go into a private lobby. Its code is in the RowSix window.
 
 ## Keys
 
@@ -32,6 +53,7 @@ Add `?party=some-name` to the address for a separate cinema with its own program
 | X | put away what you hold |
 | T or Enter | chat; it stays open until Esc |
 | 1 to 6 | react |
+| Y or N | answer a vote |
 | H | hold to honk, when you sit behind the wheel at the drive-in |
 | G | ask whoever you look at to take their hat off; they press G to do it or N to refuse |
 | V | fill your view with the film; V again to go back |
@@ -71,7 +93,7 @@ The timeline in Home and Queue moves the film for everyone in the room: drag it,
 press the arrow keys for 5 seconds, with Shift for 1 second.
 A small picture shows what is on at that moment.
 Added videos play after the current one, in the order people added them, and before the rest
-of the programme. Anyone in the room can move a video up, remove it or skip to it. A link to a
+of the programme. Anyone in the room can move a video up, remove it or skip to it, unless the lobby votes or leaves that to the host. A link to a
 video inside a playlist adds just that video; a link to the playlist itself adds all of it.
 
 RowSix remembers every queue and where each film was, also after everybody left or RowSix was
@@ -132,7 +154,7 @@ the window. It joins the queue like any other video.
 - The film goes to the computer that runs RowSix, and from there to every viewer. That computer's
   upload speed is the limit: a 5 Mbit/s film for four friends needs about 20 Mbit/s.
 - Files stay in the temporary folder and are deleted ten minutes after they leave the queue, and
-  when RowSix closes or next starts. The limits are 20 GB per film and 8 films per party.
+  when RowSix closes or next starts. The limits are 20 GB per film and 8 films per lobby.
 - Only share films you are allowed to show.
 
 ### From a magnet link
@@ -164,10 +186,10 @@ Anyone in a room can paste one in Movies. The computer that runs RowSix fetches 
 
 ## Files
 
-`server.py` serves the page and keeps everyone in sync. In `public/js`: `main.js` ties it
+`server.py` serves the page and keeps everyone in sync; `lobbies.py` has the codes, votes and word filter. In `public/js`: `main.js` ties it
 together, `lobby.js`, `rooms.js` and `starship.js` build the spaces, `kit.js` has the shapes and materials they share,
 `grain.js` and `cook.js` make those materials on the spare processor cores while the page loads,
 `posters.js` draws the posters, `museum.js` the glass cases, `closet.js` the closet door, `garage.js` the cars with `cars.js` as the toolbox that shapes them, `secrets.js` the achievements, `eggs.js` the secrets themselves (spoilers), `bookshelf.js`, `vault.js`, `below.js` and `overtime.js` some of them, `beam.js` is the projector light,
 `show.js` the screen, `films.js` films from your own computer, `lamps.js` the lighting, `post.js` glow and reflections,
-`subs.js` subtitles, `lineup.js` lining them up, `subsapp.js` their controls, `chat.js` the messages, `socials.js` and `mylist.js` those two apps,
+`subs.js` subtitles, `lineup.js` lining them up, `subsapp.js` their controls, `chat.js` the messages, `lobbies.js` the front page and the votes, `socials.js` and `mylist.js` those two apps,
 `items.js` everything you can throw, `people.js` the visitors, `looks.js` their outfits, `character.js` the Character app, `audio.js` the sound effects.

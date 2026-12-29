@@ -29,6 +29,7 @@
 <link rel="modulepreload" href="js/kit.js">
 <link rel="modulepreload" href="js/lamps.js">
 <link rel="modulepreload" href="js/lineup.js">
+<link rel="modulepreload" href="js/lobbies.js">
 <link rel="modulepreload" href="js/lobby.js">
 <link rel="modulepreload" href="js/looks.js">
 <link rel="modulepreload" href="js/main.js">
@@ -67,6 +68,7 @@
     </div>
   </div>
   <div id="award" role="status" hidden><i></i><span><small></small><b></b></span></div>
+  <div id="vote" role="status" hidden><p class="what"></p><p class="tally"></p><p class="how"><kbd>Y</kbd> yes <kbd>N</kbd> no</p><i class="time"></i></div>
   <div id="speedo" hidden><b></b><span>MPH</span></div>
   <div id="ticket" hidden><b>RowSix</b><span id="ticket-room"></span><strong id="ticket-seat"></strong><small>Admit one</small></div>
   <p id="keys"></p>
@@ -78,14 +80,24 @@
     <p>A cinema you can walk around in. IMAX and three more rooms, YouTube or your own films, and seats for your friends.</p>
     <label>Name <input id="name" maxlength="20" autocomplete="off" placeholder="Guest"></label>
     <fieldset><legend>Your colour</legend><div id="colors"></div></fieldset>
+    <p id="invited" hidden>You are going to lobby <b></b></p>
     <button id="go" disabled>Opening the doors…</button>
+    <button type="button" id="own" hidden>Choose another lobby</button>
     <p id="start-error" role="alert"></p>
+    <div id="choose">
+      <label for="code">Got a code from a friend?</label>
+      <div class="row"><input id="code" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Lobby code"><button type="button" id="join">Join</button></div>
+      <p>Or walk into an open lobby, where anybody can come in:</p>
+      <div id="open-lobbies"></div>
+    </div>
     <dl><div><dt>W A S D</dt><dd>walk</dd></div><div><dt>Mouse</dt><dd>look</dd></div><div><dt>F</dt><dd>use things</dd></div><div><dt>Esc</dt><dd>tablet</dd></div></dl>
   </form>
 </section>
 
 <section id="tablet" hidden role="dialog" aria-label="Tablet">
   <header><time id="t-time"></time><button type="button" id="t-said" data-app="socials" hidden></button><span id="t-place"></span></header>
+
+  <div id="t-vote" role="status" hidden><p class="what"></p><p class="tally"></p><p class="how"><button type="button" class="main">Yes</button><button type="button">No</button></p><i class="time"></i></div>
 
   <div id="home" class="app" hidden>
     <div id="h-now"><img id="h-still" alt=""><div><p id="h-room"></p><h2 id="h-title"></h2><div class="scrub" hidden><output></output><div><input type="range" min="0" step="1" value="0" aria-label="Place in the film"><b hidden><i hidden></i><span></span></b></div><span></span></div><p id="h-next"></p>
@@ -134,9 +146,11 @@
 
   <div id="socials" class="app" hidden>
     <div>
+      <div class="lobby"><div><small id="l-kind"></small><strong id="l-code"></strong></div><button type="button" id="l-leave">Leave lobby</button>
+        <label>Who works the screens <select id="l-rule"></select></label><p id="l-text"></p></div>
       <h2>Friends <small class="count"></small></h2>
       <ul class="who"></ul>
-      <p class="alone">Nobody else is here yet. Send them the link.</p>
+      <p class="alone">Nobody else is here yet. Send them the link or the code.</p>
       <div class="ask"><h3>Invite</h3>
         <div class="row"><input id="i-link" readonly aria-label="Invitation link"><button type="button" class="main" id="i-copy">Copy</button></div>
         <p id="i-text"></p></div>
