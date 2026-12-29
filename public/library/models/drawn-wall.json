@@ -1,0 +1,16 @@
+{
+  "name": "Wall", "group": "Building", "on": "floor",
+  "options": {
+    "l": {"name":"Length (m)","is":3,"min":0.2,"max":40,"step":0.01},
+    "h": {"name":"Height (m)","is":3,"min":0.2,"max":10,"step":0.05},
+    "d": {"name":"Thickness (m)","is":0.16,"min":0.06,"max":1,"step":0.02},
+    "stuff": {"name":"Front","is":"plaster","pick":["plaster","wood","slats","concrete","fabric","damask","tile","metal","glass"],"names":["Plaster","Wood","Wooden slats","Concrete","Fabric","Wallpaper","Tiles","Metal","Glass"]},
+    "color": {"name":"Front colour","is":"d8d2c6"},
+    "stuff2": {"name":"Back","is":"plaster","pick":["plaster","wood","slats","concrete","fabric","damask","tile","metal","glass"],"names":["Plaster","Wood","Wooden slats","Concrete","Fabric","Wallpaper","Tiles","Metal","Glass"]},
+    "color2": {"name":"Back colour","is":"d8d2c6"},
+    "frame": {"name":"Frames","is":"2a2c31"},
+    "leaf": {"name":"Doors","is":"7a4c2c"},
+    "holes": {"name":"Openings","is":""}
+  },
+  "parts": [["wall","$stuff:$color","$stuff2:$color2","l","h","d","$holes","$frame","$leaf",0,0,0]]
+}

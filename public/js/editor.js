@@ -6,19 +6,21 @@ import { build, discard, matrixOf } from './level.js';
 import { snaps } from './snap.js';
 import { SHAPE } from './studio.js';
 import { PER } from './lamps.js';
+import { Mason } from './mason.js';
+import { PLATE, SLAB } from './plan.js';
 
 const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k !== null && k !== undefined)); return e; };
 const V = (...p) => new THREE.Vector3(...p), RAD = Math.PI / 180, SEE = 3, neat = (v, k = 1000) => Math.round(v * k) / k + 0;
 const TOOLS = [['drag', 'Drag', 'Slide over floors and walls (1)'], ['translate', 'Move', 'Arrows for each direction (2)'], ['rotate', 'Turn', 'Rings for each direction (3)'], ['scale', 'Size', 'Larger or smaller (4)']];
 const WALLS = { fabric: 'Fabric', plaster: 'Plaster', wood: 'Wood', slats: 'Wooden slats', carpet: 'Carpet', tile: 'Tiles', concrete: 'Concrete', velvet: 'Velvet', damask: 'Wallpaper', leather: 'Leather', metal: 'Metal', hull: 'Spaceship' };
-const STILL = new Set();
+const STILL = new Set(), HIDE = new Set(['holes', 'shape', 'cuts']);
 const HEIGHT = { imax: 8.6, palace: 7.6, starship: 6.8, drivein: 20 };
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), v => (v % 36).toString(36)).join('');
 const copy = v => JSON.parse(JSON.stringify(v));
 
 export class Editor {
   constructor(w) {
-    Object.assign(this, w); this.on = false; this.zone = 'lobby'; this.tool = 'drag'; this.grid = .05; this.snap = this.stick = true; this.picked = []; this.past = []; this.future = []; this.keys = new Set(); this.pos = V(); this.yaw = this.pitch = 0; this.tab = 'models'; this.find = ''; this.thumbs = new Map(); this.queue = [];
+    Object.assign(this, w); this.on = false; this.zone = 'lobby'; this.tool = 'drag'; this.grid = .05; this.snap = this.stick = true; this.picked = []; this.past = []; this.future = []; this.keys = new Set(); this.pos = V(); this.yaw = this.pitch = 0; this.tab = 'build'; this.find = ''; this.thumbs = new Map(); this.queue = [];
     document.head.append(make('link', { rel: 'stylesheet', href: 'editor.css' }));
     // What is drawn over the room: a box around what you picked, and one around what you point at.
     const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)); this.frame = (c, o) => { const m = new THREE.LineBasicMaterial({ transparent: true, opacity: o, depthTest: false }); m.color.setHex(c).multiplyScalar(1.6); const l = new THREE.LineSegments(edges, m); l.renderOrder = 40; l.matrixAutoUpdate = false; l.frustumCulled = false; l.visible = false; this.scene.add(l); return l; };
@@ -31,19 +33,21 @@ export class Editor {
     // Every pixel says where it is in the world and which way that surface faces, so any surface can be built on.
     this.feel = new THREE.ShaderMaterial({ side: THREE.DoubleSide, vertexShader: 'varying vec3 vW; void main(){ vec4 p = vec4(position,1.);\n#ifdef USE_INSTANCING\np = instanceMatrix*p;\n#endif\np = modelMatrix*p; vW = p.xyz; gl_Position = projectionMatrix*viewMatrix*p; }',
       fragmentShader: 'varying vec3 vW; void main(){ vec3 n = normalize(cross(dFdx(vW),dFdy(vW))); if (dot(n,cameraPosition-vW) < 0.) n = -n; n /= abs(n.x)+abs(n.y)+abs(n.z); vec2 o = n.z >= 0. ? n.xy : (1.-abs(n.yx))*vec2(n.x < 0. ? -1. : 1., n.y < 0. ? -1. : 1.); vec2 q = floor((o*.5+.5)*2047.+.5); gl_FragColor = vec4(vW, 1.+q.x+q.y*2048.); }' });
-    this.ray = new THREE.Raycaster(); this.ray.camera = this.camera; this.dom(); this.listen();
+    this.ray = new THREE.Raycaster(); this.ray.camera = this.camera; this.make = make; this.newId = newId; this.upto = null; this.mason = new Mason(this); this.dom(); this.listen();
   }
-  get overlay() { return [this.helper, this.hover, this.guide, ...this.boxes]; }
+  get overlay() { return [this.helper, this.hover, this.guide, this.mason.post, ...this.boxes]; }
   get room() { return this.rooms[this.zone]; }
   thing(id) { return this.level.things.get(id); }
   /** The entry of a thing in the level; things that belong to the building get one once you change them. */
   item(id) { const i = this.level.items.get(id); if (i) return i; const f = this.level.fixed.get(id); return f && { id, model: '', zone: f.zone, at: [...f.home.at], turn: [...f.home.turn] }; }
-  locked(id) { return this.item(id)?.lock ?? id === 'fixed-carpet'; }
+  locked(id) { return !!this.item(id)?.lock; }
+  /** Walls, floors and ceilings only move once you picked them, so that you do not drag one along by accident. */
+  firm(id) { return !!this.thing(id)?.shell || this.mason.drawn(id); }
   /** Where a thing wants to be: on the floor, a wall or the ceiling, and how far its middle is above its foot. */
   way(id, model) {
     const f = this.level.fixed.get(id); if (f?.on) return { on: f.on, lift: f.lift };
     if (f) return /poster|notice/.test(id) ? { on: 'wall', lift: 1.95 } : /ring|carpet/.test(id) ? { on: 'air' } : { on: 'floor' };
-    return { on: this.level.model(model)?.on || 'floor' };
+    if (model === PLATE) return { on: 'air' }; return { on: this.level.model(model)?.on || 'floor' };
   }
 
   /* ------------------------------------------------------------ Coming and going */
@@ -51,8 +55,8 @@ export class Editor {
     this.on = true; this.root.hidden = false; document.body.classList.add('editing'); const c = this.camera; this.pos.copy(c.position); this.yaw = this.me.yaw; this.pitch = Math.max(-1.2, Math.min(1.2, this.me.pitch));
     if (this.me.zone !== this.zone || !this.shown) { this.zone = this.me.zone; } this.shown = true; this.changed();
   }
-  close() { if (!this.on) return; this.on = false; this.cancel(); this.pick([]); this.root.hidden = true; document.body.classList.remove('editing'); this.hover.visible = false; this.halt(); this.peek(0); document.activeElement?.blur?.(); this.me.yaw = this.yaw; this.me.pitch = 0; }
-  go(zone) { this.cancel(); this.pick([]); this.enter(zone); this.zone = zone; const r = this.room, p = r.group.localToWorld(zone === 'lobby' ? V(0, 2.2, 7) : V(0, 1.9, -1.2)); this.pos.copy(p); this.yaw = zone === 'lobby' ? 0 : r.group.rotation.y; this.pitch = -.06; this.changed(); }
+  close() { if (!this.on) return; this.on = false; this.mason.stop(); this.cancel(); this.upto = null; this.tuck(); this.pick([]); this.root.hidden = true; document.body.classList.remove('editing'); this.hover.visible = false; this.halt(); this.peek(0); document.activeElement?.blur?.(); this.me.yaw = this.yaw; this.me.pitch = 0; }
+  go(zone) { this.mason.drop(); this.cancel(); this.upto = null; this.tuck(); this.pick([]); this.enter(zone); this.zone = zone; const r = this.room, p = r.group.localToWorld(zone === 'lobby' ? V(0, 2.2, 7) : V(0, 1.9, -1.2)); this.pos.copy(p); this.yaw = zone === 'lobby' ? 0 : r.group.rotation.y; this.pitch = -.06; this.changed(); }
 
   /* ------------------------------------------------------------ The camera */
   /** You fly for as long as the right mouse button is down, so letting go of it always stops you, also when the browser missed that a key came up. */
@@ -68,7 +72,9 @@ export class Editor {
   mark(except = []) {
     const skip = new Set(except); this.room.group.traverse(o => { if (!o.isMesh) return; const m = o.material, id = o.userData.thing; if (id === undefined || !skip.has(id)) { if (!m.transparent && !m.isShaderMaterial) o.layers.enable(SEE); else o.layers.disable(SEE); } else o.layers.disable(SEE); });
     for (const id of skip) this.thing(id)?.group.traverse(o => o.layers.disable(SEE));
-    const heavy = t => t && (t.fixed || t.seats?.length); if (except.some(id => heavy(this.thing(id)))) for (const t of this.level.things.values()) if (t.zone === this.zone && !t.floors.length) t.group.traverse(o => o.layers.disable(SEE));
+    // To draw on, only floors and walls count.
+    if (this.mason.kind) for (const t of this.level.things.values()) if (t.zone === this.zone && !this.firm(t.id) && !t.floors.length) t.group.traverse(o => o.layers.disable(SEE));
+    const heavy = t => t && (t.fixed || t.seats?.length); if (except.some(id => heavy(this.thing(id)))) for (const t of this.level.things.values()) if (t.zone === this.zone && !t.floors.length && !this.firm(t.id)) t.group.traverse(o => o.layers.disable(SEE));
   }
   /** The surface at a spot of the window: { p, n } in the world, or null. */
   touch(x, y) {
@@ -81,7 +87,7 @@ export class Editor {
   /** The thing at a spot of the window. */
   at(x, y) {
     const ray = this.aim(x, y); let best = null, near = (this.touch(x, y)?.p.distanceTo(this.camera.position) ?? 1e9) + .06;
-    for (const t of this.level.things.values()) { if (t.zone !== this.zone || !t.group.visible || this.locked(t.id) || t.id === this.carry?.id) continue; const box = new THREE.Box3().setFromObject(t.group); if (!ray.ray.intersectsBox(box)) continue; const hit = ray.intersectObject(t.group, true).find(h => !h.object.isSprite); if (hit && hit.distance < near) { near = hit.distance; best = t.id; } } return best;
+    for (const t of this.level.things.values()) { if (t.zone !== this.zone || !t.group.visible || t.tucked || this.locked(t.id) || t.shy && !this.picked.includes(t.id) || t.id === this.carry?.id) continue; const box = new THREE.Box3().setFromObject(t.group); if (!ray.ray.intersectsBox(box)) continue; const hit = ray.intersectObject(t.group, true).find(h => !h.object.isSprite); if (hit && hit.distance < near) { near = hit.distance; best = t.id; } } return best;
   }
   /* ------------------------------------------------------------ Lining up with other things */
   /** The box around a thing in the room, when it is placed like `item`. */
@@ -119,9 +125,10 @@ export class Editor {
       if (e.button) { this.looking = e.button; v.setPointerCapture(e.pointerId); return; }
       if (this.gizmo.enabled && this.gizmo.axis) return;
       if (this.carry) return this.drop(e.shiftKey);
+      if (this.mason.kind) { this.free = e.ctrlKey || e.metaKey; v.setPointerCapture(e.pointerId); return this.mason.press(); }
       const id = this.at(e.clientX, e.clientY), more = e.shiftKey || e.ctrlKey; if (!id) { if (!more) this.pick([]); return; }
       if (more) return this.pick(this.picked.includes(id) ? this.picked.filter(k => k !== id) : [...this.picked, id]);
-      if (!this.picked.includes(id)) this.pick([id]); down = { x: e.clientX, y: e.clientY, id }; v.setPointerCapture(e.pointerId);
+      const held = this.picked.includes(id); if (!held) this.pick([id]); if (!held && this.firm(id)) return; down = { x: e.clientX, y: e.clientY, id }; v.setPointerCapture(e.pointerId);
     });
     v.addEventListener('pointermove', e => {
       if (!this.on) return; here(e); this.free = e.ctrlKey || e.metaKey; if (this.looking && !(e.buttons & (this.looking === 2 ? 2 : 4))) this.halt();
@@ -129,7 +136,8 @@ export class Editor {
       if (down && !this.dragging && this.tool === 'drag' && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) this.grab(down);
       this.moved = true;
     });
-    const up = e => { if (this.looking && e.type === 'pointerup' && e.button !== this.looking) return; this.halt(); down = null; if (this.dragging) { this.dragging = null; this.end(); } }; v.addEventListener('pointerup', up); v.addEventListener('pointercancel', up); v.addEventListener('lostpointercapture', () => { if (this.looking) this.halt(); });
+    const up = e => { if (this.looking && e.type === 'pointerup' && e.button !== this.looking) return; this.halt(); down = null; if (this.mason.from) { if (e.type === 'pointerup') this.mason.let(); else this.mason.drop(); } if (this.dragging) { this.dragging = null; this.end(); } }; v.addEventListener('pointerup', up); v.addEventListener('pointercancel', up); v.addEventListener('lostpointercapture', () => { if (this.looking) this.halt(); });
+    v.addEventListener('dblclick', e => { if (!this.on || this.mason.kind || this.carry) return; const id = this.at(e.clientX, e.clientY); if (id && this.mason.drawn(id)) this.pick(this.mason.house(id)); });
     this.root.addEventListener('contextmenu', e => { if (!/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) e.preventDefault(); });
     v.addEventListener('wheel', e => { if (!this.on) return; if (this.carry) return this.spin(e.deltaY > 0 ? 1 : -1); this.pos.addScaledVector(V(0, 0, -1).applyEuler(this.camera.rotation), -Math.sign(e.deltaY) * .6); }, { passive: true });
     addEventListener('keyup', e => this.keys.delete(e.code)); addEventListener('blur', () => this.halt()); document.addEventListener('visibilitychange', () => this.halt());
@@ -137,11 +145,13 @@ export class Editor {
   halt() { this.looking = 0; this.keys.clear(); }
   /** Starts sliding what you picked. Its foot follows the mouse, from where it was on the screen. */
   grab(from) {
+    if (this.picked.length === 1 && this.level.items.get(from.id)?.model === 'drawn-wall' && !this.level.items.get(from.id).size) { this.others = null; if (this.mason.pull(from.id, from.x, from.y)) this.dragging = { pull: true }; return; }
     this.begin(); const way = this.way(from.id, this.item(from.id).model), foot = V(...this.item(from.id).at); foot.y += way.lift || 0; this.room.group.localToWorld(foot).project(this.camera);
     this.dragging = { id: from.id, dx: (foot.x + 1) / 2 * innerWidth - from.x, dy: (1 - foot.y) / 2 * innerHeight - from.y }; this.mark(this.picked);
   }
   /** Once per picture at most, because looking for the surface takes a moment. */
   point() {
+    if (this.mason.kind) return this.mason.move(); if (this.dragging?.pull) return this.mason.tug();
     if (this.carry) { const ok = this.place(this.carry, this.x, this.y); this.level.put(copy(this.carry), true); this.thing(this.carry.id).group.visible = ok || this.carry.seen; this.carry.seen ||= ok; this.fit = ok; return; }
     if (this.dragging) {
       const d = this.dragging, was = this.before.get(d.id), item = copy(this.now.get(d.id)); if (!this.place(item, this.x + d.dx, this.y + d.dy)) return; this.now.set(d.id, item);
@@ -168,22 +178,34 @@ export class Editor {
   preview() { for (const [id, i] of this.now) { const t = this.thing(id); if (t) this.level.move(t, i); } const one = this.now.size === 1 && [...this.now.values()][0]; if (one) this.numbers?.(one); }
   end() { this.guides(); if (!this.before) return; const list = [...this.now].map(([id, after]) => ({ before: this.before.get(id), after })).filter(c => JSON.stringify(c.before) !== JSON.stringify(c.after)); this.before = null; if (list.length) this.commit(list); else this.attach(); this.mark(); }
   /** Does it here and for everybody else, and remembers how to undo it. Each change is { before, after }; null means not there. */
-  commit(list, room, again) {
+  commit(list, room, again, name) {
     this.guides(); this.others = null;
-    if (!again) { this.past.push({ list, room }); if (this.past.length > 200) this.past.shift(); this.future = []; }
+    if (!again) { this.past.push({ list, room, name: name || this.called(list, room) }); if (this.past.length > 200) this.past.shift(); this.future = []; }
     const put = [], del = [], zones = new Set(); for (const { before, after } of list) { const home = after && this.level.fixed.get(after.id)?.home, back = home && !after.size && !after.gone && !after.lock && !after.set && ['at', 'turn'].every(k => after[k].every((v, n) => Math.abs(v - home[k][n]) < .006)); if (after && !back) { this.level.put(copy(after), true); put.push(after); zones.add(after.zone); } else { this.level.remove(before.id, true); del.push(before.id); } if (before) zones.add(before.zone); }
     // A piece of the building that is back where it belongs needs no entry; that is also how undo leaves it.
     for (const z of zones) this.level.settle(z); if (room) { this.level.lib.room = copy(room.after); this.reshape(); }
     if (del.length || room || !put.length) this.send({ type: 'edit', put: [], del, ...(room ? { room: room.after } : {}) }); for (let i = 0; i < put.length; i += 60) this.send({ type: 'edit', put: put.slice(i, i + 60), del: [] });
     this.picked = this.picked.filter(id => this.thing(id)?.group.visible); this.changed(); this.told();
   }
-  undo(back = true) { const from = back ? this.past : this.future, c = from.pop(); if (!c) return; (back ? this.future : this.past).push(c); const turn = v => back ? { before: v.after, after: v.before } : v; this.cancel(); this.commit(c.list.map(turn), c.room && turn(c.room), true); }
+  undo(back = true) { const to = this.past.length + (back ? -1 : 1); if (to >= 0 && to <= this.past.length + this.future.length) this.jump(to); }
+  /** What a step is called in the history. */
+  called(list, room) {
+    if (!list.length) return room ? 'Changed Room 5' : 'Nothing'; const { before: a, after: b } = list[0], i = b || a, what = list.length > 1 ? `${list.length} things` : this.level.nameOf(i), not = k => list.some(c => c.before && c.after && JSON.stringify(c.before[k]) !== JSON.stringify(c.after[k]));
+    const did = !a ? 'Placed' : !b ? 'Removed' : not('gone') ? b.gone ? 'Hid' : 'Showed' : not('set') || not('name') ? 'Changed' : not('lock') ? b.lock ? 'Locked' : 'Unlocked' : not('size') ? 'Resized' : not('turn') && !not('at') ? 'Turned' : 'Moved'; return `${did} ${/^[A-Z][a-z]/.test(what) ? what[0].toLowerCase() + what.slice(1) : what}`;
+  }
+  /** Goes to a step of the history: 0 is before the first one. Everything in between happens at once. */
+  jump(to) {
+    const n = this.past.length; if (to === n) return; const back = to < n, steps = back ? this.past.slice(to).reverse() : this.future.slice(n - to).reverse(), all = new Map(); let room = null;
+    for (const s of steps) { for (const c of s.list) { const [a, b] = back ? [c.after, c.before] : [c.before, c.after], id = (a || b).id; if (!all.has(id)) all.set(id, { before: a }); all.get(id).after = b; } if (s.room) { const [a, b] = back ? [s.room.after, s.room.before] : [s.room.before, s.room.after]; room ??= { before: a }; room.after = b; } }
+    this.mason.drop(); this.cancel(); if (back) this.future.push(...this.past.splice(to).reverse()); else this.past.push(...this.future.splice(n - to).reverse()); this.commit([...all.values()].filter(c => c.before || c.after), room, true);
+  }
   /** Changes settings of what you picked. */
   set(change) { this.commit(this.picked.map(id => { const before = copy(this.item(id)), after = copy(before); change(after); return { before, after }; })); }
   erase() { const ids = this.picked.filter(id => !this.locked(id)); this.picked = []; if (ids.length) this.commit(ids.map(id => { const before = copy(this.item(id)); return { before, after: id.startsWith('fixed-') ? { ...before, gone: true } : null }; })); }
   duplicate() {
     const ids = this.picked.filter(id => !id.startsWith('fixed-')); if (!ids.length) { if (this.picked.length) this.note('This belongs to the building, so there can only be one.'); return; }
-    const list = ids.map(id => { const after = copy(this.item(id)); after.id = newId(); const a = after.turn[1] * RAD, box = this.bounds(this.thing(id)), wide = Math.max(.1, (box.max.x - box.min.x) * (after.size?.[0] || 1)) + (this.way(id, after.model).on === 'wall' ? .1 : .02); after.at = [neat(after.at[0] + Math.cos(a) * wide), after.at[1], neat(after.at[2] - Math.sin(a) * wide)]; return { before: null, after }; });
+    const group = ids.length > 1 && new THREE.Box3(); if (group) for (const id of ids) { const b = this.box(this.thing(id), this.item(id)); group.expandByPoint(V(...b.min)).expandByPoint(V(...b.max)); }
+    const list = ids.map(id => { const after = copy(this.item(id)); after.id = newId(); const a = after.turn[1] * RAD, box = this.bounds(this.thing(id)), wide = Math.max(.1, (box.max.x - box.min.x) * (after.size?.[0] || 1)) + (this.way(id, after.model).on === 'wall' ? .1 : .02); after.at = group ? [neat(after.at[0] + group.max.x - group.min.x + .02), ...after.at.slice(1)] : [neat(after.at[0] + Math.cos(a) * wide), after.at[1], neat(after.at[2] - Math.sin(a) * wide)]; return { before: null, after }; });
     this.commit(list); this.pick(list.map(c => c.after.id));
   }
   nudge(x, y, z) { if (!this.picked.length) return; const a = Math.round(this.yaw / (Math.PI / 2)) * Math.PI / 2 - this.room.group.rotation.y, s = this.snap ? this.grid : .01, dx = (Math.cos(a) * x + Math.sin(a) * z) * s, dz = (-Math.sin(a) * x + Math.cos(a) * z) * s; this.set(i => { i.at = [neat(i.at[0] + dx), neat(i.at[1] + y * s), neat(i.at[2] + dz)]; }); }
@@ -195,7 +217,7 @@ export class Editor {
 
   /* ------------------------------------------------------------ New things */
   /** Takes a model from the library in your hand; it hangs on the pointer until you click. */
-  take(model, set) { this.cancel(); this.pick([]); this.others = null; this.carry = { id: newId(), model, zone: this.zone, at: [0, -60, 0], turn: [0, neat(Math.round((this.yaw - this.room.group.rotation.y) / RAD / 90) * 90), 0], ...(set ? { set } : {}) }; this.level.put(copy(this.carry), true); this.mark([this.carry.id]); this.moved = true; this.hint(); }
+  take(model, set) { this.mason.stop(); this.cancel(); this.pick([]); this.others = null; this.carry = { id: newId(), model, zone: this.zone, at: [0, -60, 0], turn: [0, neat(Math.round((this.yaw - this.room.group.rotation.y) / RAD / 90) * 90), 0], ...(set ? { set } : {}) }; this.level.put(copy(this.carry), true); this.mark([this.carry.id]); this.moved = true; this.hint(); }
   drop(again) { if (!this.fit) return this.note(`This goes on ${{ wall: 'a wall', ceiling: 'the ceiling', floor: 'the floor' }[this.way('', this.carry.model).on]}.`); const { seen, ...after } = this.carry; this.carry = null; this.commit([{ before: null, after }]); if (again) { this.take(after.model, after.set); this.carry.turn = [...after.turn]; } else { this.pick([after.id]); this.hint(); } }
   cancel() { this.guides(); if (!this.carry) return; this.level.remove(this.carry.id); this.carry = null; this.hint(); this.mark(); }
   spin(k) { const by = this.snap ? 15 : 5; if (this.carry) { this.carry.turn[1] = (this.carry.turn[1] + k * by) % 360; this.moved = true; } else if (this.picked.length) this.set(i => { i.turn[1] = (i.turn[1] + k * by) % 360; }); }
@@ -233,8 +255,8 @@ export class Editor {
     if (/^Key[WASDQE]$|^Shift/.test(e.code)) { stop(); this.keys.add(e.code); return; }
     if (/^Arrow|^Page/.test(e.code)) { stop(); const [x, y, z] = { ArrowLeft: [-1, 0, 0], ArrowRight: [1, 0, 0], ArrowUp: [0, 0, -1], ArrowDown: [0, 0, 1], PageUp: [0, 1, 0], PageDown: [0, -1, 0] }[e.code]; const wall = this.picked.length && this.picked.every(id => this.way(id, this.item(id).model).on === 'wall'); return wall && z ? this.nudge(0, -z, 0) : this.nudge(x, y, z); }
     if (e.repeat) return; if (/^Digit[1-4]$/.test(e.code)) { stop(); return this.use4(TOOLS[+e.code[5] - 1][0]); }
-    if (k === 'r') this.spin(e.shiftKey ? -1 : 1); else if (k === 'f') this.focus(); else if (k === 'n') this.magnet(); else if (k === 'delete' || k === 'backspace') { stop(); if (this.carry) this.cancel(); else this.erase(); } else if (k === 'l') this.leave();
-    else if (k === 'escape') { stop(); if (this.carry) this.cancel(); else if (this.picked.length) this.pick([]); }
+    if (k === 'r') this.spin(e.shiftKey ? -1 : 1); else if (k === 'f') this.focus(); else if (k === 'n') this.magnet(); else if (k === 'b') { this.tab = 'build'; this.shelf(); } else if (k === 'delete' || k === 'backspace') { stop(); if (this.carry) this.cancel(); else this.erase(); } else if (k === 'l') this.leave();
+    else if (k === 'escape') { stop(); if (this.mason.from) this.mason.drop(); else if (this.mason.kind) this.mason.stop(); else if (this.carry) this.cancel(); else if (this.picked.length) this.pick([]); }
   }
   use4(tool) { this.tool = tool; for (const b of this.tools.children) b.setAttribute('aria-pressed', b.dataset.tool === tool); this.attach(); }
 
@@ -246,26 +268,38 @@ export class Editor {
     const grid = make('select', { title: 'Steps when you move', onchange: e => { this.grid = +e.target.value; this.snap = this.grid > 0; this.attach(); e.target.blur(); } }, ...[[0, 'No steps'], [.01, '1 cm steps'], [.05, '5 cm steps'], [.1, '10 cm steps'], [.25, '25 cm steps'], [.5, '50 cm steps']].map(([v, t]) => make('option', { value: v, textContent: t, selected: v === .05 }))); grid.ariaLabel = 'Steps';
     this.sticky = b('Snap', 'Line up with other things while you move something (N). Hold Ctrl to leave it out for a moment', e => { this.magnet(); e.currentTarget.blur(); }); this.sticky.setAttribute('aria-pressed', this.stick);
     this.back = b('Undo', 'Ctrl+Z', () => this.undo()); this.forth = b('Redo', 'Ctrl+Y', () => this.undo(false)); this.state = make('span', { className: 'state', role: 'status' });
-    const bar = make('header', {}, this.where, this.tools, grid, this.sticky, make('div', { className: 'group' }, this.back, this.forth), this.state, b('Walk around', 'Leave the editor (L)', () => this.leave(), { className: 'main' }));
+    this.see = make('select', { title: 'What you see from above', onchange: e => { this.upto = e.target.value === '' ? null : +e.target.value; this.tuck(); e.target.blur(); } }); this.see.ariaLabel = 'What you see';
+    const bar = make('header', {}, this.where, this.tools, grid, this.sticky, this.see, b('From above', 'Look down on the room, without its ceiling', e => { this.above(); e.currentTarget.blur(); }), make('div', { className: 'group' }, this.back, this.forth), this.state, b('Walk around', 'Leave the editor (L)', () => this.leave(), { className: 'main' }));
     const file = make('input', { type: 'file', multiple: true, hidden: true, accept: '.svg,.png,.jpg,.jpeg,.webp,.glb', onchange: e => { const f = [...e.target.files]; e.target.value = ''; this.bring(f); } });
-    this.tabs = make('div', { className: 'tabs' }, ...[['models', 'Models'], ['pictures', 'Pictures'], ['designs', 'Rooms']].map(([id, t]) => { const k = b(t, '', () => { this.tab = id; this.shelf(); }); k.dataset.tab = id; return k; }));
+    this.tabs = make('div', { className: 'tabs' }, ...[['build', 'Build'], ['models', 'Models'], ['pictures', 'Pictures'], ['designs', 'Rooms']].map(([id, t]) => { const k = b(t, '', () => { this.tab = id; this.shelf(); }); k.dataset.tab = id; return k; }));
     this.search = make('input', { type: 'search', placeholder: 'Search', oninput: e => { this.find = e.target.value.toLowerCase(); this.shelf(); } }); this.search.ariaLabel = 'Search the library'; this.shelves = make('div', { className: 'shelves' });
     const left = make('aside', { className: 'left' }, this.tabs, this.search, this.shelves, make('div', { className: 'add' }, b('Add your own files', '', () => file.click()), make('small', { textContent: 'SVG or another picture, or a 3D model as .glb. You can also drop them on the room.' }), file));
     this.names = make('ul', { className: 'names' }); this.panel = make('div', { className: 'panel' }); const right = make('aside', { className: 'right' }, make('h3', { textContent: 'In this room' }), this.names, this.panel);
-    this.tip = make('p', { className: 'tip' }); this.root = make('section', { id: 'editor', hidden: true }, bar, left, right, this.tip); this.root.ariaLabel = 'Level editor'; document.body.append(this.root); this.hint();
+    this.tip = make('p', { className: 'tip' }); this.steps = make('footer', {}); this.steps.ariaLabel = 'History'; this.root = make('section', { id: 'editor', hidden: true }, bar, left, right, this.tip, this.steps); this.root.ariaLabel = 'Level editor'; document.body.append(this.root); this.hint();
   }
-  hint() { this.tip.textContent = this.carry ? 'Click to place, Shift+click to place more. R or the wheel turns it. Green lines show what it lines up with; hold Ctrl to leave that out. Esc puts it back.' : 'Hold the right mouse button to look around and fly: WASD or ZQSD, E and Q for up and down, Shift for faster. Click a thing to pick it, F flies to it.'; }
+  hint() { this.tip.textContent = this.mason.kind ? this.mason.hint() : this.carry ? 'Click to place, Shift+click to place more. R or the wheel turns it. Green lines show what it lines up with; hold Ctrl to leave that out. Esc puts it back.' : 'Hold the right mouse button to look around and fly: WASD or ZQSD, E and Q for up and down, Shift for faster. Click a thing to pick it, F flies to it.'; }
   told() { this.state.textContent = 'Saved'; clearTimeout(this.telling); this.telling = setTimeout(() => { this.state.textContent = ''; }, 2500); }
+  /** The history along the bottom: every step has a name, and a click goes there. */
+  history() {
+    const now = this.past.length, step = (n, name) => { const k = make('button', { type: 'button', textContent: name, title: n > now ? 'Do this again' : n < now ? 'Go back to here' : 'You are here', onclick: () => this.jump(n) }); k.classList.toggle('later', n > now); if (n === now) k.setAttribute('aria-current', 'step'); return k; };
+    this.steps.replaceChildren(make('b', { textContent: 'History' }), step(0, 'Start'), ...[...this.past, ...[...this.future].reverse()].map((s, i) => step(i + 1, s.name))); const on = this.steps.querySelector('[aria-current]'); if (on) this.steps.scrollLeft = on.offsetLeft - this.steps.clientWidth * .6;
+  }
+  /** Hides what is above `upto`, only for you, so that you can look into a room from above. */
+  tuck() {
+    const heights = [...new Set([...this.level.items.values()].filter(i => i.model === PLATE && i.zone === this.zone && (i.set?.h ?? SLAB) >= .1).map(i => i.at[1]))].sort((a, b) => a - b), at = this.upto; this.see.replaceChildren(...[['', 'See everything'], [99, 'Without the ceiling'], ...heights.map(h => [h, `Only below ${neat(h, 10)} m`])].map(([v, t]) => make('option', { value: v, textContent: t, selected: String(v) === String(at ?? '') })));
+    for (const t of this.level.things.values()) { const off = at !== null && t.zone === this.zone && (t.fixed ? !!t.lid : (this.item(t.id)?.at[1] ?? 0) >= at - .01); if (off || t.tucked) for (const c of t.group.children) c.visible = !off; t.tucked = off; }
+  }
+  above() { const g = this.room.group, p = g.worldToLocal(this.pos.clone()), r = this.zone === 'lobby' ? [17, 8] : [6, 14]; if (this.zone === 'lobby') { p.x = Math.max(-r[0], Math.min(r[0], p.x)); p.z = Math.max(-r[1], Math.min(r[1], p.z)); } p.y = ['lobby', 'drivein'].includes(this.zone) ? 13 : (this.zone === 'studio' ? this.room.H : HEIGHT[this.zone]) - .4; this.pos.copy(g.localToWorld(p)); this.yaw = g.rotation.y; this.pitch = -1.55; this.upto ??= +(this.see.options[2]?.value ?? 99); this.tuck(); this.moved = true; }
   /** Something changed, here or by somebody else. */
   changed() {
-    if (!this.on) return; this.where.value = this.zone; this.picked = this.picked.filter(id => this.thing(id)?.group.visible); this.back.disabled = !this.past.length; this.forth.disabled = !this.future.length; for (const l of [...this.boxes, this.hover]) l.box = null;
+    if (!this.on) return; this.where.value = this.zone; this.tuck(); this.history(); this.picked = this.picked.filter(id => this.thing(id)?.group.visible); this.back.disabled = !this.past.length; this.forth.disabled = !this.future.length; for (const l of [...this.boxes, this.hover]) l.box = null;
     this.mark(this.carry ? [this.carry.id] : []); this.attach(); this.list(); this.inspect(); this.shelf(); if (this.room.lamps.length > PER) this.state.textContent = 'Too many lamps in this room: the last ones stay dark';
   }
   list() {
-    const all = [...this.level.things.values()].filter(t => t.zone === this.zone && t.id !== this.carry?.id), row = t => { const i = this.item(t.id), gone = !t.group.visible, li = make('li', {}, make('button', { type: 'button', className: 'name', textContent: this.level.nameOf(i) + (i.set?.picture ? `: ${i.set.picture.replace(/\.\w+$/, '').replace(/-/g, ' ')}` : i.set?.text ? `: ${i.set.text}` : ''), onclick: e => { if (gone) return this.commit([{ before: copy(i), after: { ...copy(i), gone: undefined } }]); this.pick(e.shiftKey || e.ctrlKey ? [...new Set([...this.picked, t.id])] : [t.id]); if (!e.shiftKey && !e.ctrlKey) this.focusIfFar(); } })); li.classList.toggle('on', this.picked.includes(t.id)); li.classList.toggle('gone', gone); if (gone) li.append(make('small', { textContent: 'hidden, click to bring back' })); else if (this.locked(t.id)) li.append(make('small', { textContent: 'locked' })); return li; };
+    const all = [...this.level.things.values()].filter(t => t.zone === this.zone && t.id !== this.carry?.id && !t.id.startsWith('ghost-')), row = t => { const i = this.item(t.id), gone = !t.group.visible, li = make('li', {}, make('button', { type: 'button', className: 'name', textContent: this.level.nameOf(i) + (i.set?.picture ? `: ${i.set.picture.replace(/\.\w+$/, '').replace(/-/g, ' ')}` : i.set?.text ? `: ${i.set.text}` : ''), onclick: e => { if (gone) return this.commit([{ before: copy(i), after: { ...copy(i), gone: undefined } }]); this.pick(e.shiftKey || e.ctrlKey ? [...new Set([...this.picked, t.id])] : [t.id]); if (!e.shiftKey && !e.ctrlKey) this.focusIfFar(); } })); li.classList.toggle('on', this.picked.includes(t.id)); li.classList.toggle('gone', gone); if (gone) li.append(make('small', { textContent: 'hidden, click to bring back' })); else if (this.locked(t.id)) li.append(make('small', { textContent: 'locked' })); return li; };
     // A route is one line in the list; its points show once you picked one.
     const trail = name => { const l = eggs.filter(t => t.route === name), there = l.filter(t => t.group.visible), open = l.some(t => this.picked.includes(t.id)), li = make('li', {}, make('button', { type: 'button', className: 'name', textContent: name, title: 'Picks the whole route', onclick: () => { if (!there.length) return this.commit(l.map(t => { const i = copy(this.item(t.id)); return { before: i, after: { ...copy(i), gone: undefined } }; })); this.pick(there.map(t => t.id)); this.focusIfFar(); } }), make('small', { textContent: there.length ? `${there.length} points` : 'hidden, click to bring back' })); li.classList.toggle('gone', !there.length); return [li, ...(open ? l.map(t => { const r = row(t); r.classList.add('sub'); return r; }) : [])]; };
-    const placed = all.filter(t => !t.fixed), eggs = all.filter(t => t.egg), fixed = all.filter(t => t.fixed && !t.egg), top = this.names.scrollTop, part = (title, rows) => rows.length ? [make('li', { className: 'head', textContent: title }), ...rows] : []; this.names.replaceChildren(...placed.map(row), ...part('Easter eggs', [...eggs.filter(t => !t.route).map(row), ...[...new Set(eggs.map(t => t.route).filter(Boolean))].flatMap(trail)]), ...part('Part of the building', fixed.map(row))); if (!all.length) this.names.append(make('li', { className: 'none', textContent: 'Nothing yet. Pick something on the left.' })); this.names.scrollTop = top; const on = this.names.querySelector('.on'); if (on && !on.matches(':hover')) on.scrollIntoView({ block: 'nearest' });
+    const placed = all.filter(t => !t.fixed), eggs = all.filter(t => t.egg), fixed = all.filter(t => t.fixed && !t.egg), top = this.names.scrollTop, built = placed.filter(t => this.mason.drawn(t.id) || this.item(t.id).model === 'stairs'), part = (title, rows) => rows.length ? [make('li', { className: 'head', textContent: title }), ...rows] : []; this.names.replaceChildren(...placed.filter(t => !built.includes(t)).map(row), ...part('What you built', built.map(row)), ...part('Easter eggs', [...eggs.filter(t => !t.route).map(row), ...[...new Set(eggs.map(t => t.route).filter(Boolean))].flatMap(trail)]), ...part('Part of the building', fixed.map(row))); if (!all.length) this.names.append(make('li', { className: 'none', textContent: 'Nothing yet. Pick something on the left.' })); this.names.scrollTop = top; const on = this.names.querySelector('.on'); if (on && !on.matches(':hover')) on.scrollIntoView({ block: 'nearest' });
   }
   focusIfFar() { const t = this.thing(this.picked[0]), p = t && t.group.getWorldPosition(V()).project(this.camera); if (p && (p.z > 1 || Math.abs(p.x) > .55 || Math.abs(p.y) > .8)) this.focus(); }
 
@@ -275,15 +309,20 @@ export class Editor {
     if (!ids.length) { if (this.zone === 'studio') this.shell(); else P.append(make('p', { className: 'quiet', textContent: 'Pick something in the room or in the list to change it.' })); return; }
     const acts = make('div', { className: 'row' }, b('Duplicate', () => this.duplicate(), 'Ctrl+D'), b(ids.every(i => i.startsWith('fixed-')) ? 'Hide' : 'Delete', () => this.erase(), 'Delete'));
     const about = this.thing(ids[0])?.about, one = this.thing(ids[0])?.route, home = () => acts.append(b('Put back', () => this.set(k => { const f = this.level.fixed.get(k.id); k.at = [...f.home.at]; k.turn = [...f.home.turn]; delete k.size; }), 'Where it stood at first')), tell = () => { if (about) P.append(make('p', { className: 'quiet', textContent: about })); };
-    if (ids.length > 1) { const same = one && ids.every(id => this.thing(id)?.route === one); if (ids.every(id => this.level.fixed.has(id))) home(); P.append(make('h3', { textContent: same ? `${one}, ${ids.length} points` : `${ids.length} things` })); if (same) tell(); P.append( make('div', { className: 'row' }, b('Same height', () => this.line(1)), b('Line up X', () => this.line(0)), b('Line up Z', () => this.line(2)), b('Spread evenly', () => this.line(0, true))), acts); this.choices(); return; }
+    if (ids.length > 1) { const same = one && ids.every(id => this.thing(id)?.route === one); if (ids.every(id => this.level.fixed.has(id))) home(); P.append(make('h3', { textContent: same ? `${one}, ${ids.length} points` : `${ids.length} things` })); if (same) tell(); P.append( make('div', { className: 'row' }, b('Same height', () => this.line(1)), b('Line up X', () => this.line(0)), b('Line up Z', () => this.line(2)), b('Spread evenly', () => this.line(0, true))), acts); this.choices(); this.mason.panel(P); this.together(P); return; }
     const id = ids[0], i = this.item(id), m = this.level.model(i.model), fixed = id.startsWith('fixed-'); acts.append(b(this.locked(id) ? 'Unlock' : 'Lock', () => this.set(k => { k.lock = !this.locked(id); if (!k.lock && id !== 'fixed-carpet') delete k.lock; }), 'A locked thing cannot be clicked in the room'));
     if (fixed) home();
-    P.append(fixed ? make('h3', { textContent: this.level.nameOf(i) }) : make('input', { className: 'title', value: this.level.nameOf(i), maxLength: 40, onchange: e => this.set(k => { const v = e.target.value.trim(); if (v && v !== m?.name) k.name = v; else delete k.name; }) }), acts); tell(); this.choices();
+    P.append(fixed ? make('h3', { textContent: this.level.nameOf(i) }) : make('input', { className: 'title', value: this.level.nameOf(i), maxLength: 40, onchange: e => this.set(k => { const v = e.target.value.trim(); if (v && v !== m?.name) k.name = v; else delete k.name; }) }), acts); tell(); this.choices(); this.mason.panel(P);
     // Place, turn and size, to the millimetre.
     const cells = {}, row = (label, key, k, step, dflt) => { const l = make('div', { className: 'nums' }, make('span', { textContent: label })); cells[key] = ['X', 'Y', 'Z'].map((axis, n) => { const f = make('input', { type: 'number', step, value: (i[key] || dflt)[n] * k, title: `${label} ${axis}`, onchange: () => { const v = parseFloat(f.value); if (!Number.isFinite(v)) return this.inspect(); this.set(t => { const l = [...(t[key] || dflt)]; if (key === 'size' && this.even) { const by = v / l[n]; l.forEach((q, a) => { l[a] = neat(q * by); }); } else l[n] = v / k; t[key] = l; if (key === 'size' && l.every(q => q === 1)) delete t.size; }); } }); f.ariaLabel = `${label} ${axis}`; l.append(f); return f; }); P.append(l); };
     P.append(make('div', { className: 'nums head' }, make('span'), ...['X', 'Y (up)', 'Z'].map(t => make('b', { textContent: t })))); row('Place (m)', 'at', 1, .01, [0, 0, 0]); row('Turn (°)', 'turn', 1, 1, [0, 0, 0]); row('Size (×)', 'size', 1, .05, [1, 1, 1]); this.even ??= true; P.append(make('label', { className: 'tick' }, make('input', { type: 'checkbox', checked: this.even, onchange: e => { this.even = e.target.checked; } }), 'Keep the proportions'));
     this.numbers = k => { for (const [key, d] of [['at', [0, 0, 0]], ['turn', [0, 0, 0]], ['size', [1, 1, 1]]]) cells[key].forEach((f, n) => { f.value = (k[key] || d)[n]; }); };
-    for (const [k, o] of Object.entries(m?.options || {})) P.append(this.option(o.name || k, i.set?.[k] ?? o.is, o, v => this.set(t => { t.set = { ...t.set, [k]: v }; if (v === o.is) delete t.set[k]; if (!Object.keys(t.set).length) delete t.set; }), k === 'picture'));
+    for (const [k, o] of Object.entries(m?.options || {})) if (!HIDE.has(k) && !(i.set?.shape && /^[wd]$/.test(k) && i.model === PLATE)) P.append(this.option(o.name || k, i.set?.[k] ?? o.is, o, v => this.set(t => { t.set = { ...t.set, [k]: v }; if (v === o.is) delete t.set[k]; if (!Object.keys(t.set).length) delete t.set; }), k === 'picture'));
+  }
+  /** Several of the same model: one setting for all of them. */
+  together(P) {
+    const l = this.picked.map(id => this.item(id)), m = l[0].model && l.every(i => i.model === l[0].model) && !this.mason.drawn(l[0].id) && this.level.model(l[0].model); if (!m) return;
+    for (const [k, o] of Object.entries(m.options || {})) if (!HIDE.has(k)) P.append(this.option(o.name || k, l[0].set?.[k] ?? o.is, o, v => this.set(t => { t.set = { ...t.set, [k]: v }; if (v === o.is) delete t.set[k]; if (!Object.keys(t.set).length) delete t.set; }), k === 'picture'));
   }
   /** What may stand on the places you picked, such as the cars at Starlite: every model you light up can turn up there. */
   choices() {
@@ -318,11 +357,12 @@ export class Editor {
   /** The left side: what you can place. */
   shelf() {
     for (const t of this.tabs.children) t.setAttribute('aria-pressed', t.dataset.tab === this.tab); const has = t => t.toLowerCase().includes(this.find), out = [], top = this.shelves.scrollTop;
-    if (this.tab === 'models') { const groups = new Map(); for (const id of Object.keys(this.level.lib.models)) { const m = this.level.model(id); if (!has(`${m.name} ${m.group}`)) continue; if (!groups.has(m.group)) groups.set(m.group, []); groups.get(m.group).push([id, m]); }
+    this.search.hidden = this.tab === 'build'; if (this.tab === 'build') out.push(...this.mason.shelf());
+    else if (this.tab === 'models') { const groups = new Map(); for (const id of Object.keys(this.level.lib.models)) { const m = this.level.model(id); if (!has(`${m.name} ${m.group}`) || /^drawn-/.test(id)) continue; if (!groups.has(m.group)) groups.set(m.group, []); groups.get(m.group).push([id, m]); }
       for (const [name, l] of [...groups].sort(([a], [c]) => a.localeCompare(c))) out.push(make('h3', { textContent: name }), make('div', { className: 'cards' }, ...l.sort((a, c) => a[1].name.localeCompare(c[1].name)).map(([id, m]) => { const pic = this.thumb(id); return make('button', { type: 'button', title: m.name, onclick: e => { e.currentTarget.blur(); this.take(id); } }, pic, make('span', { textContent: m.name })); }))); }
     else if (this.tab === 'pictures') out.push(make('div', { className: 'cards' }, ...this.level.lib.pictures.filter(has).map(n => make('button', { type: 'button', title: n, onclick: e => { e.currentTarget.blur(); this.use(n); } }, make('img', { src: this.url(n), alt: '', loading: 'lazy' }), make('span', { textContent: n.replace(/\.\w+$/, '').replace(/-/g, ' ') })))));
     else out.push(make('p', { className: 'quiet', textContent: 'A ready-made room to start from. It replaces what is in Room 5; you can undo it.' }), ...this.level.lib.designs.filter(has).map(n => make('button', { type: 'button', className: 'design', textContent: n.replace(/-/g, ' ').replace(/^./, c => c.toUpperCase()), onclick: () => this.design(n) })));
-    if (!out.some(e => e.className === 'cards' && e.children.length) && this.tab !== 'designs') out.push(make('p', { className: 'quiet', textContent: 'Nothing found.' })); this.shelves.replaceChildren(...out); this.shelves.scrollTop = top;
+    if (!out.some(e => e.className === 'cards' && e.children.length) && !['designs', 'build'].includes(this.tab)) out.push(make('p', { className: 'quiet', textContent: 'Nothing found.' })); this.shelves.replaceChildren(...out); this.shelves.scrollTop = top;
   }
   url(name) { return `library/pictures/${encodeURIComponent(name)}?${this.level.lib.when[name] || 0}`; }
 

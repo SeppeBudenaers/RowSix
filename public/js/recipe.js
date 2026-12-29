@@ -1,5 +1,6 @@
 // Models as small text files: what is in public/library/models/*.json. This part knows nothing of three.js, so that
 // public/library/check.mjs can read every file without a browser. How to write one: public/library/README.md.
+import { holes, outline, cuts } from './plan.js';
 
 /** Sums in a model: numbers, names, + - * / % ( ) and < > ==, and sin, cos (degrees) and floor. Never runs code. */
 export function sum(text, vars) {
@@ -26,11 +27,12 @@ export function sum(text, vars) {
 }
 
 export const MATERIALS = ['paint', 'gloss', 'matte', 'glow', 'glass', 'metal', 'wood', 'slats', 'velvet', 'upholstery', 'leather', 'carpet', 'plaster', 'concrete', 'tile', 'fabric', 'damask', 'hull', 'grass'];
-/** The values every part needs, in order. m is a material, p a list of points, t text, c a colour. */
+/** The values every part needs, in order. m and n are materials, p a list of points, t and s texts, c and e colours. */
 export const PARTS = {
   box: 'm w h d x y z', cyl: 'm top bottom h x y z', ball: 'm r x y z', cushion: 'm w h d x y z', ring: 'm R r x y z',
   lathe: 'm p x y z', tube: 'm r p', slab: 'm depth p x y z', picture: 't w h x y z', text: 't w h x y z',
   lamp: 'c power x y z', halo: 'c size x y z', chair: 't m x y z', seat: 'x y z', solid: 'w h d x y z', floor: 'w h d x y z',
+  wall: 'm n w h d t c e x y z', plate: 'm n w d h t s x y z',
 };
 const MOST = 4000;
 
@@ -51,13 +53,15 @@ export function expand(model, set = {}) {
   const one = (p, vars, spin) => {
     const [kind, ...r] = p;
     if (kind === 'repeat') { const n = num(r[0], vars); if (n > 400) throw new Error('repeats too often'); for (let i = 0; i < n; i++) walk(r[2], { ...vars, [r[1]]: i }, spin); return; }
+    if (kind === 'let') return walk(r[2], { ...vars, [r[0]]: num(r[1], vars) }, spin);
     if (kind === 'if') { if (num(r[0], vars)) walk(r[1], vars, spin); else if (r[2]) walk(r[2], vars, spin); return; }
     if (kind === 'spin') return walk(r[1], vars, num(r[0], vars));
     if (!Object.hasOwn(PARTS, kind)) throw new Error('there is no such part');
     const want = PARTS[kind].split(' '), last = r.at(-1), o = last && typeof last === 'object' && !Array.isArray(last) ? r.pop() : {}, a = {};
     if (r.length !== want.length) throw new Error(`needs ${want.length} values (${want.join(' ')}), got ${r.length}`);
-    want.forEach((w, i) => { a[w] = 'mtc'.includes(w) ? words(r[i], vars) : w === 'p' ? deep(r[i], vars) : num(r[i], vars); });
-    if ('m' in a && !MATERIALS.includes(a.m.split(':')[0])) throw new Error(`there is no material called "${a.m}"`);
+    want.forEach((w, i) => { a[w] = 'mntsce'.includes(w) ? words(r[i], vars) : w === 'p' ? deep(r[i], vars) : num(r[i], vars); });
+    for (const k of ['m', 'n']) if (k in a && !MATERIALS.includes(a[k].split(':')[0])) throw new Error(`there is no material called "${a[k]}"`);
+    if (kind === 'wall') holes(a.t); if (kind === 'plate') { outline(a.t, a.w, a.d); cuts(a.s); }
     out.push({ part: kind, a, o: extras(o, vars), spin });
     if (out.length > MOST) throw new Error(`more than ${MOST} parts`);
   };

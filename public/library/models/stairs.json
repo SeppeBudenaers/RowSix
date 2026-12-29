@@ -1,0 +1,37 @@
+{
+  "name": "Stairs", "group": "Building", "on": "floor",
+  "options": {
+    "h": {"name":"Climbs (m)","is":3.2,"min":0.4,"max":9,"step":0.01},
+    "w": {"name":"Width (m)","is":1.2,"min":0.7,"max":6,"step":0.05},
+    "run": {"name":"Depth of a step (m)","is":0.28,"min":0.22,"max":0.5,"step":0.01},
+    "stuff": {"name":"Steps","is":"wood","pick":["wood","carpet","tile","concrete","metal"],"names":["Wood","Carpet","Tiles","Concrete","Metal"]},
+    "color": {"name":"Colour of the steps","is":"a8794d"},
+    "side": {"name":"Sides","is":"e2e1df"},
+    "metal": {"name":"Rails","is":"2a2c31"},
+    "rails": {"name":"Handrails","is":true},
+    "guard": {"name":"Fence around the opening","is":true}
+  },
+  "parts": [
+    ["let","n","floor(h/.19+.99)",[["let","rise","h/n",[
+      ["repeat","n","i",[
+        ["box","plaster:$side","w","(i+1)*rise-.03","run",0,0,"-(i+.5)*run"],
+        ["box","$stuff:$color","w+.02",0.03,"run+.02",0,"(i+1)*rise-.03","-(i+.5)*run+.01"],
+        ["floor","w","(i+1)*rise","run",0,0,"-(i+.5)*run"]
+      ]],
+      ["if","rails",[["repeat",2,"s",[
+        ["tube","metal:$metal:.35",0.02,[["(s*2-1)*(w/2-.06)","rise+.9","-.1"],["(s*2-1)*(w/2-.06)","h+.9-rise*.5","-(n-.5)*run"]]],
+        ["repeat","floor(n/4)+1","i",[["cyl","metal:$metal:.35",0.012,0.012,0.88,"(s*2-1)*(w/2-.06)","(i*4+1)*rise","-(i*4+.5)*run",{"sides":16}]]]
+      ]]]],
+      ["if","guard",[["let","k","floor((h-2.35)/rise)*(h>2.35)",[["let","g","(n-k)*run",[
+        ["repeat",2,"s",[
+          ["box","metal:$metal:.35",0.03,0.03,"g","(s*2-1)*(w/2+.07)","h+.97","-k*run-g/2"],
+          ["repeat","floor(g/.14)+1","i",[["box","metal:$metal:.35",0.014,0.97,0.014,"(s*2-1)*(w/2+.07)","h","-k*run-.01-i*(g-.02)/floor(g/.14)"]]],
+          ["solid",0.05,1,"g","(s*2-1)*(w/2+.07)","h+.05","-k*run-g/2"]
+        ]],
+        ["box","metal:$metal:.35","w+.17",0.03,0.03,0,"h+.97","-k*run+.07"],
+        ["repeat","floor(w/.14)+1","i",[["box","metal:$metal:.35",0.014,0.97,0.014,"-w/2+i*w/floor(w/.14)","h","-k*run+.07"]]],
+        ["solid","w+.17",1,0.05,0,"h+.05","-k*run+.07"]
+      ]]]]]]
+    ]]]]
+  ]
+}

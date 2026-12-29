@@ -427,7 +427,7 @@ function settle(seat) {
 }
 function stand(quiet) {
   if (!me.seat) return; const s = me.seat, r = rooms[me.zone], w = r.group.localToWorld(new THREE.Vector3(s.exit.x, 0, s.exit.z));
-  me.seat = null; me.pos.set(w.x, floorAt(w.x, w.z, me.zone), w.z); collide(me.pos); me.pitch = 0; document.body.classList.remove('seated');
+  me.seat = null; me.pos.set(w.x, floorAt(w.x, w.z, me.zone, s.world.y + .1), w.z); collide(me.pos); me.pitch = 0; document.body.classList.remove('seated');
   if (!quiet) send({ type: 'stand' }); sfx.play('sit'); if (me.hatless) hatOff(false);
 }
 
@@ -512,8 +512,8 @@ function makeHand() {
   hushed = ownShush(camera, { skin, sleeve }); hold(null);
   const zoneOf = (x, z) => inside('lobby', x, z) ? 'lobby' : me.zone !== 'lobby' && inside(me.zone, x, z, .2) ? me.zone : Object.keys(HALLS).find(n => inside(n, x, z)) || me.zone;
   toss = new Toss(scene, {
-    floor: (x, z) => floorAt(x, z, zoneOf(x, z)),
-    top: (x, z) => zoneOf(x, z) === 'lobby' ? z < -9 ? 3.5 : z < -4.6 ? 4.3 : 7 : { imax: 8.6, palace: 7.6, starship: 6.8, drivein: 99, studio: rooms.studio.H }[zoneOf(x, z)],
+    floor: (x, z, y) => floorAt(x, z, zoneOf(x, z), y),
+    top: (x, z, y) => { const zone = zoneOf(x, z), r = rooms[zone], high = zone === 'lobby' ? z < -9 ? 3.5 : z < -4.6 ? 4.3 : 7 : { imax: 8.6, palace: 7.6, starship: 6.8, drivein: 99, studio: rooms.studio.H }[zone]; r.group.worldToLocal(local.set(x, 0, z)); return level.over(r, local.x, local.z, y, high); },
     boxes: (p, pad) => { const z = zoneOf(p.x, p.z); const near = cells.get(Math.floor(p.x) * 1000 + Math.floor(p.z)); return !near ? NONE : near.filter(c => (c.door ? c.door.open < .55 : c.zone === z) && p.x > c.x0 - pad && p.x < c.x1 + pad && p.z > c.z0 - pad && p.z < c.z1 + pad && p.y > c.y0 - pad && p.y < c.y1 + pad); },
     people: b => { const l = [...people.values()].filter(p => p.id !== b.owner).map(p => ({ p: p.pos, h: p.seat ? 1.35 : 1.8, who: p })); if (b.owner !== 'me') l.push({ p: me.pos, h: me.seat ? 1.35 : 1.8 }); return l; },
     bonk: (c, b) => { if (c.who) { c.who.bump = 1; sfx.play('pop', near(c.p)); } else { gesture.kick = 1; sfx.play('thud'); note(`${people.get(b.owner)?.name || 'Somebody'} hit you with ${nameOf(b.kind, b.flavor)}.`); } },
@@ -1019,7 +1019,7 @@ function frame() {
   foyer.outside.visible = me.zone === 'lobby'; lampUniforms.uOutside.value = +foyer.outside.visible; light(dt);
   // Marquees and doors belong to the lobby but the doors are also seen from inside.
   const ctx = { house, show: false, cam: null, steer: gameLock ? +keys.has('r') - +keys.has('l') : 0, sound: s => sfx.play(s), say: note, lock: actions.lock, score: actions.score };
-  foyer.update(dt, t, ctx); level.update(dt); secrets.update(dt, t); post.finalMat.uniforms.uExposure.value *= secrets.dim * secrets.below.dim;
+  foyer.update(dt, t, ctx); level.update(dt, [me.pos, ...[...people.values()].map(p => p.pos)]); secrets.update(dt, t); post.finalMat.uniforms.uExposure.value *= secrets.dim * secrets.below.dim;
   for (const name of Object.keys(HALLS)) {
     const r = rooms[name], st = shows[name]; if (!r.group.visible) continue;
     drawSlide(name, t); r.group.worldToLocal(camLocal.copy(camera.position));

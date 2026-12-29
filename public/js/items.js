@@ -169,7 +169,7 @@ export class Toss {
   storm(from, to, n) {
     const S = this.rain ??= (() => { const mesh = instanced(BITS.corn.g(), corn, Array.from({ length: STORM }, () => ({ x: 0, y: -99, z: 0, s: .001 })), true); mesh.frustumCulled = false; mesh.castShadow = false; mesh.count = 0; this.scene.add(mesh); return { mesh, bits: [], next: 0 }; })();
     for (let i = 0; i < n; i++) {
-      const p = from(), q = to(), top = this.w.top(p.x, p.z) - .25; let T = 1 + Math.random() * .9, up;
+      const p = from(), q = to(), top = this.w.top(p.x, p.z, p.y) - .25; let T = 1 + Math.random() * .9, up;
       // Half goes up at once, the rest follows for a few seconds. Lower ceilings get flatter throws.
       for (let k = 0; k < 9; k++) { up = (q.y - p.y) / T + G * T / 2; if (p.y + up * up / 2 / G < top) break; T *= .88; }
       const late = i < n * .45 ? Math.random() * .45 : .4 + Math.random() ** 1.5 * 4.6;
@@ -217,7 +217,7 @@ export class Toss {
       const c = new THREE.Vector3().addScaledVector(up, e * h).addScaledVector(side, -r * Math.min(1, Math.sqrt(1 - up.y * up.y) * 6)), deep = floor - (b.p.y + c.y);
       if (deep > 0) { b.p.y += deep * .6; hard = Math.max(hard, this.contact(b, c, new THREE.Vector3(0, 1, 0), .38, .5)); b.w.multiplyScalar(1 - 3.2 * STEP); }
     }
-    const top = this.w.top(b.p.x, b.p.z) - Math.max(r, h); if (b.p.y > top) { b.p.y = top; if (b.v.y > 0) { hard = Math.max(hard, b.v.y); b.v.y *= -.35; } }
+    const top = this.w.top(b.p.x, b.p.z, b.p.y) - Math.max(r, h); if (b.p.y > top) { b.p.y = top; if (b.v.y > 0) { hard = Math.max(hard, b.v.y); b.v.y *= -.35; } }
     for (const c of this.w.boxes(b.p, .25)) {
       const nx = b.p.x - clamp(b.p.x, c.x0, c.x1), ny = b.p.y - clamp(b.p.y, c.y0, c.y1), nz = b.p.z - clamp(b.p.z, c.z0, c.z1), d = Math.hypot(nx, ny, nz), R = Math.min(r, h) + .02;
       if (d < R && d > 1e-5) { const n = new THREE.Vector3(nx, ny, nz).divideScalar(d); b.p.addScaledVector(n, R - d); hard = Math.max(hard, this.contact(b, n.clone().multiplyScalar(-R), n, .35, .4)); }

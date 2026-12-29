@@ -1,0 +1,15 @@
+{
+  "name": "Floor", "group": "Building", "on": "floor",
+  "options": {
+    "w": {"name":"Width (m)","is":4,"min":0.4,"max":40,"step":0.05},
+    "d": {"name":"Length (m)","is":4,"min":0.4,"max":40,"step":0.05},
+    "h": {"name":"Thickness (m)","is":0.2,"min":0.02,"max":1,"step":0.01},
+    "stuff": {"name":"On top","is":"wood","pick":["wood","carpet","tile","concrete","plaster","grass","metal"],"names":["Wood","Carpet","Tiles","Concrete","Plaster","Grass","Metal"]},
+    "color": {"name":"Colour on top","is":"a8794d"},
+    "stuff2": {"name":"Underneath","is":"plaster","pick":["plaster","wood","slats","concrete","metal"],"names":["Plaster","Wood","Wooden slats","Concrete","Metal"]},
+    "color2": {"name":"Colour underneath","is":"e2e1df"},
+    "shape": {"name":"Corners","is":""},
+    "cuts": {"name":"Stair openings","is":""}
+  },
+  "parts": [["plate","$stuff:$color","$stuff2:$color2","w","d","h","$shape","$cuts",0,0,0]]
+}

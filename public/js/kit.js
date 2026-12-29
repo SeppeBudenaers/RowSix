@@ -259,13 +259,15 @@ export const luck = (n, k) => { let h = Math.imul(n | 0, 374761393) + Math.imul(
 
 /** For the level editor: everything built between `open` and the function it returns hangs together and can be moved, with its
  * shapes, lamps, seats, walls and what you can do there. `piece` does the same for one function. */
+/* `shell` is a wall, floor or ceiling of the building: other things may still be put against it. `shy` ones you pick from the list,
+ * not by clicking, and `lid` is what hides the room from above. */
 export function pieces(r, b, group, prefix = '') {
-  const all = r.pieces = [], open = (id, name, x, z, ry = 0, { y = 0, on, lift } = {}) => {
+  const all = r.pieces = [], open = (id, name, x, z, ry = 0, { y = 0, on, lift, ...flags } = {}) => {
     const parts = b.parts, into = b.group, was = new Set(group.children), lists = [['lamps', r.lamps], ['solids', b.colliders], ['interact', r.interact], ['seats', r.seats ??= []]], from = lists.map(([, l]) => l.length), inner = new THREE.Group(), pivot = new THREE.Group(); b.parts = new Map(); b.group = inner;
     return () => {
       b.flush(); b.parts = parts; b.group = into; for (const c of [...group.children]) if (!was.has(c)) inner.add(c);
       pivot.position.set(x, y, z); pivot.rotation.set(0, ry, 0, 'YXZ'); pivot.updateMatrix(); inner.matrix.copy(pivot.matrix).invert(); inner.matrix.decompose(inner.position, inner.quaternion, inner.scale); pivot.add(inner); group.add(pivot);
-      const turn = Math.round(ry * 18000 / Math.PI) / 100; all.push({ id: `fixed-${prefix}${id}`, name, at: [x, y, z].map(v => Math.round(v * 1e3) / 1e3 + 0), turn: [0, turn, 0], on, lift, group: pivot, ...Object.fromEntries(lists.map(([k, l], i) => [k, l.slice(from[i])])) });
+      const turn = Math.round(ry * 18000 / Math.PI) / 100; all.push({ id: `fixed-${prefix}${id}`, name, at: [x, y, z].map(v => Math.round(v * 1e3) / 1e3 + 0), turn: [0, turn, 0], on, lift, ...flags, group: pivot, ...Object.fromEntries(lists.map(([k, l], i) => [k, l.slice(from[i])])) });
     };
   };
   const piece = (id, name, x, z, ry, build, more) => { const close = open(id, name, x, z, ry, more); build(); close(); }; piece.open = open; return piece;

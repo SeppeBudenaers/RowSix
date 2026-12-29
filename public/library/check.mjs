@@ -27,6 +27,7 @@ for (const f of ['level.json', ...list('designs/').map(f => 'designs/' + f)]) {
       if (i.set?.models !== undefined) for (const k of String(i.set.models).split(',')) if (!/^fixed-drivein-car-\d+$/.test(i.id) || !CARS.includes(k)) say(`${f}: ${i.id} cannot have ${k}; a parking place takes ${CARS.join(', ')}`);
       if (i.id.startsWith('fixed-')) continue;
       if (!names.has(i.model)) say(`${f}: ${i.id} uses ${i.model}, which is not in models`);
+      if (models[i.model]) try { expand(models[i.model], i.set); } catch (e) { say(`${f}: ${i.id}: ${e.message}`); }
       if (i.set?.picture && !pictures.has(i.set.picture)) say(`${f}: ${i.id} uses a missing picture, ${i.set.picture}`);
       for (const k of Object.keys(i.set || {})) if (models[i.model] && !models[i.model].options?.[k]) say(`${f}: ${i.id} sets ${k}, which ${i.model} does not have`);
     }

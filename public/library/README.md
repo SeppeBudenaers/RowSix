@@ -43,9 +43,27 @@ One thing per line:
   there: `"set": {"models": "comet,minnow"}`, out of `comet` (convertible), `hauler` (truck), `ranger` (family wagon), `roadie` (van),
   `minnow` (sports car) and `empty` (no car). Every morning it draws one of them, the same for everybody. `at` and `turn` are always
   needed: x is -9.75, -3.25, 3.25 or 9.75, z is -13, -21 or -29, and they do not turn.
+- The lobby itself: `fixed-wall-imax-left`, `-right` and `-top` (also `palace`, `starship`, `drivein`), `fixed-column-1` to `4`, `fixed-shop-side-left`,
+  `fixed-shop-front-left` (and `-right`), `fixed-shop-sign`, `fixed-ticket-wall`, `fixed-banner`, `fixed-belt-imax-left`, `fixed-cove-left`, `fixed-glass-front`,
+  `fixed-floor-hall`, `fixed-floor-doors`, `fixed-ceiling`, `fixed-low-ceiling`, `fixed-beams`. You cannot walk out of the building where a wall is gone.
 - The easter eggs too: `fixed-closet` (Gus), `fixed-phone`, `fixed-shelf`, `fixed-roll` (the screen that comes down), `fixed-shark-1` to `16` (its route),
   `fixed-starship-ducks`, `fixed-drivein-overtime-1` to `4` (where the time machine can stand), `fixed-drivein-slime-1` to `14`,
   `fixed-drivein-clock-tower`, `-banner-1955` and `-pennants`.
+
+### Walls, floors and stairs
+What the Build tab draws is in `level.json` too, in every room:
+
+    {"id": "bar-wall", "model": "drawn-wall", "zone": "lobby", "at": [-12, 0, 4], "turn": [0, 0, 0], "set": {"l": 6, "h": 3, "stuff": "damask", "color": "7a1f2b", "stuff2": "slats", "color2": "7a4c2c", "holes": "door:3:0.95:2.1 window:1:1.4:1.2:0.9"}}
+    {"id": "bar-floor", "model": "drawn-floor", "zone": "lobby", "at": [-12, 3, 1.5], "turn": [0, 0, 0], "set": {"w": 6.16, "d": 5.16, "h": 0.2}}
+    {"id": "bar-stairs", "model": "stairs", "zone": "lobby", "at": [-14, 0, 4.25], "turn": [0, 0, 0], "set": {"h": 3.2}}
+
+- `drawn-wall`: `at` is the middle of its foot, `l` the length between the corners. `stuff` is the side that looks at plus z, `stuff2` the back.
+  `holes`: `kind:place:width:height:above the floor`, where place is measured from the left end when you look at the front; kinds are `door`,
+  `window` and `opening`. They may not overlap and stay 3 cm below the top. Walls that meet share the same corner point.
+- `drawn-floor`: `at` is the middle of its underside. For another shape than `w` by `d`, `shape` lists the corners around the middle: `-2:-1,2:-1,0:2`.
+  A room has one of 0.02 thick on the ground and one of 0.2 on top of its walls; that ceiling is the floor of the next level.
+- `stairs`: `at` is the front of the first step, they climb towards minus z. If `h` ends at the top of a drawn floor, that floor opens by itself.
+  Without a floor around the top: `"guard": false`.
 
 `room` holds the size of Room 5 (`w`, `d`, `h`), the screen (`screen` is its width, `up` its height above the floor), the
 materials and the light. While the editor is open, let the editor write this file.
@@ -90,9 +108,11 @@ Sizes are metres. x is right, y up, z to the front. Anything in `{}` may be left
 | `halo` | colour, size, x, y, z: a soft glow | `strength` |
 | `chair` | `modern`, `velvet` or `pod`, material, x, y, z: a cinema seat, 0.7 m apart | `arms` |
 | `seat` | x, y, z: a place to sit; 0 is a normal chair height | `turn` |
+| `wall`, `plate` | what `drawn-wall` and `drawn-floor` are made of | |
 | `solid` | width, height, depth, x, y, z: you bump into it | |
 | `floor` | width, height, depth, x, y, z: you can stand on top | |
 | `repeat` | how often, a name for the counter (from 0), `[parts]` | |
+| `let` | a name, a sum, `[parts]` that can use it | |
 | `if` | a sum, `[parts]`, `[other parts]` | |
 | `spin` | degrees per second, `[parts]` | |
 

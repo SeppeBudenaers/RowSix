@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Builder, mat, mats, neon, halo, cushion, seatParts, canvasTex, instanced, lean } from './kit.js';
 import { lamp } from './lamps.js';
 import { expand, defaults } from './recipe.js';
+import { PLATE, STAIRS, holes, fitting, outline, cuts, within, openings } from './plan.js';
 
 const RAD = Math.PI / 180, V = (...p) => new THREE.Vector3(...p);
 const hex = (s, d = 0xffffff) => { const v = /^#?([0-9a-f]{6})$/i.exec(s || ''); return v ? parseInt(v[1], 16) : d; };
@@ -74,9 +75,32 @@ function lettering(text, w, h, o) {
 /* ---------------------------------------------------------------- From a model to shapes */
 const curve = (p, closed) => new THREE.CatmullRomCurve3(p.map(k => V(...k)), !!closed, 'centripetal');
 const round = p => { const s = new THREE.Shape(); if (!p.smooth) { p.list.forEach(([x, y], i) => i ? s.lineTo(x, y) : s.moveTo(x, y)); s.closePath(); return s; } s.setFromPoints(new THREE.SplineCurve([...p.list, p.list[0]].map(k => new THREE.Vector2(...k))).getPoints(p.list.length * 6).slice(0, -1)); return s; };
+/** A drawn wall: two skins, each cut out in one piece, with doors, windows and openings. It reaches a little past its ends, so that corners close. */
+function drawnWall(b, group, M, a, out) {
+  const { w: l, h, d } = a, edge = M(`paint:${a.c}:.45`), half = l / 2, end = half + d / 2 - .0004, solid = (x0, x1, y0, y1) => { if (x1 > x0 && y1 > y0) out.solids.push({ x0, x1, z0: -d / 2, z1: d / 2, y0, y1 }); }, rim = [[-end, 0]], panes = [];
+  let from = -end;
+  for (const o of fitting(holes(a.t), l, h)) {
+    const x0 = o.x - half - o.w / 2, x1 = x0 + o.w, y1 = o.y + o.h, t = .05, k = d + .03, open = o.kind !== 'window' && o.y < .3;
+    if (o.y < .01) rim.push([x0, 0], [x0, y1], [x1, y1], [x1, 0]); else panes.push([[x0, o.y], [x1, o.y], [x1, y1], [x0, y1]]); if (open) { solid(from, x0, 0, h); solid(x0, x1, y1, h); from = x1; }
+    for (const s of [x0, x1 - t]) b.box(edge, t, o.h, k, s + t / 2, o.y, 0); b.box(edge, o.w - 2 * t, t, k, (x0 + x1) / 2, y1 - t, 0); if (!open) b.box(edge, o.w - 2 * t, t, k + .04, (x0 + x1) / 2, o.y, 0);
+    if (o.kind === 'window') { b.box(M('glass'), o.w - 2 * t, o.h - 2 * t, .012, (x0 + x1) / 2, o.y + t, 0); const n = Math.max(1, Math.round(o.w / 1.2)); for (let i = 1; i < n; i++) b.box(edge, .035, o.h - 2 * t, .05, x0 + o.w * i / n, o.y + t, 0); }
+    if (o.kind === 'door') for (const s of o.w > 1.5 ? [1, -1] : [1]) {
+      const g = new THREE.Group(), q = new Builder(g), wide = (o.w - 2 * t) / (o.w > 1.5 ? 2 : 1) - .008, m = s * wide / 2; g.position.set(s > 0 ? x0 + t + .004 : x1 - t - .004, 0, 0); q.box(M(`wood:${a.e}`), wide, o.h - t - .012, .045, m, .008, 0);
+      for (const f of [-1, 1]) q.box(M('metal:9a9da3:.3'), .12, .02, .02, s * (wide - .12), 1.04, f * .055).box(M('metal:9a9da3:.3'), .025, .025, .035, s * (wide - .07), 1.0375, f * .035); q.flush(); group.add(g); out.leaves.push({ g, s, mid: [(x0 + x1) / 2, 1, 0], open: 0 });
+    }
+  }
+  solid(from, end, 0, h); rim.push([end, 0], [end, h], [-end, h]); const shape = new THREE.Shape(rim.map(p => new THREE.Vector2(...p))); for (const p of panes) shape.holes.push(new THREE.Path(p.map(q => new THREE.Vector2(...q))));
+  const skin = z => new THREE.ExtrudeGeometry(shape, { depth: d / 2, bevelEnabled: false }).translate(0, 0, z); b.geo(M(a.m), skin(0)).geo(M(a.n), skin(-d / 2));
+}
+/** A drawn floor: any outline, with the openings that stairs need. */
+function drawnFloor(b, M, a, out) {
+  const p = outline(a.t, a.w, a.d), gone = cuts(a.s), path = (l, s = new THREE.Shape()) => s.setFromPoints(l.map(([x, z]) => new THREE.Vector2(x, -z))), shape = path(p); for (const c of gone) shape.holes.push(path(c, new THREE.Path()));
+  const layer = (m, y, h) => b.geo(m, new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false }), 0, y, 0, -Math.PI / 2), skin = a.h > .05 ? .02 : a.h; layer(M(a.m), a.h - skin, skin); if (a.h > skin) layer(M(a.n), 0, a.h - skin);
+  const xs = p.map(q => q[0]), zs = p.map(q => q[1]); out.floors.push({ x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), y0: 0, y1: a.h, p, gone });
+}
 /** Makes one: shapes in `group`, and what comes with them. Everything is in metres around the foot of the thing. */
 export function build(model, set, zone, lib) {
-  const group = new THREE.Group(), still = new Builder(group), turning = new Map(), out = { group, lamps: [], seats: [], solids: [], floors: [], spins: [], loads: [] }, M = s => material(s, zone);
+  const group = new THREE.Group(), still = new Builder(group), turning = new Map(), out = { group, lamps: [], seats: [], solids: [], floors: [], spins: [], loads: [], leaves: [] }, M = s => material(s, zone);
   for (const { part, a, o, spin } of expand(model, set)) {
     let b = still; if (spin) { if (!turning.has(spin)) { const g = new THREE.Group(); group.add(g); turning.set(spin, new Builder(g)); out.spins.push([g, spin]); } b = turning.get(spin); }
     const [rx, ry, rz] = (o.turn || [0, 0, 0]).map(v => v * RAD), { x = 0, y = 0, z = 0 } = a, put = (m, g, s = 1) => b.geo(M(m), g, x, y, z, rx, ry, rz, s), sheet = (m, w, h) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); p.position.set(x, y, z); p.rotation.set(rx, ry, rz, 'YXZ'); p.receiveShadow = !!m.isMeshStandardMaterial; b.group.add(p); return p; };
@@ -97,6 +121,8 @@ export function build(model, set, zone, lib) {
         for (const k in body) b.geo(look[k], body[k], x, y, z, 0, ry + Math.PI); for (const s of o.arms === 1 ? [-1] : o.arms === 0 ? [] : [-1, 1]) for (const k in arm) b.geo(look[k], arm[k], x + s * .35 * Math.cos(ry), y, z - s * .35 * Math.sin(ry), 0, ry + Math.PI); out.seats.push({ p: [x, y, z], turn: ry, chair: true }); break; }
       case 'seat': out.seats.push({ p: [x, y, z], turn: ry }); break;
       case 'solid': out.solids.push({ x0: x - a.w / 2, x1: x + a.w / 2, z0: z - a.d / 2, z1: z + a.d / 2, y0: y, y1: y + a.h }); break;
+      case 'wall': drawnWall(b, group, M, a, out); break;
+      case 'plate': drawnFloor(b, M, a, out); break;
       case 'floor': out.floors.push({ x0: x - a.w / 2, x1: x + a.w / 2, z0: z - a.d / 2, z1: z + a.d / 2, y0: y, y1: y + a.h }); break;
     }
   }
@@ -134,16 +160,19 @@ export class Level {
   put(item, quiet) {
     const t = this.things.get(item.id), r = this.rooms[item.zone]; if (!r) return;
     if (t?.fixed) { this.items.set(item.id, item); this.fixed.get(item.id).tune?.(item.set); this.move(t, item); t.group.visible = !item.gone; if (!quiet) this.settle(item.zone); return; }
-    const key = JSON.stringify([item.model, item.zone, item.set, this.stamp(item)]); let zone = null;
+    const key = this.keyOf(item); let zone = null;
     if (t && t.key === key) this.move(t, item); else {
       if (t) { zone = t.zone; this.drop(t); }
       const m = this.model(item.model); let n;
       if (m?.file) { n = { group: new THREE.Group(), lamps: [], seats: [], solids: [], floors: [], spins: [], loads: [] }; n.loads.push(sculpture(m.file, this.lib.when[m.file], item.zone).then(({ group, size }) => { if (this.things.get(item.id) !== n) return; n.group.add(group); group.traverse(o => { if (o.isMesh) for (const k of [o.material].flat()) belongs(k, r); }); if (item.set?.solid !== false) n.solids.push({ x0: -size.x / 2, x1: size.x / 2, z0: -size.z / 2, z1: size.z / 2, y0: 0, y1: size.y }); this.settle(item.zone); }, e => { this.say?.(`${m.file} could not be shown: ${e.message}`); })); }
-      else try { n = build(m || LOST, m ? item.set : {}, item.zone, this.lib); } catch (e) { console.warn(item.model, e.message); this.say?.(`${this.nameOf(item)}: ${e.message}`); n = build(LOST, {}, item.zone, this.lib); }
+      else try { n = build(m || LOST, m ? this.whole(item) : {}, item.zone, this.lib); } catch (e) { console.warn(item.model, e.message); this.say?.(`${this.nameOf(item)}: ${e.message}`); n = build(LOST, {}, item.zone, this.lib); }
       Object.assign(n, { id: item.id, zone: item.zone, key }); this.things.set(item.id, n); r.group.add(n.group); n.group.traverse(o => { o.userData.thing = item.id; if (o.material) belongs(o.material, r); }); this.move(n, item);
     }
     this.items.set(item.id, item); if (!quiet) { this.settle(item.zone); if (zone && zone !== item.zone) this.settle(zone); }
   }
+  /** The settings of a thing, and for a floor also the openings of the stairs that come up through it. */
+  whole(i) { if (i.model !== PLATE) return i.set; const s = [...this.items.values()].filter(k => k.model === STAIRS && k.zone === i.zone && !k.gone); return { ...i.set, cuts: openings(i, s) }; }
+  keyOf(i) { return JSON.stringify([i.model, i.zone, this.whole(i), this.stamp(i)]); }
   /** Changes when the model or the picture itself was changed on disk. */
   stamp(i) { const m = this.lib.models[i.model], set = { ...(m && !m.file ? defaults(m) : {}), ...i.set }; return [m?.file ? this.lib.when[m.file] : this.lib.when[i.model + '.json'], ...Object.values(set).map(v => this.lib.when[v]).filter(Boolean)]; }
   move(t, i) { t.group.position.set(...i.at); t.group.rotation.set(...i.turn.map(v => v * RAD), 'YXZ'); t.group.scale.set(...(i.size || [1, 1, 1])); t.group.updateMatrix(); }
@@ -154,7 +183,7 @@ export class Level {
 
   /** Works out for one room where everything ended up: seats, lamps, walls, floors, and what F does. */
   settle(zone) {
-    const r = this.rooms[zone]; r.before?.(); const add = { lamps: [], seats: [], interact: [], colliders: [], floors: [] }; r.group.updateMatrixWorld(true); if (zone === 'lobby') r.dancer = null;
+    const r = this.rooms[zone]; r.before?.(); for (const t of [...this.things.values()]) { const i = t.zone === zone && this.items.get(t.id); if (i?.model === PLATE && t.key !== this.keyOf(i)) this.put(i, true); } const add = { lamps: [], seats: [], interact: [], colliders: [], floors: [] }; r.group.updateMatrixWorld(true); if (zone === 'lobby') r.dancer = null;
     for (const t of this.things.values()) {
       if (t.zone !== zone || !t.group.visible) continue; const i = this.items.get(t.id) || t, f = this.fixed.get(t.id), at = matrixOf(i.at ? i : f.home); if (f) at.multiply(f.undo);
       const spot = (x, y, z) => V(x, y, z).applyMatrix4(at), e = at.elements, yaw = Math.atan2(e[8], e[10]);
@@ -168,7 +197,7 @@ export class Level {
       for (const n of t.interact || []) { const p = spot(n.x, n.y, n.z); const c = Math.abs(Math.cos(yaw)), d = Math.abs(Math.sin(yaw)), m = n.box; add.interact.push({ ...n, x: p.x, y: p.y, z: p.z, ...(m && { box: [m[0] * c + m[2] * d, m[1], m[0] * d + m[2] * c] }) }); }
       const walls = (list, into) => { for (const c of list) {
         // Walls run along the axes, so a thing at an angle becomes a few small blocks that follow it.
-        const skew = Math.abs(Math.sin(yaw * 2)) > .06, nx = skew ? Math.min(24, Math.ceil((c.x1 - c.x0) / .45)) : 1, nz = skew ? Math.min(24, Math.ceil((c.z1 - c.z0) / .45)) : 1;
+        const skew = Math.abs(Math.sin(yaw * 2)) > .06, nx = skew ? Math.min(72, Math.ceil((c.x1 - c.x0) / .45)) : 1, nz = skew ? Math.min(24, Math.ceil((c.z1 - c.z0) / .45)) : 1;
         for (let a = 0; a < nx; a++) for (let b = 0; b < nz; b++) { const xs = [a, a + 1].map(k => c.x0 + (c.x1 - c.x0) * k / nx), zs = [b, b + 1].map(k => c.z0 + (c.z1 - c.z0) * k / nz), l = xs.flatMap(x => zs.flatMap(z => [spot(x, Math.max(-5, c.y0), z), spot(x, Math.min(12, c.y1), z)])), box = new THREE.Box3().setFromPoints(l); into.push({ x0: box.min.x, x1: box.max.x, z0: box.min.z, z1: box.max.z, y0: box.min.y, y1: box.max.y }); }
       } };
       walls(t.solids, add.colliders); const inv = at.clone().invert(); for (const c of t.floors) { const top = spot(c.x0, c.y1, c.z0).y, low = spot(c.x0, c.y0, c.z0).y; add.floors.push({ inv, c, top, low }); }
@@ -180,7 +209,16 @@ export class Level {
     this.changed?.(zone);
   }
   /** How high you stand at x, z of a room when you are at height y. Something you can walk under does not count. */
-  floor(r, x, z, ground, y) { let top = ground; for (const { inv, c, top: t, low } of r.placed?.floors || []) { if (t <= top || (y !== undefined && low > y + 1.6)) continue; P.set(x, t, z).applyMatrix4(inv); if (P.x >= c.x0 && P.x <= c.x1 && P.z >= c.z0 && P.z <= c.z1) top = t; } return top; }
-  update(dt) { for (const t of this.things.values()) if (t.spins?.length && this.rooms[t.zone].group.visible) for (const [g, v] of t.spins) g.rotation.y += v * RAD * dt; }
+  floor(r, x, z, ground, y = ground) { // under a drawn floor you stay under it, also when you jump
+    let top = ground; for (const { inv, c, top: t, low } of r.placed?.floors || []) { if (t <= top || low > y + (c.p ? .35 : 1.6)) continue; P.set(x, t, z).applyMatrix4(inv); if (P.x >= c.x0 && P.x <= c.x1 && P.z >= c.z0 && P.z <= c.z1 && (!c.p || within(c.p, P.x, P.z) && !c.gone.some(q => within(q, P.x, P.z)))) top = t; } return top; }
+  /** The underside of the lowest drawn floor above a spot, or `high`. */
+  over(r, x, z, y, high) { let least = high; for (const { inv, c, top, low } of r.placed?.floors || []) if (c.p && low > y - .05 && low < least) { P.set(x, top, z).applyMatrix4(inv); if (within(c.p, P.x, P.z) && !c.gone.some(q => within(q, P.x, P.z))) least = low; } return least; }
+  /** `people` are the places where somebody stands: a drawn door opens for them. */
+  update(dt, people = []) {
+    for (const t of this.things.values()) {
+      if (!t.spins?.length && !t.leaves?.length || !this.rooms[t.zone].group.visible) continue; for (const [g, v] of t.spins) g.rotation.y += v * RAD * dt;
+      for (const l of t.leaves || []) { t.group.localToWorld(P.set(...l.mid)); const near = people.some(p => Math.abs(p.y + 1 - P.y) < 1.2 && Math.hypot(p.x - P.x, p.z - P.z) < 1.7); l.open += ((near ? 1 : 0) - l.open) * Math.min(1, dt * 6); if (l.open < .001) l.open = 0; l.g.rotation.y = l.s * l.open * 1.5; }
+    }
+  }
 }
 const LOST = { name: 'Missing', parts: [['box', 'paint:ff2fd0', .4, .4, .4, 0, 0, 0]] };
