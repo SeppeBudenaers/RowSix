@@ -41,12 +41,12 @@ export function characterApp(root, { get, set }) {
     for (let i = 0; i < 2 && queue.length; i++) shoot(queue.shift());
     if (drag === null) { turn += spin * dt; spin *= Math.exp(-3 * dt); }
     pop = Math.max(0, pop - dt * 4); fig.root.scale.setScalar(still ? 1 : 1 + Math.sin(pop * Math.PI) * .03); if (!still) idle(ms / 1000);
-    table.rotation.y = Math.PI + turn; camera.aspect = w / h; const far = Math.max(5.1, 3.0 / camera.aspect); camera.position.set(0, HIGH + 1.2, far); camera.lookAt(0, HIGH + .93, 0); camera.updateProjectionMatrix(); gl.render(scene, camera);
+    table.rotation.y = Math.PI + turn; camera.aspect = w / h; const up = Math.max(0, fig.tall - .4), far = Math.max(5.1, 3.0 / camera.aspect) + up * 2.9; camera.position.set(0, HIGH + 1.2 + up * .5, far); camera.lookAt(0, HIGH + .93 + up * .62, 0); camera.updateProjectionMatrix(); gl.render(scene, camera);
   }
   /** One small picture on a card, made with the same renderer between two frames. */
   function shoot({ canvas: c, look, close, key }) {
     if (!c.isConnected) return; c.parentNode.shot = key; const f = figure(look), r = gl.getPixelRatio(), side = Math.min(SHOT / r, canvas.width / r, canvas.height / r), px = side * r; f.sit(false); for (const a of f.arms) a.lower.rotation.x = .2; fig.root.visible = disc.visible = false; table.add(f.root); table.rotation.y = Math.PI + .45;
-    small.position.set(0, HIGH + (close ? 1.75 : 1.2), close ? 1.75 : 4.9); small.lookAt(0, HIGH + (close ? 1.69 : 1.02), 0); 
+    const up = Math.max(0, f.tall - .4); small.position.set(0, HIGH + (close ? 1.75 : 1.2) + up * .5, (close ? 1.75 : 4.9) + up * 3.2); small.lookAt(0, HIGH + (close ? 1.69 : 1.02) + up * .5, 0); 
     // In a corner of the big picture, which is drawn over it before anybody sees: resizing the canvas for each card would take far longer.
     gl.setViewport(0, 0, side, side); gl.setScissor(0, 0, side, side); gl.setScissorTest(true); gl.render(scene, small); gl.setScissorTest(false); gl.setViewport(0, 0, canvas.width / r, canvas.height / r);
     const g = c.getContext('2d'); g.clearRect(0, 0, SHOT, SHOT); g.drawImage(canvas, 0, canvas.height - px, px, px, 0, 0, SHOT, SHOT); table.remove(f.root); fig.root.visible = disc.visible = true;

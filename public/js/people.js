@@ -37,7 +37,7 @@ export class Person {
     const s = Math.sin(this.stride) * .6 * this.walk; this.cheer = Math.max(0, this.cheer - dt);
     g.position.copy(this.pos); g.rotation.y = this.yaw;
     if (seat) g.position.y -= .34;
-    if (this.seated !== !!seat) { this.seated = !!seat; this.fig.sit(this.seated); this.high = this.seated ? 0 : this.fig.tall; this.tag.position.y = 2.02 + this.high; }
+    if (this.seated !== !!seat) { this.seated = !!seat; this.fig.sit(this.seated); this.high = this.fig.tall; this.tag.position.y = 2.02 + this.high; }
     this.legs.forEach((l, i) => { const k = (i ? s : -s) * this.fig.stride; l.rotation.x = seat ? 1.5 : k; l.lower.rotation.x = seat ? -1.45 : -Math.max(0, -k) * 1.1 - .04; });
     this.arms.forEach((a, i) => { a.rotation.x = this.cheer ? 2.6 + Math.sin(t * 16 + i * 3) * .3 : seat ? .75 : (i ? -s : s) * .8; a.lower.rotation.x = this.cheer ? .3 : seat ? .75 : .25; });
     // What you hold sits in the right hand; it goes to the mouth and gets thrown with the arm.

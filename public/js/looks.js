@@ -16,7 +16,7 @@ export const OUTFITS = {
 };
 export const HAIRS = { short: 'Short', nape: 'Longer back', spiky: 'Spiky', curls: 'Curls', long: 'Long', pony: 'Ponytail', bun: 'Bun', buzz: 'Buzz cut', bald: 'Bald' };
 export const BEARDS = { none: 'Clean', moustache: 'Moustache', beard: 'Beard', long: 'Long beard' };
-export const HATS = { none: 'No hat', cap: 'Cap', beanie: 'Beanie', headphones: 'Headphones', party: 'Party hat', crown: 'Crown', cat: 'Cat ears', tophat: 'Top hat', fedora: 'Fedora', cowboy: 'Cowboy hat', usher: 'Usher cap', wizard: 'Wizard hat', pirate: 'Pirate hat', helmet: 'Space helmet', hood: 'Desert hood', dino: 'Dinosaur hood', kernel: 'Popcorn' };
+export const HATS = { none: 'No hat', cap: 'Cap', beanie: 'Beanie', headphones: 'Headphones', party: 'Party hat', crown: 'Crown', cat: 'Cat ears', tophat: 'Top hat', chimney: 'Really tall top hat', fedora: 'Fedora', cowboy: 'Cowboy hat', usher: 'Usher cap', wizard: 'Wizard hat', pirate: 'Pirate hat', helmet: 'Space helmet', hood: 'Desert hood', dino: 'Dinosaur hood', kernel: 'Popcorn' };
 export const GLASSES = { '3d': '3D glasses', none: 'None', round: 'Round', shades: 'Shades', hearts: 'Hearts', mask: 'Hero mask', vr: 'VR headset' };
 
 const SLOTS = { outfit: [OUTFITS, 'jumper'], skin: [SKIN, 'honey'], hair: [HAIRS, 'short'], tint: [HAIR_COLORS, 'brown'], beard: [BEARDS, 'none'], hat: [HATS, 'none'], glasses: [GLASSES, '3d'] };
@@ -153,6 +153,8 @@ const HAT = {
   fedora: { hair: 'flat', on(add) { const f = cloth('#5c4a33'); add(BRIM('fedora', .12, .225, (v, t, a) => { v.y += t * (Math.abs(Math.sin(a)) * .035 - .03 * Math.max(0, Math.cos(a))); }), f, 0, .078, .01); add(shape('fedcrown', () => bend(turn([[.142, 0], [.138, .05], [.122, .125], [.1, .148], [.05, .14], [0, .128]], 1, 1.1, 40), v => { if (v.z < 0) v.x *= 1 - Math.max(0, v.y - .04) * 2.4 * (-v.z / .15); })), f, 0, .08, .01); add(cyl(.1405, .143, .032, 40, true), flat('#1b1512', .5), 0, .1, .01).scale.z = 1.1; } },
   cowboy: { hair: 'flat', on(add) { const p = cloth('#f58dbd'); add(BRIM('cowboy', .12, .26, (v, t, a) => { const s = Math.sin(a) ** 2; v.y += t * t * (s * .13 - .02); v.x *= 1 - t * s * .14; }), p, 0, .078, .01); add(shape('cowcrown', () => bend(turn([[.142, 0], [.136, .06], [.126, .14], [.1, .168], [0, .15]], 1, 1.12, 40), v => { if (v.y > .1) v.y -= .035 * Math.max(0, 1 - Math.abs(v.x) / .06); if (v.z < 0) v.x *= 1 - Math.max(0, v.y - .05) * 1.8 * (-v.z / .15); })), p, 0, .08, .01); add(cyl(.141, .143, .026, 40, true), flat('#ffffff', .5), 0, .099, .01).scale.z = 1.12; } },
   usher: { hair: 'flat', on(add) { add(cyl(.118, .122, .075, 36), cloth('#a81f2d'), .012, .158, .01, 0, 0, -.12); for (const y of [.126, .19]) add(ring(.121, .006), GOLD(), .012 + (y - .158) * .12, y, .01, Math.PI / 2, -.12); add(ball(.012), GOLD(), .017, .2, .01); add(ring(.128, .0035, Math.PI), flat('#15161b', .4), 0, .11, .002, 0, 0, Math.PI).scale.set(.96, 1.98, 1); } },
+  // As high as the screen for whoever sits behind it. That is the joke.
+  chimney: { hair: 'flat', tall: 1.22, on(add) { const k = flat('#121318', .45); add(BRIM('top', .12, .215, (v, t) => { v.y += Math.abs(v.x) * t * .14; }), k, 0, .075, .01); add(shape('chimney', () => turn([[.138, 0], [.134, .15], [.15, .7], [.19, 1.24], [.186, 1.25], [0, 1.25]], 1, 1.06, 40)), k, 0, .078, .01); add(cyl(.1405, .1405, .06, 40, true), flat('#c8232f', .6), 0, .11, .01).scale.z = 1.06; } },
   wizard: { hair: 'flat', tall: .32, on(add) { add(BRIM('wizard', .12, .26, (v, t, a) => { v.y += t * Math.sin(a * 3 + 1) * .018 - t * .02; }), stars(), 0, .078, .01); add(shape('wizcone', () => bend(new THREE.ConeGeometry(.145, .44, 36, 18).translate(0, .22, 0), v => { const t = Math.max(0, v.y / .44); v.z = v.z * 1.06 + t * t * .16; v.x += Math.sin(t * 9) * .012 * t; v.y -= t * t * t * .06; })), stars(), 0, .08, .01); add(cyl(.143, .15, .032, 40, true), GOLD(), 0, .1, .012).scale.z = 1.07; } },
   pirate: { hair: 'flat', on(add) { const k = cloth('#1a1a20', BOTH); add(DOME(.147, .86), k, 0, .07, .01); add(BRIM('pirate', .13, .27, (v, t, a) => { const s = .5 - .5 * Math.cos(a * 3); v.y += t * (.02 + (1 - s) * .13); const q = 1 - t * (1 - s) * .42; v.x *= q; v.z *= q; }), k, 0, .075, .01); add(shape('skull', () => new THREE.PlaneGeometry(.09, .09)), once('skull', () => mat(0xffffff, .7, 0, { transparent: true, map: canvasTex(128, 128, g => { g.strokeStyle = g.fillStyle = '#f4f0e4'; g.lineWidth = 11; g.lineCap = 'round'; g.beginPath(); g.moveTo(18, 112); g.lineTo(110, 78); g.moveTo(110, 112); g.lineTo(18, 78); g.stroke(); g.beginPath(); g.arc(64, 48, 32, 0, 7); g.fill(); g.fillRect(48, 70, 32, 20); g.fillStyle = '#1a1a20'; g.beginPath(); g.arc(52, 50, 9, 0, 7); g.arc(76, 50, 9, 0, 7); g.fill(); g.fillRect(62, 64, 4, 9); }) })), 0, .148, -.188, -.22, Math.PI); } },
   helmet: { hair: 'flat', on(add) { const w = flat('#eceff3', .35, 0, BOTH); add(shape('shell', () => new THREE.SphereGeometry(.205, 40, 28, Math.PI * 1.5 + 1.1, Math.PI * 2 - 2.2, 0, 2.45)), w, 0, .03, .01); add(shape('visor', () => new THREE.SphereGeometry(.2, 40, 24, Math.PI * 1.5 - 1.12, 2.24, .28, 2.0)), once('visor', () => mat('#bfe0ff', .04, 0, { transparent: true, opacity: .2, depthWrite: false })), 0, .03, .01); add(shape('cheek', () => new THREE.SphereGeometry(.206, 40, 10, Math.PI * 1.5 - 1.15, 2.3, 0, .42)), w, 0, .03, .01); for (const s of [-1, 1]) add(cyl(.04, .046, .03, 24), flat('#e06a28', .5), s * .205, .03, .01, 0, 0, -s * Math.PI / 2); } },
@@ -199,7 +201,7 @@ export function ownArm(look) { const d = DRESS[look.outfit](look.color), skin = 
 
 /**
  * Builds { root, upper, head, arms, legs } plus what the walk needs to know: `away` hides in a chair,
- * `lap` shows in a chair, `stride` shortens the step under a long dress, `tall` hats come off for the row behind.
+ * `lap` shows in a chair, `stride` shortens the step under a long dress, `tall` is how far a hat sticks out above the head.
  */
 export function figure(raw) {
   const look = { ...raw, tint: HAIR_COLORS[raw.tint] }, d = DRESS[raw.outfit](raw.color), skin = flat(SKIN[raw.skin], .8), hat = HAT[raw.hat], root = new THREE.Group(), upper = new THREE.Group(), away = [], bare = k => d.bare?.includes(k);
@@ -210,9 +212,8 @@ export function figure(raw) {
   const head = joint(upper, 0, 1.64, 0); add(head, G.head, skin, 0, 0, 0); add(head, G.nose, skin, 0, -.022, -.124); for (const s of [-1, 1]) add(head, G.ear, skin, s * .112, -.005, .005);
   for (const s of [-1, 1]) { add(head, ball(.0175), flat('#fbfaf6', .25), s * .043, .018, -.0995); add(head, ball(.0095), flat('#2b1d14', .15), s * .042, .017, -.1125); add(head, pill(.0042, .03), flat(look.hair === 'bald' ? HAIR_COLORS.brown : look.tint, .95), s * .044, .05, -.111, 0, -s * .36, Math.PI / 2 - s * .1); }
   add(head, shape('smile', () => new THREE.TorusGeometry(.028, .0036, 8, 20, 1.9).rotateZ(-Math.PI / 2 - .95)), flat('#8e3b3a', .6), 0, -.043, -.1075, -.45);
-  const bare2 = joint(head, 0, 0, 0), topped = joint(head, 0, 0, 0), into = g => (...a) => add(g, ...a);
-  // Hair twice: under the hat, and free for when a tall hat comes off.
-  hairOn(into(topped), look, hat?.hair); if (hat?.tall) hairOn(into(bare2), look, null); bare2.visible = false; hat?.on(into(topped), raw.color, look.tint);
+  const into = g => (...a) => add(g, ...a);
+  hairOn(into(head), look, hat?.hair); hat?.on(into(head), raw.color, look.tint);
   if (hat?.hair !== 'under' || raw.beard !== 'none') beardOn(into(head), look); GLASS[raw.glasses](into(head));
 
   const at = d.shoulder || .232;
@@ -228,5 +229,5 @@ export function figure(raw) {
   d.on?.({ up: into(upper), back: (...a) => { const k = add(upper, ...a); away.push(k); return k; }, arm: (s, ...a) => add(limbs[(s + 1) / 2].lower, ...a), upper: (s, ...a) => add(limbs[(s + 1) / 2], ...a), leg: (s, part, ...a) => add(part === 'a' ? legs[(s + 1) / 2] : legs[(s + 1) / 2].lower, ...a) });
   root.add(upper);
   return { root, upper, head, arms: limbs, legs, away, lap, reach: at - .232, stride: d.skirt ? .34 : 1, tall: hat?.tall || 0,
-    sit(seated) { for (const k of away) k.visible = !seated; if (lap) lap.visible = seated; if (hat?.tall) { topped.visible = !seated; bare2.visible = seated; } } };
+    sit(seated) { for (const k of away) k.visible = !seated; if (lap) lap.visible = seated; } };
 }

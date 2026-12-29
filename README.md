@@ -33,6 +33,7 @@ Add `?party=some-name` to the address for a separate cinema with its own program
 | T | chat |
 | 1 to 6 | react |
 | H | hold to honk, when you sit behind the wheel at the drive-in |
+| G | ask whoever you look at to take their hat off; they press G to do it or N to refuse |
 | V | fill your view with the film; V again to go back |
 | Mouse wheel | zoom |
 | C | free the mouse to click the YouTube player, for instance to skip an ad; C again to go back |
@@ -109,8 +110,9 @@ Choose them in the Subtitles app; everybody picks their own language and size.
 
 Press Esc and open Character to pick an outfit, hair, a face, a hat and glasses. Friends see the
 change right away, and RowSix remembers it in your browser. An outfit brings its own hat and
-glasses, which you can swap afterwards. Tall hats come off when you sit down, so the row behind
-you can see the film.
+glasses, which you can swap afterwards. Hats stay on when you sit down, so a tall one blocks the
+view of whoever sits behind you, and the really tall top hat reaches past the top of the screen. They can ask
+you to take it off, which is up to you.
 
 ## Films from your own computer
 

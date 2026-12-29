@@ -25,7 +25,7 @@ import * as sfx from './audio.js';
 const $ = id => document.getElementById(id);
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('rowsix.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('rowsix.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const EMOTES = ['👏', '😂', '😱', '😭', '❤️', '🤫'];
-const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T', 'chat'], ['1 to 6', 'react'], ['H', 'hold to honk, behind the wheel of a car'], ['V', 'fill your view with the film'], ['Wheel', 'zoom'], ['C', 'mouse on the film, to skip an ad']];
+const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T', 'chat'], ['1 to 6', 'react'], ['H', 'hold to honk, behind the wheel of a car'], ['G', 'ask somebody to take their hat off'], ['V', 'fill your view with the film'], ['Wheel', 'zoom'], ['C', 'mouse on the film, to skip an ad']];
 
 /* ---------------------------------------------------------------- Scene */
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, alpha: true, powerPreference: 'high-performance' });
@@ -166,7 +166,7 @@ const party = (new URLSearchParams(location.search).get('party') || 'main').toLo
 function connect() {
   socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?party=${encodeURIComponent(party)}`);
   let full = false;
-  socket.onopen = () => { send({ type: 'hello', name: me.name, color: me.color, look: me.look, langs: [...new Set(navigator.languages.map(l => l.slice(0, 2).toLowerCase()))] }); ping(); };
+  socket.onopen = () => { send({ type: 'hello', name: me.name, color: me.color, look: worn(), langs: [...new Set(navigator.languages.map(l => l.slice(0, 2).toLowerCase()))] }); ping(); };
   socket.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.type === 'full') { full = true; note('This party is full. Add a different ?party=name to the address to start another.'); } else receive[m.type]?.(m);
@@ -275,6 +275,7 @@ function letGo() { if (!honking) return; clearInterval(honking.timer); const { n
 /** Somebody who is gone or got up no longer honks. */
 const quiet = seat => { const s = seat && rooms.drivein?.seats.find(k => k.id === seat); if (s?.horn) sfx.horn(s.horn, 0); };
 function runProp(name) {
+  if (name.startsWith('hat:')) { hatTalk(...name.split(':').slice(1)); return; }
   if (/^horn\d+:/.test(name)) { const [id, on] = name.split(':'); sfx.horn(id, on === '1' && me.zone === 'drivein' ? 2.5 : 0); if (on === '1') secrets.honked(); return; }
   if (name.startsWith('take:')) { const b = toss.bodies.find(k => k.id === name.slice(5)); if (b) toss.drop(b); return; }
   if (name.startsWith('door:')) { const d = foyer.doors[name.slice(5)]; if (d) foyer.props[name]((s) => sfx.play(s, near(new THREE.Vector3(d.x, 1, d.z)))); return; }
@@ -347,7 +348,33 @@ function settle(seat) {
 function stand(quiet) {
   if (!me.seat) return; const s = me.seat, r = rooms[me.zone], w = r.group.localToWorld(new THREE.Vector3(s.exit.x, 0, s.exit.z));
   me.seat = null; me.pos.set(w.x, floorAt(w.x, w.z, me.zone), w.z); collide(me.pos); me.pitch = 0; document.body.classList.remove('seated');
-  if (!quiet) send({ type: 'stand' }); sfx.play('sit');
+  if (!quiet) send({ type: 'stand' }); sfx.play('sit'); if (me.hatless) hatOff(false);
+}
+
+/* Hats stay on in a chair, also in front of you. You can ask; whoever wears it decides. */
+const worn = () => me.hatless ? { ...me.look, hat: 'none' } : me.look;
+let plea = null, wearer = null, wearerAt = 0, pleaded = {};
+/** Off for now: your own look stays what it was, and the hat comes back when you stand up. */
+function hatOff(off) { me.hatless = off; send({ type: 'look', color: me.color, look: worn() }); }
+/** Whoever wears the hat you look at, if it is close enough to be in your way. */
+function findWearer() {
+  let found = null, best = .97; if (mode === 'walk' && !fill) { camera.getWorldDirection(dir);
+    for (const p of people.values()) if (p.zone === me.zone && !['none', 'headphones'].includes(p.look.hat)) {
+      const y = p.group.position.y + 1.6; to.copy(p.group.position).setY(y).sub(camera.position); const d = to.length(); if (d > 4.5) continue;
+      to.y = clamp(dir.y * d, to.y, to.y + .15 + p.fig.tall); const k = to.normalize().dot(dir); if (k > best) { best = k; found = p; }
+    } }
+  if (found !== wearer) { wearer = found; wearerAt = elapsed; }
+}
+/** The G key asks, or says yes; N says no. */
+function hatKey(yes) {
+  if (plea?.until > elapsed) { const { id } = plea; plea = null; if (yes) hatOff(true); note(yes ? 'Your hat is off. It comes back when you stand up, or with G.' : 'Your hat stays on.'); send({ type: 'prop', name: `hat:${yes ? 'yes' : 'no'}:${id}:${myId}` }); return; }
+  if (!yes) return;
+  if (wearer) { if (pleaded[wearer.id] > elapsed) return; pleaded[wearer.id] = elapsed + 10; send({ type: 'prop', name: `hat:ask:${wearer.id}:${myId}` }); note(`You asked ${wearer.name} to take that hat off.`); } else if (me.hatless) { hatOff(false); note('Your hat is back on.'); }
+}
+const HAT_TALK = { ask: 'Hat off, please!', yes: 'All right, the hat is off.', no: 'No. The hat stays on.' };
+function hatTalk(what, to, from) {
+  const p = people.get(+from), text = Object.hasOwn(HAT_TALK, what) && HAT_TALK[what]; if (!p || !text) return; p.say(text); if (+to !== myId || (what === 'ask' && worn().hat === 'none')) return;
+  sfx.play('pop', .5); note(what === 'ask' ? `${text} G takes it off, N keeps it on.` : text, p.name); if (what === 'ask') plea = { id: p.id, name: p.name, until: elapsed + 30 };
 }
 
 let target = null, fill = false;
@@ -639,8 +666,8 @@ tube = youtubeApp($('youtube'), {
 });
 /** Puts a look on: your own sleeve at once, the others a moment later. */
 function wearLook(look) {
-  me.look = look; me.color = look.color; store.set('look', look); store.set('color', look.color); const arm = ownArm(look); sleeve.color.set(arm.sleeve); skin.color.set(arm.hand);
-  clearTimeout(wearLook.late); if (myId) wearLook.late = setTimeout(() => send({ type: 'look', color: me.color, look: me.look }), 250);
+  me.look = look; me.hatless = false; me.color = look.color; store.set('look', look); store.set('color', look.color); const arm = ownArm(look); sleeve.color.set(arm.sleeve); skin.color.set(arm.hand);
+  clearTimeout(wearLook.late); if (myId) wearLook.late = setTimeout(() => send({ type: 'look', color: me.color, look: worn() }), 250);
 }
 /** The pop-up at the top when you find something. Several wait their turn. */
 const prizes = [];
@@ -704,6 +731,7 @@ addEventListener('keydown', e => {
   if (k === 'f') { if (gameLock) { foyer.game.on = 0; gameLock = false; } else if (fill) setFill(false); else if (me.seat) stand(); else target?.act(); }
   else if (k === 'v') { if (me.zone === 'lobby') note('Walk into a room first.'); else setFill(!fill); }
   else if (k === 'h') honk();
+  else if (k === 'g' || k === 'n') hatKey(k === 'g');
   else if (k === 't') { e.preventDefault(); mode = 'chat'; keys.clear(); held.clear(); document.exitPointerLock?.(); $('chat').hidden = false; $('chat-text').focus(); }
   else if (k === 'e' && me.held) { eating = true; bite(); }
   else if (k === 'x' && me.held) { hold(null); }
@@ -799,7 +827,8 @@ function frame() {
   // Whatever stands between you and the film is cut away.
   if (camera.near !== close) { camera.near = close; camera.updateProjectionMatrix(); }
   camera.updateMatrixWorld();
-  look(); prompt('F', mode !== 'walk' ? null : gameLock ? null : me.seat ? (elapsed - (me.satAt ??= elapsed) < 6 ? 'Stand up' : null) : target?.label); if (!me.seat) me.satAt = undefined;
+  look(); findWearer(); const tip = mode !== 'walk' ? null : gameLock ? null : me.seat ? (elapsed - (me.satAt ??= elapsed) < 6 ? 'Stand up' : null) : target?.label; if (!me.seat) me.satAt = undefined;
+  if (mode === 'walk' && plea?.until > elapsed) prompt('G', `Take your hat off for ${plea.name}, or press N to keep it on`); else if (!tip && !gameLock && wearer && elapsed - Math.max(wearerAt, (me.satAt ?? -6) + 6) < 6) prompt('G', `Ask ${wearer.name} to take that hat off`); else prompt('F', tip);
   moveHand(dt); if (fill) hand.visible = false; for (const r of [foyer, rooms.drivein]) if (r.group.visible) for (const st of r.stations) st.update(dt, t, target?.station === st);
   $('dot').classList.toggle('on', !!target);
 
