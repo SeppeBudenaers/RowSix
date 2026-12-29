@@ -36,6 +36,9 @@ One thing per line:
   `fixed-palace-box-low-left`, `fixed-palace-chandelier`; `fixed-starship-row-a-left` (a to h), `-helm`, `-chart`, `-phone`,
   `-robot`, `-eye`, `-screen-1` to `10`; `fixed-drivein-car-1` to `12`, `-snack-bar`, `-sign`. The exit signs: `fixed-imax-exit`,
   `fixed-palace-exit` and `fixed-drivein-exit`.
+- The candy shop and other things to use in the lobby: `fixed-popcorn-machine`, `fixed-popcorn` (its counter), `fixed-pick-and-mix`,
+  `fixed-sweets`, `fixed-fridge`, `fixed-soda`, `fixed-nachos`, `fixed-shake`, `fixed-menu`, `fixed-word-crunchy`, `fixed-word-ice-cold`,
+  `fixed-ticket-counter` and `fixed-bucket` (the stand with the sandworm).
 - A parking place at Starlite, `fixed-drivein-car-1` to `12` (1 to 4 in front, 9 to 12 at the back), takes the models that may stand
   there: `"set": {"models": "comet,minnow"}`, out of `comet` (convertible), `hauler` (truck), `ranger` (family wagon), `roadie` (van),
   `minnow` (sports car) and `empty` (no car). Every morning it draws one of them, the same for everybody. `at` and `turn` are always
