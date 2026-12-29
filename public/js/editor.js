@@ -7,6 +7,7 @@ import { snaps } from './snap.js';
 import { SHAPE } from './studio.js';
 import { PER } from './lamps.js';
 import { Mason } from './mason.js';
+import { Eggbook } from './eggbook.js';
 import { PLATE, SLAB } from './plan.js';
 
 const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k !== null && k !== undefined)); return e; };
@@ -33,7 +34,7 @@ export class Editor {
     // Every pixel says where it is in the world and which way that surface faces, so any surface can be built on.
     this.feel = new THREE.ShaderMaterial({ side: THREE.DoubleSide, vertexShader: 'varying vec3 vW; void main(){ vec4 p = vec4(position,1.);\n#ifdef USE_INSTANCING\np = instanceMatrix*p;\n#endif\np = modelMatrix*p; vW = p.xyz; gl_Position = projectionMatrix*viewMatrix*p; }',
       fragmentShader: 'varying vec3 vW; void main(){ vec3 n = normalize(cross(dFdx(vW),dFdy(vW))); if (dot(n,cameraPosition-vW) < 0.) n = -n; n /= abs(n.x)+abs(n.y)+abs(n.z); vec2 o = n.z >= 0. ? n.xy : (1.-abs(n.yx))*vec2(n.x < 0. ? -1. : 1., n.y < 0. ? -1. : 1.); vec2 q = floor((o*.5+.5)*2047.+.5); gl_FragColor = vec4(vW, 1.+q.x+q.y*2048.); }' });
-    this.ray = new THREE.Raycaster(); this.ray.camera = this.camera; this.make = make; this.newId = newId; this.upto = null; this.mason = new Mason(this); this.dom(); this.listen();
+    this.ray = new THREE.Raycaster(); this.ray.camera = this.camera; this.make = make; this.newId = newId; this.upto = null; this.mason = new Mason(this); this.book = new Eggbook(this); this.dom(); this.listen();
   }
   get overlay() { return [this.helper, this.hover, this.guide, this.mason.post, ...this.boxes]; }
   get room() { return this.rooms[this.zone]; }
@@ -55,8 +56,8 @@ export class Editor {
     this.on = true; this.root.hidden = false; document.body.classList.add('editing'); const c = this.camera; this.pos.copy(c.position); this.yaw = this.me.yaw; this.pitch = Math.max(-1.2, Math.min(1.2, this.me.pitch));
     if (this.me.zone !== this.zone || !this.shown) { this.zone = this.me.zone; } this.shown = true; this.changed();
   }
-  close() { if (!this.on) return; this.on = false; this.mason.stop(); this.cancel(); this.upto = null; this.tuck(); this.pick([]); this.root.hidden = true; document.body.classList.remove('editing'); this.hover.visible = false; this.halt(); this.peek(0); document.activeElement?.blur?.(); this.me.yaw = this.yaw; this.me.pitch = 0; }
-  go(zone) { this.mason.drop(); this.cancel(); this.upto = null; this.tuck(); this.pick([]); this.enter(zone); this.zone = zone; const r = this.room, p = r.group.localToWorld(zone === 'lobby' ? V(0, 2.2, 7) : V(0, 1.9, -1.2)); this.pos.copy(p); this.yaw = zone === 'lobby' ? 0 : r.group.rotation.y; this.pitch = -.06; this.changed(); }
+  close() { if (!this.on) return; this.on = false; this.book.forget(); this.mason.stop(); this.cancel(); this.upto = null; this.tuck(); this.pick([]); this.root.hidden = true; document.body.classList.remove('editing'); this.hover.visible = false; this.halt(); this.peek(0); document.activeElement?.blur?.(); this.me.yaw = this.yaw; this.me.pitch = 0; }
+  go(zone) { this.book.forget(); this.mason.drop(); this.cancel(); this.upto = null; this.tuck(); this.pick([]); this.enter(zone); this.zone = zone; const r = this.room, p = r.group.localToWorld(zone === 'lobby' ? V(0, 2.2, 7) : V(0, 1.9, -1.2)); this.pos.copy(p); this.yaw = zone === 'lobby' ? 0 : r.group.rotation.y; this.pitch = -.06; this.changed(); }
 
   /* ------------------------------------------------------------ The camera */
   /** You fly for as long as the right mouse button is down, so letting go of it always stops you, also when the browser missed that a key came up. */
@@ -126,7 +127,7 @@ export class Editor {
       if (this.gizmo.enabled && this.gizmo.axis) return;
       if (this.carry) return this.drop(e.shiftKey);
       if (this.mason.kind) { this.free = e.ctrlKey || e.metaKey; v.setPointerCapture(e.pointerId); return this.mason.press(); }
-      const id = this.at(e.clientX, e.clientY), more = e.shiftKey || e.ctrlKey; if (!id) { if (!more) this.pick([]); return; }
+      const id = this.at(e.clientX, e.clientY), more = e.shiftKey || e.ctrlKey; if (this.book.asking) { if (id) this.book.answer(id); return; } if (!id) { if (!more) this.pick([]); return; }
       if (more) return this.pick(this.picked.includes(id) ? this.picked.filter(k => k !== id) : [...this.picked, id]);
       const held = this.picked.includes(id); if (!held) this.pick([id]); if (!held && this.firm(id)) return; down = { x: e.clientX, y: e.clientY, id }; v.setPointerCapture(e.pointerId);
     });
@@ -239,7 +240,7 @@ export class Editor {
     const around = (l, id) => { const t = id && this.thing(id); l.visible = !!t && t.group.visible; if (!l.visible) return; if (l.box !== t.group || l.n !== t.group.children.length) { l.local = this.bounds(t); l.box = t.group; l.n = t.group.children.length; } const s = l.local.getSize(V()).addScalar(.02), c = l.local.getCenter(V()); t.group.updateWorldMatrix(true, false); l.matrix.multiplyMatrices(t.group.matrixWorld, new THREE.Matrix4().compose(c, new THREE.Quaternion(), s)); l.matrixWorldNeedsUpdate = true; };
     while (this.boxes.length < this.picked.length) this.boxes.push(this.frame(0xffb52a, .95)); this.boxes.forEach((l, i) => around(l, this.picked[i])); around(this.hover, this.hovered);
   }
-  pick(ids) { this.picked = ids; this.hovered = null; this.attach(); this.list(); this.inspect(); }
+  pick(ids) { if (this.book.asking && ids.length) return this.book.answer(ids.at(-1)); this.picked = ids; this.hovered = null; this.attach(); this.list(); this.inspect(); }
   attach() {
     const on = this.on && this.tool !== 'drag' && this.picked.length > 0, g = this.gizmo; g.enabled = on; this.helper.visible = on; if (!on) { g.detach(); return; }
     const mid = V(); for (const id of this.picked) mid.add(V(...this.item(id).at)); mid.divideScalar(this.picked.length); if (this.picked.length === 1) mid.y += this.way(this.picked[0]).lift || 0; this.room.group.localToWorld(mid); this.pivot.position.copy(mid); this.pivot.scale.set(1, 1, 1);
@@ -256,7 +257,7 @@ export class Editor {
     if (/^Arrow|^Page/.test(e.code)) { stop(); const [x, y, z] = { ArrowLeft: [-1, 0, 0], ArrowRight: [1, 0, 0], ArrowUp: [0, 0, -1], ArrowDown: [0, 0, 1], PageUp: [0, 1, 0], PageDown: [0, -1, 0] }[e.code]; const wall = this.picked.length && this.picked.every(id => this.way(id, this.item(id).model).on === 'wall'); return wall && z ? this.nudge(0, -z, 0) : this.nudge(x, y, z); }
     if (e.repeat) return; if (/^Digit[1-4]$/.test(e.code)) { stop(); return this.use4(TOOLS[+e.code[5] - 1][0]); }
     if (k === 'r') this.spin(e.shiftKey ? -1 : 1); else if (k === 'f') this.focus(); else if (k === 'n') this.magnet(); else if (k === 'b') { this.tab = 'build'; this.shelf(); } else if (k === 'delete' || k === 'backspace') { stop(); if (this.carry) this.cancel(); else this.erase(); } else if (k === 'l') this.leave();
-    else if (k === 'escape') { stop(); if (this.mason.from) this.mason.drop(); else if (this.mason.kind) this.mason.stop(); else if (this.carry) this.cancel(); else if (this.picked.length) this.pick([]); }
+    else if (k === 'escape') { stop(); if (this.book.forget()) return; if (this.mason.from) this.mason.drop(); else if (this.mason.kind) this.mason.stop(); else if (this.carry) this.cancel(); else if (this.picked.length) this.pick([]); }
   }
   use4(tool) { this.tool = tool; for (const b of this.tools.children) b.setAttribute('aria-pressed', b.dataset.tool === tool); this.attach(); }
 
@@ -271,13 +272,13 @@ export class Editor {
     this.see = make('select', { title: 'What you see from above', onchange: e => { this.upto = e.target.value === '' ? null : +e.target.value; this.tuck(); e.target.blur(); } }); this.see.ariaLabel = 'What you see';
     const bar = make('header', {}, this.where, this.tools, grid, this.sticky, this.see, b('From above', 'Look down on the room, without its ceiling', e => { this.above(); e.currentTarget.blur(); }), make('div', { className: 'group' }, this.back, this.forth), this.state, b('Walk around', 'Leave the editor (L)', () => this.leave(), { className: 'main' }));
     const file = make('input', { type: 'file', multiple: true, hidden: true, accept: '.svg,.png,.jpg,.jpeg,.webp,.glb', onchange: e => { const f = [...e.target.files]; e.target.value = ''; this.bring(f); } });
-    this.tabs = make('div', { className: 'tabs' }, ...[['build', 'Build'], ['models', 'Models'], ['pictures', 'Pictures'], ['designs', 'Rooms']].map(([id, t]) => { const k = b(t, '', () => { this.tab = id; this.shelf(); }); k.dataset.tab = id; return k; }));
+    this.tabs = make('div', { className: 'tabs' }, ...[['build', 'Build'], ['models', 'Models'], ['pictures', 'Pictures'], ['designs', 'Rooms'], ['eggs', 'Eggs']].map(([id, t]) => { const k = b(t, '', () => { this.book.forget(); this.tab = id; this.shelf(); }); k.dataset.tab = id; return k; }));
     this.search = make('input', { type: 'search', placeholder: 'Search', oninput: e => { this.find = e.target.value.toLowerCase(); this.shelf(); } }); this.search.ariaLabel = 'Search the library'; this.shelves = make('div', { className: 'shelves' });
     const left = make('aside', { className: 'left' }, this.tabs, this.search, this.shelves, make('div', { className: 'add' }, b('Add your own files', '', () => file.click()), make('small', { textContent: 'SVG or another picture, or a 3D model as .glb. You can also drop them on the room.' }), file));
     this.names = make('ul', { className: 'names' }); this.panel = make('div', { className: 'panel' }); const right = make('aside', { className: 'right' }, make('h3', { textContent: 'In this room' }), this.names, this.panel);
     this.tip = make('p', { className: 'tip' }); this.steps = make('footer', {}); this.steps.ariaLabel = 'History'; this.root = make('section', { id: 'editor', hidden: true }, bar, left, right, this.tip, this.steps); this.root.ariaLabel = 'Level editor'; document.body.append(this.root); this.hint();
   }
-  hint() { this.tip.textContent = this.mason.kind ? this.mason.hint() : this.carry ? 'Click to place, Shift+click to place more. R or the wheel turns it. Green lines show what it lines up with; hold Ctrl to leave that out. Esc puts it back.' : 'Hold the right mouse button to look around and fly: WASD or ZQSD, E and Q for up and down, Shift for faster. Click a thing to pick it, F flies to it.'; }
+  hint() { this.tip.textContent = this.book?.asking ? 'Click the thing you mean, in the room or in the list on the right. Esc stops.' : this.mason.kind ? this.mason.hint() : this.carry ? 'Click to place, Shift+click to place more. R or the wheel turns it. Green lines show what it lines up with; hold Ctrl to leave that out. Esc puts it back.' : 'Hold the right mouse button to look around and fly: WASD or ZQSD, E and Q for up and down, Shift for faster. Click a thing to pick it, F flies to it.'; }
   told() { this.state.textContent = 'Saved'; clearTimeout(this.telling); this.telling = setTimeout(() => { this.state.textContent = ''; }, 2500); }
   /** The history along the bottom: every step has a name, and a click goes there. */
   history() {
@@ -362,13 +363,13 @@ export class Editor {
   /** The left side: what you can place. */
   shelf() {
     for (const t of this.tabs.children) t.setAttribute('aria-pressed', t.dataset.tab === this.tab); const has = t => t.toLowerCase().includes(this.find), out = [], top = this.shelves.scrollTop;
-    this.search.hidden = this.tab === 'build'; if (this.tab === 'build') out.push(...this.mason.shelf());
+    this.search.hidden = this.tab === 'build' || this.tab === 'eggs'; if (this.tab === 'build') out.push(...this.mason.shelf()); else if (this.tab === 'eggs') out.push(...this.book.shelf());
     else if (this.tab === 'models') { const groups = new Map(); for (const id of Object.keys(this.level.lib.models)) { const m = this.level.model(id); if (!has(`${m.name} ${m.group}`) || /^drawn-/.test(id)) continue; if (!groups.has(m.group)) groups.set(m.group, []); groups.get(m.group).push([id, m]); }
       for (const [name, l] of [...groups].sort(([a], [c]) => a.localeCompare(c))) out.push(make('h3', { textContent: name }), make('div', { className: 'cards' }, ...l.sort((a, c) => a[1].name.localeCompare(c[1].name)).map(([id, m]) => { const pic = this.thumb(id); return make('button', { type: 'button', title: m.name, onclick: e => { e.currentTarget.blur(); this.take(id); } }, pic, make('span', { textContent: m.name })); })));
       for (const [zone, l] of this.level.offers()) { const f = l.filter(p => has(`${p.name} ${this.where.querySelector(`[value=${zone}]`).textContent}`)); if (f.length) out.push(make('h3', { textContent: 'From ' + (zone === 'lobby' ? 'the lobby' : this.HALLS[zone].title) }), make('div', { className: 'cards' }, ...f.map(p => make('button', { type: 'button', title: p.name, onclick: e => { e.currentTarget.blur(); this.take(p.id); } }, this.sketch(p.id, () => this.level.portrait(p)), make('span', { textContent: p.name }))))); } }
     else if (this.tab === 'pictures') out.push(make('div', { className: 'cards' }, ...this.level.lib.pictures.filter(has).map(n => make('button', { type: 'button', title: n, onclick: e => { e.currentTarget.blur(); this.use(n); } }, make('img', { src: this.url(n), alt: '', loading: 'lazy' }), make('span', { textContent: n.replace(/\.\w+$/, '').replace(/-/g, ' ') })))));
     else out.push(make('p', { className: 'quiet', textContent: 'A ready-made room to start from. It replaces what is in Room 5; you can undo it.' }), ...this.level.lib.designs.filter(has).map(n => make('button', { type: 'button', className: 'design', textContent: n.replace(/-/g, ' ').replace(/^./, c => c.toUpperCase()), onclick: () => this.design(n) })));
-    if (!out.some(e => e.className === 'cards' && e.children.length) && !['designs', 'build'].includes(this.tab)) out.push(make('p', { className: 'quiet', textContent: 'Nothing found.' })); this.shelves.replaceChildren(...out); this.shelves.scrollTop = top;
+    if (!out.some(e => e.className === 'cards' && e.children.length) && !['designs', 'build', 'eggs'].includes(this.tab)) out.push(make('p', { className: 'quiet', textContent: 'Nothing found.' })); this.shelves.replaceChildren(...out); this.shelves.scrollTop = top;
   }
   url(name) { return `library/pictures/${encodeURIComponent(name)}?${this.level.lib.when[name] || 0}`; }
 

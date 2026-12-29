@@ -25,6 +25,7 @@ import { youtubeApp } from './youtube.js';
 import { peek, ready } from './peek.js';
 import { achievements } from './secrets.js';
 import { eggs, STAR_CODE } from './eggs.js';
+import { rules } from './rules.js';
 import { isParty, party } from './party.js';
 import * as sfx from './audio.js';
 import { ownShush } from './shush.js';
@@ -58,6 +59,7 @@ const rooms = {}, people = new Map(), shows = {}, interactables = [], colliders 
 let mode = 'start', socket, myId = null, offset = 0, bestRtt = Infinity, lanUrl = null, online = false, show, foyer, secrets, awards, editor = null, house = 1, fade = 1, volume = store.get('volume', 80), speed = store.get('speed', 100), low = store.get('low', false), locked = false, gameLock = false;
 const now = () => Date.now() / 1000 + offset;
 const level = new Level(rooms, { changed: zone => { if (!built) return; layout(); resettle(zone); }, say: t => note(t) }); let built = false;
+const homemade = rules({ level, me, sfx, note, now: () => now(), near: p => near(p), toss: () => toss, tell: n => send({ type: 'prop', name: n }), walking: () => mode === 'walk' && !secrets?.below.on && !secrets?.below.falling, editing: () => mode === 'edit', go: zone => { if (me.seat) stand(); enterRoom(zone); sfx.play('door'); } });
 
 function build() {
   foyer = rooms.lobby = lobby(); scene.add(foyer.group);
@@ -256,7 +258,7 @@ const receive = {
     if (isParty(m.text)) { if (bash.heard(m.zone, m.at) && m.zone === me.zone && !secrets.below.on) bash.start(by); else sfx.play('pop', .5); return; }
     by?.say(m.text); sfx.play('pop', .5);
     // You know what happens now.
-    const zone = m.id === myId ? me.zone : by?.zone; if (!zone) return; if (isJockey(m.text) && zone === me.zone) { jockey(); awards.found('jockey'); } secrets.chat(m.text, zone, m.id);
+    const zone = m.id === myId ? me.zone : by?.zone; if (!zone) return; if (isJockey(m.text) && zone === me.zone) { jockey(); awards.found('jockey'); } secrets.chat(m.text, zone, m.id); homemade.chat(m.text, zone, m.id, m.id === myId);
   },
   emote(m) { const p = people.get(m.id); if (p && !muted.has(m.id)) { react(p, m.n); if (m.n === 1) foyer.laugh(playIn('lobby')); } },
   throw(m) { launch(m.item, new THREE.Vector3(...m.p), new THREE.Vector3(...m.v), new THREE.Vector3(...m.w), `${m.id}-${m.n}`, m.id, m.load, m.flavor); const p = people.get(m.id); if (p) p.fling = 1; },
@@ -283,7 +285,7 @@ const refresh = () => refreshing ??= level.again().then(other => { if (other) re
 /** The level editor, for whoever sits at the computer that runs RowSix. It is only fetched when you open it. */
 async function edit() {
   if (!level.can) return note(level.ok ? 'The level editor opens on the computer that runs RowSix: use the address with localhost there.' : 'Restart RowSix once to use the level editor.');
-  if (!editor) { const { Editor } = await import('./editor.js'); editor = new Editor({ level, rooms, scene, camera, renderer, me, note, send, reshape, peek: n => { if (n !== undefined) { ahead = n ? ahead + n : 0; repark(); } return ahead; }, HALLS, view: $('view'), enter: zone => { me.zone = zone; const r = rooms[zone], p = r.group.localToWorld(new THREE.Vector3(0, 0, zone === 'lobby' ? 6 : -1.7)); if (me.seat) stand(); me.pos.set(p.x, floorAt(p.x, p.z, zone), p.z); me.y = me.pos.y; sendMove(true); }, leave: resume, floor: (x, z, zone) => floorAt(x, z, zone) }); }
+  if (!editor) { const { Editor } = await import('./editor.js'); editor = new Editor({ level, own: homemade, sfx, rooms, scene, camera, renderer, me, note, send, reshape, peek: n => { if (n !== undefined) { ahead = n ? ahead + n : 0; repark(); } return ahead; }, HALLS, view: $('view'), enter: zone => { me.zone = zone; const r = rooms[zone], p = r.group.localToWorld(new THREE.Vector3(0, 0, zone === 'lobby' ? 6 : -1.7)); if (me.seat) stand(); me.pos.set(p.x, floorAt(p.x, p.z, zone), p.z); me.y = me.pos.y; sendMove(true); }, leave: resume, floor: (x, z, zone) => floorAt(x, z, zone) }); }
   if (me.seat) stand(); if (fill) setFill(false); hold(null); shut(); mode = 'edit'; wanted++; keys.clear(); held.clear(); letLoose(); showFree(); editor.open();
 }
 let lastMove = '', lastMoveAt = 0;
@@ -352,6 +354,7 @@ function letGo() { if (!honking) return; clearInterval(honking.timer); const { n
 /** Somebody who is gone or got up no longer honks. */
 const quiet = seat => { const s = seat && findSeat(seat); if (s?.horn) sfx.horn(s.horn, 0); };
 function runProp(name) {
+  if (name.startsWith('rule:')) { homemade.heard(name.slice(5)); return; }
   if (name.startsWith('saber:')) { secrets.saber(name.slice(6)); return; }
   if (name.startsWith('hat:')) { hatTalk(...name.split(':').slice(1)); return; }
   if (/^horn\d+:/.test(name)) { const [id, on] = name.split(':'); sfx.horn(id, on === '1' && rooms[me.zone].seats.some(s => s.horn === id) ? 2.5 : 0); if (on === '1') secrets.honked(); return; }
@@ -473,6 +476,7 @@ function look() {
     if (score > best && label) { best = score; target = { key, label, act, station, pad: key.pad }; }
   };
   for (const i of interactables) if (i.zone === me.zone || (i.door && i.door === me.zone)) { if (i.station) i.station.point(camera.position, dir); const l = i.label(me); if (l) test(i, i.at, i.reach, l, () => i.act(actions), .06, i.half, i.station); }
+  for (const q of homemade.presses()) test(q.key, q.at, 2.6, q.label, q.act, .07, q.half);
   if (!me.held) for (const b of toss.bodies) if (b.still > .4) test(b, b.p, 2.6, `Pick up ${b.load ? nameOf(b.kind, b.flavor) : 'the empty'}`, () => { hold(b.kind, b.load / b.d.count, b.p, b.flavor); actions.prop('take:' + b.id); }, .08);
   {
     const busy = takenSeats(), p = new THREE.Vector3();
@@ -1019,7 +1023,7 @@ function frame() {
   foyer.outside.visible = me.zone === 'lobby'; lampUniforms.uOutside.value = +foyer.outside.visible; light(dt);
   // Marquees and doors belong to the lobby but the doors are also seen from inside.
   const ctx = { house, show: false, cam: null, steer: gameLock ? +keys.has('r') - +keys.has('l') : 0, sound: s => sfx.play(s), say: note, lock: actions.lock, score: actions.score };
-  foyer.update(dt, t, ctx); level.update(dt, [me.pos, ...[...people.values()].map(p => p.pos)]); secrets.update(dt, t); post.finalMat.uniforms.uExposure.value *= secrets.dim * secrets.below.dim;
+  foyer.update(dt, t, ctx); level.update(dt, [me.pos, ...[...people.values()].map(p => p.pos)]); secrets.update(dt, t); homemade.update(); post.finalMat.uniforms.uExposure.value *= secrets.dim * secrets.below.dim * homemade.dim;
   for (const name of Object.keys(HALLS)) {
     const r = rooms[name], st = shows[name]; if (!r.group.visible) continue;
     drawSlide(name, t); r.group.worldToLocal(camLocal.copy(camera.position));
@@ -1102,5 +1106,5 @@ async function start() {
   scene.matrixWorldAutoUpdate = false; renderer.setAnimationLoop(paced);
   door.ready();
 }
-window.rowsix = { level, edit, reshape, get editor() { return editor; }, get mode() { return mode; }, get lobby() { return club; }, get votes() { return votes; }, walk, keys, collide, get ratio() { return ratio; }, set ratio(v) { ratio = v; resize(); }, set low(v) { low = v; quality(); }, draw: () => { frame(); const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }, look3: (x, y, z, yaw, pitch = 0) => { me.seat = null; me.pos.set(x, y, z); me.y = y; me.yaw = yaw; me.pitch = pitch; me.vx = me.vz = 0; me.zone = zoneAt(x, z); }, foyer: () => foyer, hold, throwHeld, bite, act, hand, shareFilm, get target() { return target; }, set wind(v) { wind = v; winding = v > 0; }, post, mirror, scene, get toss() { return toss; }, send, me, rooms, people, shows, get show() { return show; }, frame, camera, renderer, now, get secrets() { return secrets; }, awards, note, bash };
+window.rowsix = { level, own: homemade, edit, reshape, get editor() { return editor; }, get mode() { return mode; }, get lobby() { return club; }, get votes() { return votes; }, walk, keys, collide, get ratio() { return ratio; }, set ratio(v) { ratio = v; resize(); }, set low(v) { low = v; quality(); }, draw: () => { frame(); const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }, look3: (x, y, z, yaw, pitch = 0) => { me.seat = null; me.pos.set(x, y, z); me.y = y; me.yaw = yaw; me.pitch = pitch; me.vx = me.vz = 0; me.zone = zoneAt(x, z); }, foyer: () => foyer, hold, throwHeld, bite, act, hand, shareFilm, get target() { return target; }, set wind(v) { wind = v; winding = v > 0; }, post, mirror, scene, get toss() { return toss; }, send, me, rooms, people, shows, get show() { return show; }, frame, camera, renderer, now, get secrets() { return secrets; }, awards, note, bash };
 start().catch(e => { console.error(e); $('go').textContent = 'Closed'; $('start-error').textContent = 'The cinema could not be built: ' + e.message; });

@@ -73,6 +73,20 @@ What the Build tab draws is in `level.json` too, in every room:
 - `stairs`: `at` is the front of the first step, they climb towards minus z. If `h` ends at the top of a drawn floor, that floor opens by itself.
   Without a floor around the top: `"guard": false`.
 
+### Your own Easter eggs
+"When this happens, do that" is one line in `level.json` too (the Eggs tab in the editor). Things are named by their id and stand in the same room:
+
+    {"id": "egg-chair", "model": "rule", "zone": "lobby", "at": [0, 0, 0], "turn": [0, 0, 0], "name": "Chair with hiccups", "set": {"when": "press", "on": "my-chair", "label": "Tickle it", "rest": 5, "do1": "hop:0:2:my-chair:0.4", "do2": "sound:0:0:giggle", "do3": "say:2:0:Hihihi!"}}
+
+- `when`: `press` (F, with `label`), `near` (within `reach` metres), `sit` (all three need `on`, a thing), `say` (a `word` in the chat, several with commas),
+  `time` (about every `every` minutes) or `after` (the id of another egg that just ended). `rest`: seconds before it works again. `off`: true turns it off.
+- `do1` to `do8`: `what:start:seconds:...`, where start is how many seconds after the beginning.
+  With a thing: `hop:0:2:thing:height`, `spin:0:3:thing:turns`, `shake:0:2:thing:cm`, `move:0:8:thing:x:up:z:degrees` (slides there and comes back),
+  `size:0:6:thing:times`, `hide:0:10:thing`, `show:0:15:thing` (such a thing is hidden until then; do not give it `gone`).
+  For the room: `sound:0:0:boom`, `say:0:0:Text`, `dark:0:6:percent of light left`, `corn:0:5` (popcorn rain), `go:0:0:palace` (takes whoever did it there).
+- Sounds: bell chime ring coin award pop gulp quack giggle moan fright bot cheer clap creak door stone whoosh splash thud snap boom thunder power warp alarm horn.
+- Everything goes back by itself. The id has 26 letters at most.
+
 `room` holds the size of Room 5 (`w`, `d`, `h`), the screen (`screen` is its width, `up` its height above the floor), the
 materials and the light. While the editor is open, let the editor write this file.
 

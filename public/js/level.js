@@ -6,6 +6,7 @@ import { lamp } from './lamps.js';
 import { expand, defaults } from './recipe.js';
 import { offer } from './items.js';
 import { PLATE, STAIRS, holes, fitting, outline, cuts, within, openings } from './plan.js';
+import { read } from './rulebook.js';
 
 const RAD = Math.PI / 180, V = (...p) => new THREE.Vector3(...p);
 const hex = (s, d = 0xffffff) => { const v = /^#?([0-9a-f]{6})$/i.exec(s || ''); return v ? parseInt(v[1], 16) : d; };
@@ -148,7 +149,7 @@ export const matrixOf = i => new THREE.Matrix4().compose(V(...i.at), new THREE.Q
 
 export class Level {
   /** `changed(zone)` is called when walls, seats or lamps may have moved. */
-  constructor(rooms, { changed, say }) { this.rooms = rooms; this.changed = changed; this.say = say; this.things = new Map(); this.lib = { models: {}, pictures: [], designs: [], when: {}, items: [], room: {} }; this.items = new Map(); this.fixed = new Map(); this.can = false; this.ok = false; }
+  constructor(rooms, { changed, say }) { this.rooms = rooms; this.changed = changed; this.say = say; this.things = new Map(); this.lib = { models: {}, pictures: [], designs: [], when: {}, items: [], room: {} }; this.items = new Map(); this.fixed = new Map(); this.rules = new Map(); this.veil = new Set(); this.shifts = new Map(); this.can = false; this.ok = false; }
   async read() { const a = await fetch('api/library'); if (!a.ok) throw new Error('RowSix has to be restarted once for the level editor'); const l = await a.json(); this.ok = true; this.can = l.edit; const old = this.lib; this.lib = l; for (const p of l.problems) console.warn('Library:', p); return old; }
   /** After the rooms are built: remembers what is always there, and places the level. */
   open() {
@@ -176,11 +177,14 @@ export class Level {
     map.delete(f.group); return Object.assign(t, { group, stations, interact, lamps: f.lamps, solids: f.solids, seats: f.seats, pairs: [...map].map(([a, b]) => [a, b, b.parent === group]) });
   }
   model(id) { const m = this.lib.models[id]; return m?.file ? { name: id.replace(/-/g, ' '), group: 'Your models', on: 'floor', ...m, options: { solid: { name: 'You bump into it', is: true } }, parts: [] } : m; }
-  nameOf(i) { return i.name || (this.fixed.get(i.id) || this.fixed.get(i.model))?.name || this.model(i.model)?.name || i.model; }
+  nameOf(i) { return i.name || i.model === 'rule' && 'Easter egg' || (this.fixed.get(i.id) || this.fixed.get(i.model))?.name || this.model(i.model)?.name || i.model; }
+  /** Where a thing stands when no Easter egg is at it, and whether it is there: an egg can hide it for a while. */
+  place(id) { return this.items.get(id) || this.fixed.get(id)?.home; }
+  visible(id) { return !this.items.get(id)?.gone && !this.veil.has(id); }
   /** Places a thing, or changes it. The shapes are only made again if they have to be. */
   put(item, quiet) {
-    const t = this.things.get(item.id), r = this.rooms[item.zone]; if (!r) return;
-    if (t?.fixed) { this.items.set(item.id, item); this.fixed.get(item.id).tune?.(item.set); this.move(t, item); t.group.visible = !item.gone; if (!quiet) this.settle(item.zone); return; }
+    const t = this.things.get(item.id), r = this.rooms[item.zone]; if (!r) return; if (item.model === 'rule') { this.items.set(item.id, item); this.rules.set(item.id, read(item)); return; }
+    if (t?.fixed) { this.items.set(item.id, item); this.fixed.get(item.id).tune?.(item.set); this.move(t, item); t.group.visible = this.visible(item.id); if (!quiet) this.settle(item.zone); return; }
     const key = this.keyOf(item); let zone = null;
     if (t && t.key === key) this.move(t, item); else {
       if (t) { zone = t.zone; this.drop(t); }
@@ -188,7 +192,7 @@ export class Level {
       if (f) n = this.twin(f, item, r);
       else if (m?.file) { n = { group: new THREE.Group(), lamps: [], seats: [], solids: [], floors: [], spins: [], loads: [] }; n.loads.push(sculpture(m.file, this.lib.when[m.file], item.zone).then(({ group, size }) => { if (this.things.get(item.id) !== n) return; n.group.add(group); group.traverse(o => { if (o.isMesh) for (const k of [o.material].flat()) belongs(k, r); }); if (item.set?.solid !== false) n.solids.push({ x0: -size.x / 2, x1: size.x / 2, z0: -size.z / 2, z1: size.z / 2, y0: 0, y1: size.y }); this.settle(item.zone); }, e => { this.say?.(`${m.file} could not be shown: ${e.message}`); })); }
       else try { n = build(m || LOST, m ? this.whole(item) : {}, item.zone, this.lib); } catch (e) { console.warn(item.model, e.message); this.say?.(`${this.nameOf(item)}: ${e.message}`); n = build(LOST, {}, item.zone, this.lib); }
-      Object.assign(n, { id: item.id, zone: item.zone, key }); this.things.set(item.id, n); r.group.add(n.group); n.group.traverse(o => { o.userData.thing = item.id; if (o.material && (!f || f.zone !== item.zone)) for (const k of [o.material].flat()) belongs(k, r); }); this.move(n, item);
+      Object.assign(n, { id: item.id, zone: item.zone, key }); this.things.set(item.id, n); r.group.add(n.group); n.group.traverse(o => { o.userData.thing = item.id; if (o.material && (!f || f.zone !== item.zone)) for (const k of [o.material].flat()) belongs(k, r); }); this.move(n, item); if (this.veil.has(item.id)) n.group.visible = false;
     }
     this.items.set(item.id, item); if (!quiet) { this.settle(item.zone); if (zone && zone !== item.zone) this.settle(zone); }
   }
@@ -199,7 +203,7 @@ export class Level {
   stamp(i) { const m = this.lib.models[i.model], set = { ...(m && !m.file ? defaults(m) : {}), ...i.set }; return [m?.file ? this.lib.when[m.file] : this.lib.when[i.model + '.json'], ...Object.values(set).map(v => this.lib.when[v]).filter(Boolean)]; }
   move(t, i) { t.group.position.set(...i.at); t.group.rotation.set(...i.turn.map(v => v * RAD), 'YXZ'); t.group.scale.set(...(i.size || [1, 1, 1])); t.group.updateMatrix(); }
   drop(t) { t.own?.end(); if (t.twin) t.group.removeFromParent(); else discard(t.group); this.things.delete(t.id); }
-  remove(id, quiet) { const t = this.things.get(id), i = this.items.get(id); this.items.delete(id); if (!t) return; if (t.fixed) { const f = this.fixed.get(id); f.tune?.(); this.move(t, f.home); t.group.visible = true; } else this.drop(t); if (!quiet) this.settle(t.zone || i.zone); }
+  remove(id, quiet) { const t = this.things.get(id), i = this.items.get(id); this.items.delete(id); this.rules.delete(id); if (!t) return; if (t.fixed) { const f = this.fixed.get(id); f.tune?.(); this.move(t, f.home); t.group.visible = this.visible(id); } else this.drop(t); if (!quiet) this.settle(t.zone || i.zone); }
   /** The files changed: shows the level as it is there now. */
   async again() { const was = this.lib; await this.read(); const now = new Set(this.lib.items.map(i => i.id)); for (const id of [...this.items.keys()]) if (!now.has(id)) this.remove(id, true); for (const i of this.lib.items) this.put(i, true); for (const r of Object.values(this.rooms)) this.settle(r.name); return JSON.stringify(was.room) !== JSON.stringify(this.lib.room); }
 
@@ -208,7 +212,7 @@ export class Level {
     const r = this.rooms[zone]; r.before?.(); for (const t of [...this.things.values()]) { const i = t.zone === zone && this.items.get(t.id); if (i?.model === PLATE && t.key !== this.keyOf(i)) this.put(i, true); } const add = { lamps: [], seats: [], interact: [], colliders: [], floors: [], stations: [] }; r.group.updateMatrixWorld(true); if (zone === 'lobby') r.dancer = null;
     for (const p of r.pieces || []) p.copies = 0; for (const t of this.things.values()) if (t.twin?.id && t.zone === zone && t.group.visible) t.twin.copies = 1;
     for (const t of this.things.values()) {
-      if (t.zone !== zone || !t.group.visible) continue; const i = this.items.get(t.id) || t, f = this.fixed.get(t.id), at = matrixOf(i.at ? i : f.home); if (f || t.twin?.undo) at.multiply((f || t.twin).undo); if (t.stations) add.stations.push(...t.stations);
+      if (t.zone !== zone || !t.group.visible) continue; const i = this.shifts.get(t.id)?.item || this.items.get(t.id) || t, f = this.fixed.get(t.id), at = matrixOf(i.at ? i : f.home); if (f || t.twin?.undo) at.multiply((f || t.twin).undo); if (t.stations) add.stations.push(...t.stations);
       const spot = (x, y, z) => V(x, y, z).applyMatrix4(at), e = at.elements, yaw = Math.atan2(e[8], e[10]);
       // A lamp of the building may change by itself, such as the one of the closet; its copy here follows it.
       for (const l of t.lamps) { const p = spot(...l.p), to = spot(l.p[0] + l.d[0], l.p[1] + l.d[1], l.p[2] + l.d[2]).sub(p); add.lamps.push(f || t.twin ? Object.assign(Object.create(l), { p: p.toArray(), d: to.toArray() }) : { ...l, p: p.toArray(), d: to.toArray() }); }
