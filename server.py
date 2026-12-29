@@ -1567,10 +1567,13 @@ async def main():
     ap.add_argument("--port", type=int, default=6066)
     ap.add_argument("--lan", action="store_true", help="let people on your network join")
     ap.add_argument("--online", action="store_true", help="make a public link, so friends anywhere can join")
+    ap.add_argument("--link", help="show this public link, from a tunnel that is already running")
     ap.add_argument("--no-magnets", action="store_true", help="nobody can add films from magnet links")
     ap.add_argument("--open", action="store_true", help="open the browser")
     args = ap.parse_args()
-    ONLINE, MAGNETS = args.online, not args.no_magnets
+    ONLINE, MAGNETS = args.online or bool(args.link), not args.no_magnets
+    if args.link:
+        set_link(args.link.rstrip("/"))
     if args.lan and (ip := lan_address()):
         LAN_URL = f"http://{ip}:{args.port}"
     try:
@@ -1593,7 +1596,7 @@ async def main():
     if args.open:
         webbrowser.open(f"http://localhost:{args.port}")
     mover, films = asyncio.create_task(broadcast_moves()), asyncio.create_task(projectionist())
-    link = asyncio.create_task(tunnel(args.port)) if args.online else None
+    link = asyncio.create_task(tunnel(args.port)) if args.online and not args.link else None
     async with server:
         try:
             await server.serve_forever()
