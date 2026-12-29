@@ -167,7 +167,8 @@ export function lobby() {
     notice(group, steel, x, 1.735, z + .212, 0, .46, .19, [['OUT OF ORDER', 58, '#c4202f'], ['since 1993', 44]]); room.interact.push({ x, y: 1.4, z: z + .2, reach: 2.4, label: () => 'Get ice cream', act: c => { c.sound('hal'); c.say(ICE[ice++ % ICE.length]); } }); });
   room.sign = notice(group, steel, -2.27, 1.95, S.z1 + .012, 0, .62, .8, [['NO THROWING', 62, '#c4202f'], ['POPCORN', 80, '#c4202f'], ['unless somebody', 48], ['types', 48], ['chicken jockey', 62, '#c4202f'], ['in the chat', 48]]);
   piece('notice-groups', 'Notice about groups', 5.86, -8.89, 0, () => notice(group, steel, 5.86, 1.95, -8.89, 0, .3, .42, [['GROUPS', 44], ['IN SUITS', 44], ['please leave', 30], ['the bananas', 30], ['outside', 30]]));
-  const monster = closet(room, group, b, -11.4, 5.3, 2.15);
+  let monster; piece('closet', "Gus's closet", -11.4, 5.3, 2.15, () => { monster = closet(room, group, b, -11.4, 5.3, 2.15); }, { on: 'floor' });
+  Object.assign(room.pieces.at(-1), { egg: true, about: 'Gus from the night shift. Knock on the door, or make him laugh often enough. While he is hidden nobody can find his achievement, and without that one the room behind the candy shop stays closed.' });
   // Lounge.
   const sofa = mats.upholstery(0x27398c), sofa2 = mats.upholstery(0x6d6f78), seat = cushion(1, .3, .95, .08, .025), back = cushion(1, .5, .24, .08, .03);
   // Every cushion is a seat. The figures face the other way than the sofas are built, hence the half turn; the cushions are a little lower than a cinema seat.

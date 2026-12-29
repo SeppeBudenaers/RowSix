@@ -43,7 +43,7 @@ One thing per line:
   there: `"set": {"models": "comet,minnow"}`, out of `comet` (convertible), `hauler` (truck), `ranger` (family wagon), `roadie` (van),
   `minnow` (sports car) and `empty` (no car). Every morning it draws one of them, the same for everybody. `at` and `turn` are always
   needed: x is -9.75, -3.25, 3.25 or 9.75, z is -13, -21 or -29, and they do not turn.
-- The easter eggs too: `fixed-phone`, `fixed-shelf`, `fixed-roll` (the screen that comes down), `fixed-shark-1` to `16` (its route),
+- The easter eggs too: `fixed-closet` (Gus), `fixed-phone`, `fixed-shelf`, `fixed-roll` (the screen that comes down), `fixed-shark-1` to `16` (its route),
   `fixed-starship-ducks`, `fixed-drivein-overtime-1` to `4` (where the time machine can stand), `fixed-drivein-slime-1` to `14`,
   `fixed-drivein-clock-tower`, `-banner-1955` and `-pennants`.
 

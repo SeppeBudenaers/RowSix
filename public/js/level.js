@@ -158,7 +158,8 @@ export class Level {
     for (const t of this.things.values()) {
       if (t.zone !== zone || !t.group.visible) continue; const i = this.items.get(t.id) || t, f = this.fixed.get(t.id), at = matrixOf(i.at ? i : f.home); if (f) at.multiply(f.undo);
       const spot = (x, y, z) => V(x, y, z).applyMatrix4(at), e = at.elements, yaw = Math.atan2(e[8], e[10]);
-      for (const l of t.lamps) { const p = spot(...l.p), to = spot(l.p[0] + l.d[0], l.p[1] + l.d[1], l.p[2] + l.d[2]).sub(p); add.lamps.push({ ...l, p: p.toArray(), d: to.toArray() }); }
+      // A lamp of the building may change by itself, such as the one of the closet; its copy here follows it.
+      for (const l of t.lamps) { const p = spot(...l.p), to = spot(l.p[0] + l.d[0], l.p[1] + l.d[1], l.p[2] + l.d[2]).sub(p); add.lamps.push(f ? Object.assign(Object.create(l), { p: p.toArray(), d: to.toArray() }) : { ...l, p: p.toArray(), d: to.toArray() }); }
       t.seats.forEach((s, k) => {
         if (f) { if (!s.was) s.was = { x: s.x, y: s.y, z: s.z, yaw: s.yaw, exit: s.exit }; const w = s.was, p = spot(w.x, w.y, w.z), q = spot(w.exit.x, 0, w.exit.z); Object.assign(s, { x: p.x, y: p.y, z: p.z, yaw: w.yaw + yaw, exit: { x: q.x, z: q.z } }); s.world = r.group.localToWorld(p); add.seats.push(s); return; }
         const p = spot(...s.p), turn = yaw + s.turn, q = V(Math.sin(turn), 0, Math.cos(turn)).multiplyScalar(.78).add(p);
