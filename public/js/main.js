@@ -24,11 +24,12 @@ import { peek, ready } from './peek.js';
 import { achievements } from './secrets.js';
 import { eggs, STAR_CODE } from './eggs.js';
 import * as sfx from './audio.js';
+import { ownShush } from './shush.js';
 
 const $ = id => document.getElementById(id);
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('rowsix.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('rowsix.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const EMOTES = ['👏', '😂', '😱', '😭', '❤️', '🤫'];
-const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T or Enter', 'chat'], ['1 to 6', 'react'], ['Y or N', 'vote'], ['H', 'hold to honk, behind the wheel of a car'], ['G', 'ask somebody to take their hat off'], ['V', 'fill your view with the film'], ['Wheel', 'zoom']];
+const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T or Enter', 'chat'], ['B', 'shush; again for louder'], ['1 to 6', 'react'], ['Y or N', 'vote'], ['H', 'hold to honk, behind the wheel of a car'], ['G', 'ask somebody to take their hat off'], ['V', 'fill your view with the film'], ['Wheel', 'zoom']];
 
 /* ---------------------------------------------------------------- Scene */
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, alpha: true, powerPreference: 'high-performance' });
@@ -258,7 +259,12 @@ function sendMove(force) {
   lastMove = m; lastMoveAt = t; if (socket?.readyState === 1 && myId) socket.send(m);
 }
 const near = p => clamp(1 - p.distanceTo(camera.position) / 16);
-function react(p, n) { p.say(EMOTES[n], true); if (n === 0) { p.cheer = 2; sfx.play('clap', near(p.pos)); } }
+/** The last reaction is a finger to the lips: heard in the whole room, and a little through the wall. */
+const SHUSH = EMOTES.length - 1; let hushed;
+function shush() {
+  if (elapsed - hushed.at < .45) return; send({ type: 'emote', n: SHUSH }); sfx.play('shush', .8, hushed.go(elapsed)); note(hushed.word, me.name);
+}
+function react(p, n) { if (n === SHUSH) { const how = p.shush(elapsed); return sfx.play('shush', p.zone === me.zone ? Math.max(.35, near(p.pos)) : near(p.pos) * .25, how); } p.say(EMOTES[n], true); if (n === 0) { p.cheer = 2; sfx.play('clap', near(p.pos)); } }
 /** Sounds that belong to a room are heard there only. */
 const playIn = zone => s => { if (me.zone === zone) sfx.play(s, .8); };
 /** "chicken jockey" however it is typed: capitals, spaces, dashes, stretched letters, either order, and the usual misspellings. */
@@ -454,7 +460,7 @@ function makeHand() {
   const palm = part(new THREE.SphereGeometry(.04, 24, 18).scale(.62, 1.1, 1), skin, .075, -.045, .03, .2, .5, 0); hand.userData.grip = [palm];
   for (let i = 0; i < 4; i++) { const f = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[.08, 0, .035], [.092, .002, -.008], [.074, .003, -.048], [.035, .002, -.071]].map(p => new THREE.Vector3(...p))), 14, .0112 - (i === 3 ? .0015 : 0), 10), tip = new THREE.SphereGeometry(.0112, 12, 10).translate(.035, .002, -.071); hand.userData.grip.push(part(f, skin, 0, -.012 - i * .0215, 0), part(tip, skin, 0, -.012 - i * .0215, 0)); }
   hand.userData.grip.push(part(new THREE.CapsuleGeometry(.0125, .042, 6, 12), skin, .045, -.012, .068, .3, 0, 1.15));
-  hold(null);
+  hushed = ownShush(camera, { skin, sleeve }); hold(null);
   const zoneOf = (x, z) => inside('lobby', x, z) ? 'lobby' : me.zone !== 'lobby' && inside(me.zone, x, z, .2) ? me.zone : Object.keys(VENUES).find(n => inside(n, x, z)) || me.zone;
   toss = new Toss(scene, {
     floor: (x, z) => floorAt(x, z, zoneOf(x, z)),
@@ -494,6 +500,7 @@ function moveHand(dt) {
   const rate = { take: 1.9, eat: ITEMS[me.held]?.eat === 'sip' ? .85 : 1.35, fling: 3, fill: 1.1 }; for (const k in act) act[k] = Math.max(0, act[k] - dt * rate[k]);
   if (winding) wind = Math.min(1, wind + dt * 1.5); else wind = damp(wind, 0, 12, dt); gesture.kick = damp(gesture.kick, 0, 7, dt); document.body.style.setProperty('--wind', winding && wind > .12 ? wind.toFixed(2) : 0);
   if (eating) bite(); if (edge && !fill) me.yaw += edge * dt * 1.5; // a browser that never holds the mouse: the side of the window keeps turning
+  hushed.update(dt, me.held || secrets.armed, fill);
   down = damp(down, me.held || act.fling ? 0 : 1, me.held ? 9 : 6, dt); hand.visible = down < .98;
   // The hand trails a little behind quick turns.
   const turn = Math.atan2(Math.sin(me.yaw - lastYaw), Math.cos(me.yaw - lastYaw)), tilt = me.pitch - lastPitch; lastYaw = me.yaw; lastPitch = me.pitch; lagX = damp(clamp(lagX + turn * .22, -.07, .07), 0, 9, dt); lagY = damp(clamp(lagY - tilt * .2, -.05, .05), 0, 9, dt);
@@ -819,6 +826,7 @@ addEventListener('keydown', e => {
   else if (k === 't' || k === 'enter') { e.preventDefault(); openChat(); }
   else if (k === 'e' && me.held) { eating = true; bite(); }
   else if (k === 'x' && me.held) { hold(null); }
+  else if (k === 'b' || e.code === `Digit${SHUSH + 1}`) shush();
   else if (/^Digit[1-6]$/.test(e.code)) { const n = +e.code[5] - 1; send({ type: 'emote', n }); if (n === 0) sfx.play('clap'); if (n === 1) foyer.laugh(playIn('lobby')); note(EMOTES[n], me.name); }
   else if (k === 'escape') openPanel('home');
 });

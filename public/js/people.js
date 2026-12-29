@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { canvasTex, damp } from './kit.js';
 import { figure, tidy } from './looks.js';
 import { makeItem } from './items.js';
+import { Shusher, shushArm } from './shush.js';
 
 /** Clears up the shapes made for this one visitor. What they hold is shared, so that is let go first. */
 const unweld = (root, item) => { item?.removeFromParent(); root.traverse(o => { if (o.userData.welded) o.geometry.dispose(); }); };
@@ -12,7 +13,7 @@ export class Person {
     Object.assign(this, { id: info.id, name: info.name, color: info.color, zone: info.zone, seat: info.seat });
     this.group = new THREE.Group(); this.dress(info.look, info.color);
     this.pos = new THREE.Vector3(...info.p); this.to = this.pos.clone(); this.yaw = this.toYaw = info.r; this.stride = 0;
-    this.cheer = 0;
+    this.cheer = 0; this.quiet = new Shusher();
     scene.add(this.group); this.eat = 0; this.fling = 0; this.hold(info.item, info.flavor);
   }
   /** Changes clothes on the spot; what they hold stays in their hand. */
@@ -27,6 +28,8 @@ export class Person {
     const b = this.bubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: bubbleTex(text, big), transparent: true, depthWrite: false })); b.renderOrder = 6; // over the title card on the screen
     b.scale.set(big ? .6 : 2, big ? .6 : .5, 1); b.position.y = 2.4 + (this.high || 0); this.group.add(b); this.bubbleT = big ? 2.4 : 6;
   }
+  /** Finger to the lips. Gives how loud it was: 0, 1 or 2. */
+  shush(t) { const n = this.quiet.go(t); this.cheer = 0; this.say(this.quiet.word); this.bubbleT = this.quiet.left + 1; return n; }
   update(dt, t, seat, visible, dark) {
     const g = this.group; g.visible = visible;
     const before = this.pos.clone();
@@ -42,14 +45,14 @@ export class Person {
     if (seat) g.position.y -= .34;
     if (this.seated !== !!seat) { this.seated = !!seat; this.fig.sit(this.seated); this.high = this.fig.tall; this.tag.position.y = 2.02 + this.high; }
     this.legs.forEach((l, i) => { const k = (i ? s : -s) * this.fig.stride; l.rotation.x = seat ? 1.5 : k; l.lower.rotation.x = seat ? -1.45 : -Math.max(0, -k) * 1.1 - .04; });
-    this.arms.forEach((a, i) => { a.rotation.x = this.cheer ? 2.6 + Math.sin(t * 16 + i * 3) * .3 : seat ? .75 : (i ? -s : s) * .8; a.lower.rotation.x = this.cheer ? .3 : seat ? .75 : .25; });
+    this.arms.forEach((a, i) => { if (this.quiet.k) a.rotation.set(0, 0, i ? .1 : -.1); a.rotation.x = this.cheer ? 2.6 + Math.sin(t * 16 + i * 3) * .3 : seat ? .75 : (i ? -s : s) * .8; a.lower.rotation.x = this.cheer ? .3 : seat ? .75 : .25; });
     // What you hold sits in the right hand, or in the left while there is a sword in the right; it goes to the mouth and gets thrown with the arm.
     this.eat = Math.max(0, this.eat - dt * 1.4); this.fling = Math.max(0, this.fling - dt * 2.2); const bite = Math.sin(this.eat * Math.PI), side = this.armed ? -1 : 1, right = this.arms[this.armed ? 0 : 1];
     this.carry = damp(this.carry || 0, this.item ? 1 : 0, 9, dt);
     if (this.carry > .01 && !this.cheer) { right.rotation.x += (.62 + bite * .5 - right.rotation.x) * this.carry; right.lower.rotation.x += (1.0 + bite * .75 - right.lower.rotation.x) * this.carry; }
     if (this.fling) { const k = Math.sin(this.fling * Math.PI); right.rotation.x = 2.7 * k + (1 - k) * right.rotation.x; right.lower.rotation.x = .4; }
     if (this.item) { this.item.position.set(side * (.225 + this.fig.reach - bite * .17), 1.2 + bite * .33, -.42 + bite * .16); this.item.rotation.set(bite * .5, 0, 0); }
-    this.bump = Math.max(0, (this.bump || 0) - dt * 2.5); this.upper.rotation.x = -Math.sin(this.bump * 3.14) * .25; this.armed?.();
+    this.bump = Math.max(0, (this.bump || 0) - dt * 2.5); this.upper.rotation.x = -Math.sin(this.bump * 3.14) * .25; this.armed?.(); shushArm(this, this.quiet, dt);
     this.tag.material.opacity = dark ? .3 : 1;
     if (this.bubble && (this.bubbleT -= dt) < 0) { this.group.remove(this.bubble); this.bubble.material.map.dispose(); this.bubble.material.dispose(); this.bubble = null; }
     if (this.bubble) this.bubble.position.y = 2.4 + this.high + Math.sin(t * 3) * .02;

@@ -31,10 +31,10 @@ class Fighter {
 }
 
 /* The arm of a figure reaches for the hilt: shoulder and elbow follow from where the hand is. */
-const A = .27, B = .28, m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), X = V(0, 0, 0), Y = V(0, 0, 0), Z = V(0, 0, 0), D = V(0, 0, 0), POLE = V(.55, -1, .25).normalize(), hand = V(0, 0, 0);
-function reachFor(arm, to) {
+const A = .27, B = .28, m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), X = V(0, 0, 0), Y = V(0, 0, 0), Z = V(0, 0, 0), D = V(0, 0, 0), POLE = V(.55, -1, .25).normalize(), LEFT = V(-.55, -1, .25).normalize(), hand = V(0, 0, 0);
+export function reachFor(arm, to, left = false) {
   D.copy(to).sub(arm.position); const l = clamp(D.length(), .2, (A + B) * .985), bend = Math.acos(clamp((l * l - A * A - B * B) / (2 * A * B), -1, 1)); D.normalize();
-  X.crossVectors(POLE, D).normalize(); Z.crossVectors(X, D); m1.makeBasis(X, D, Z);
+  X.crossVectors(left ? LEFT : POLE, D).normalize(); Z.crossVectors(X, D); m1.makeBasis(X, D, Z);
   Y.set(0, -A - B * Math.cos(bend), -B * Math.sin(bend)).normalize(); X.set(1, 0, 0); Z.crossVectors(X, Y); m2.makeBasis(X, Y, Z).transpose();
   arm.quaternion.setFromRotationMatrix(m1.multiply(m2)); arm.lower.rotation.x = bend; return hand.copy(arm.position).addScaledVector(D, l);
 }

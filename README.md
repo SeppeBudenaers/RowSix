@@ -52,7 +52,8 @@ The first time this version starts, the queues from before go into a private lob
 | E | eat or drink, until it is empty; F at the bar fills it up |
 | X | put away what you hold |
 | T or Enter | chat; it stays open until Esc |
-| 1 to 6 | react |
+| B | shush: a finger to your lips and a "shh" the whole room hears; press it again right away for a louder one |
+| 1 to 6 | react (6 is the shush too) |
 | Y or N | answer a vote |
 | H | hold to honk, when you sit behind the wheel at the drive-in |
 | G | ask whoever you look at to take their hat off; they press G to do it or N to refuse |

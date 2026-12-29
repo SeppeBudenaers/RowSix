@@ -48,6 +48,13 @@ function hiss(dur, vol, type, f0, f1 = f0, q = 1, delay = 0) {
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + Math.min(.01, dur / 4)); g.gain.exponentialRampToValueAtTime(.0005, t + dur);
   s.connect(b).connect(g).connect(master); s.start(t, Math.random() * 2, dur + .05);
 }
+/** Noise that holds on before it fades. */
+function breath(dur, vol, f0, f1, q) {
+  const t = ac.currentTime, s = ac.createBufferSource(), b = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noise; s.loop = true; b.type = 'bandpass'; b.Q.value = q;
+  b.frequency.setValueAtTime(f0, t); b.frequency.linearRampToValueAtTime(f1, t + dur * .25); b.frequency.linearRampToValueAtTime(f0 * .92, t + dur);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .06); g.gain.linearRampToValueAtTime(vol * .8, t + dur * .65); g.gain.linearRampToValueAtTime(0, t + dur);
+  s.connect(b).connect(g).connect(master); s.start(t, Math.random()); s.stop(t + dur + .02);
+}
 function tone(f0, f1, dur, vol, type = 'sine', delay = 0) {
   const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
   o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
@@ -138,6 +145,8 @@ const sounds = {
   bot: () => { for (let i = 0; i < 6; i++) { const f = 500 + Math.random() * 1300; tone(f, f * (Math.random() > .5 ? 1.6 : .6), .09, .07, 'triangle', i * .11); } },
   coin: () => { tone(988, 988, .08, .1, 'square'); tone(1319, 1319, .35, .1, 'square', .08); },
   clap: () => { for (let i = 0; i < 12; i++) hiss(.05, .16, 'bandpass', 1100 + Math.random() * 700, 900, 1.2, i * .11 + Math.random() * .05); },
+  // "Shhh": breath through the teeth. From a hint to the whole row turning round.
+  shush: (n = 0) => { const d = [.5, .85, 1.3][n], v = [.34, .56, .82][n]; breath(d, v, 2500, 3300, 1.1); breath(d * .94, v * .5, 5200, 6000, .8); },
   ring: () => { for (const d of [0, .55]) for (let i = 0; i < 9; i++) { tone(1180, 1180, .04, .06, 'triangle', d + i * .042); tone(1480, 1480, .04, .05, 'triangle', d + i * .042 + .02); } },
   line: () => { tone(425, 425, 1.4, .05); },
   award: () => { [0, 4, 7, 12].forEach((n, i) => tone(hz(15 + n), hz(15 + n), i > 2 ? .9 : .16, .07, 'triangle', i * .09)); },
