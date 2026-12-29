@@ -63,7 +63,7 @@ export class Subtitles {
   /** How much earlier than in their file they show at this moment. */
   get moved() { return this.time - this.film; }
   sync(to, auto = false, of = this) { this.unsure = false; this.send('subsync', { id: of.id, label: of.chosen, text: of.timing.text, rate: to.rate, shift: to.shift, anchor: to.anchor ?? null, auto }); }
-  nudge(by) { const s = this.timing; this.sync({ ...s, shift: s.shift + by }); }
+  nudge(by) { this.unsure = false; this.send('subsync', { id: this.id, label: this.chosen, text: this.timing.text, by }); }
   /** Somebody clicked the line that is being said. People need about a third of a second for that. */
   heard(cue) { const s = this.timing, film = Math.max(0, this.film - (this.show.state.playing ? .35 : 0)); this.sync(through(film, cue[0], s, s.by === 'auto' ? null : s.anchor)); }
   another() { const t = this.track; this.trouble = ''; if (t?.lang) this.send('subget', { id: this.id, lang: t.lang, label: t.label, another: true }); }

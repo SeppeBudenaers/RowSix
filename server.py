@@ -655,8 +655,12 @@ def control(party, member, msg):
             auto = msg.get("auto") is True
             # Listening never undoes what somebody set by hand, and never counts for other subtitles.
             if sync and sync[0] == msg.get("text") and not (auto and sync[4] not in ("", "auto")):
-                rate, shift = number(msg.get("rate"), .9, 1.1, 1), number(msg.get("shift"), -36000, 36000)
-                anchor = None if msg.get("anchor") is None else number(msg["anchor"], 0, 86400)
+                if "by" in msg:     # a little earlier or later: added up here, so quick clicks all count
+                    rate, anchor = sync[1], sync[3]
+                    shift = number(sync[2] + number(msg["by"], -60, 60), -36000, 36000)
+                else:
+                    rate, shift = number(msg.get("rate"), .9, 1.1, 1), number(msg.get("shift"), -36000, 36000)
+                    anchor = None if msg.get("anchor") is None else number(msg["anchor"], 0, 86400)
                 plain = rate == 1 and not shift and anchor is None and not auto
                 film.sync[label] = [sync[0], rate, round(shift, 3), anchor, "" if plain else "auto" if auto else member.name]
                 Finder.tell(film)
