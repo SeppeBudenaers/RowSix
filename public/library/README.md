@@ -94,7 +94,7 @@ What the Build tab draws is in `level.json` too, in every room:
   `fly:0:0:planet-sugar` flies Deck Nine to a planet of your own, or to one of its own seven stops (`0` Ringside to `6` Bathtub).
   For the room: `sound:0:0:boom`, `say:0:0:Text`, `dark:0:6:percent of light left`, `corn:0:5` (popcorn rain), `go:0:0:palace` (takes whoever did it there).
 - Sounds: bell chime ring coin award pop gulp quack giggle moan fright bot cheer clap creak door stone whoosh splash thud snap boom thunder power warp alarm horn.
-- Everything goes back by itself.
+- Everything goes back by itself, except that the ship stays where it flew.
 
 ### Planets and skies
 Also lines in `level.json` (the Sky tab in the editor). What you leave out is as it always was; every setting with its limits is in `public/js/heavens.js`.

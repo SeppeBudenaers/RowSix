@@ -28,7 +28,7 @@ export class Eggbook {
     const { make } = this.e, b = (t, act, more = {}) => make('button', { type: 'button', textContent: t, onclick: act, ...more }), quiet = t => make('p', { className: 'quiet', textContent: t });
     const mine = [...this.level.rules.values()].filter(r => r.zone === this.e.zone), r = mine.find(q => q.id === this.open), egg = id => mine.some(q => q.id === id);
     if (!r) {
-      this.open = null; return [quiet('Your own Easter eggs in this room: when this happens, do that. Everybody in the room sees them, and everything goes back by itself.'), b('New Easter egg', () => this.add(), { className: 'main' }),
+      this.open = null; return [quiet('Your own Easter eggs in this room: when this happens, do that. Everybody in the room sees them, and everything goes back by itself. Only the ship stays where it flew.'), b('New Easter egg', () => this.add(), { className: 'main' }),
         ...mine.map(q => { const k = missing(q, id => this.has(id), egg, id => id in this.ship.places()), l = make('button', { type: 'button', className: 'design egg', onclick: () => { this.open = q.id; this.e.shelf(); } }, make('b', { textContent: q.name }), make('small', { textContent: q.off ? 'Off' : k.length ? `Not ready: ${k[0]}` : q.ins.length > 1 ? `${q.ins.length} linked inputs` : WHEN[q.ins[0].what].name + (this.has(q.on) ? `: ${this.name(q.on)}` : q.ins[0].word ? `: ${q.ins[0].word}` : '') })); return l; })];
     }
     const i = this.level.items.get(r.id), pick = (label, value, all, done) => { const s = make('select', { onchange: () => done(s.value) }, ...Object.entries(all).map(([v, t]) => make('option', { value: v, textContent: t, selected: v === value }))); s.ariaLabel = label; return s; };
