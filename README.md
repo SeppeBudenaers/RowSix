@@ -163,6 +163,7 @@ Anyone in a room can paste one in Movies. The computer that runs RowSix fetches 
 
 - It needs libtorrent, once: run `Add magnet links.bat`. That puts it in `tools/torrent`; delete that folder
   to be rid of it. On a Raspberry Pi: `python3 -m pip install --target tools/torrent libtorrent==2.1.3`.
+- Nobody has the film, or it takes too long? Press Cancel, and paste another link.
 - Three films come in at a time. Start RowSix with `--no-magnets` to switch magnet links off.
 - Only the biggest video file is fetched, with the limits above. A link cannot make RowSix contact your home network. RowSix uses the trackers in the link and the
   public peer network, and does not search for films.

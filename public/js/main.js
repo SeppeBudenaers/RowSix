@@ -231,7 +231,7 @@ const receive = {
   eat(m) { const p = people.get(m.id); if (p) p.eat = 1; },
   share(m) { const q = asks.get(m.ref); asks.delete(m.ref); if (m.error) q?.no(new Error(m.error)); else q?.ok(m); },
   subs(m) { subs.failed(m.id, m.label, m.error); note(m.error); },
-  magnet(m) { const q = pasted.get(m.ref); if (!q) return; if ('peers' in m) return q.tell(m.peers); pasted.delete(m.ref); if (m.error) q.no(new Error(m.error)); else q.ok(m); },
+  magnet(m) { const q = pasted.get(m.ref); if (!q) { if (m.id) send({ type: 'magnet', id: m.id, key: m.key, drop: true }); return; } if ('peers' in m) return q.tell(m.peers); pasted.delete(m.ref); if (m.error) q.no(new Error(m.error)); else q.ok(m); },
   sharing(m) { arriving.set(m.id, m.done); reached(m.id, m.done); coming.set(m.id, m); refreshRemote(); },
   look(m) { people.get(m.id)?.dress(m.look, m.color); },
   prop(m) { runProp(m.name); },
@@ -673,16 +673,17 @@ async function shareFilm(file, zone = me.zone) {
   } catch (e) { say(`${file.name}: ${e.message}`); if ($('movies').hidden) note(e.message); } finally { sharing = null; $('m-send').hidden = true; const n = waiting.shift(); if (n) shareFilm(...n); }
 }
 /* A film from a magnet link. The server fetches it. */
-const pasted = new Map();
+const pasted = new Map(); let calledOff = null;
+$('m-stop').onclick = () => calledOff?.abort(new Error('Cancelled. You can paste another link.'));
 $('m-magnet').onsubmit = async e => {
   e.preventDefault(); const box = $('m-link'), link = box.value.trim(), zone = me.zone, say = t => { $('m-magnet-say').textContent = t; }, go = $('m-magnet').querySelector('button');
   if (!link) return; if (zone === 'lobby') return say('Walk into a room first, then paste the link there.');
-  go.disabled = true; say('Looking for people who have this film…');
+  const stop = calledOff = new AbortController(); go.disabled = true; $('m-stop').hidden = false; say('Looking for people who have this film…');
   try {
-    const spot = await new Promise((ok, no) => { const ref = ++askNo; pasted.set(ref, { ok, no, tell: n => say(n ? `Found ${n} ${n === 1 ? 'person' : 'people'}. Asking what is in it…` : 'Looking for people who have this film…') }); send({ type: 'magnet', ref, link }); setTimeout(() => { if (pasted.delete(ref)) no(new Error('Nobody answered. Try again later.')); }, 150000); });
-    say(`${spot.name}: getting the first part…`); const info = await magnetFilm(spot, m => send({ type: 'magnet', ...m }));
+    const spot = await new Promise((ok, no) => { const ref = ++askNo; pasted.set(ref, { ok, no, tell: n => say(n ? `Found ${n} ${n === 1 ? 'person' : 'people'}. Asking what is in it…` : 'Looking for people who have this film…') }); send({ type: 'magnet', ref, link }); stop.signal.addEventListener('abort', () => { if (pasted.delete(ref)) { send({ type: 'magnet', ref, cancel: true }); no(stop.signal.reason); } }); setTimeout(() => { if (pasted.delete(ref)) no(new Error('Nobody answered. Try again later.')); }, 150000); });
+    say(`${spot.name}: getting the first part…`); const info = await magnetFilm(spot, m => send({ type: 'magnet', ...m }), stop.signal);
     send({ type: 'ctl', room: zone, op: 'add', ids: [spot.id] }); box.value = ''; say(`${spot.name} is in the queue. The rest comes in while you watch.${info.silent ? ' No sound was found in it, so it may play silently.' : ''}`);
-  } catch (err) { say(err.message); if ($('movies').hidden) note(err.message); } finally { go.disabled = false; }
+  } catch (err) { say(err.message); if ($('movies').hidden) note(err.message); if (stop.signal.aborted) box.select(); } finally { go.disabled = false; $('m-stop').hidden = true; calledOff = null; }
 };
 addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); document.body.classList.add('drop'); } });
 addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
@@ -962,7 +963,9 @@ function frame() {
   for (const p of people.values()) p.update(dt, t, p.seat ? findSeat(p.seat) : null, rooms[p.zone]?.group.visible ?? false, p.zone === me.zone && house < .5);
   toss.update(dt); sendMove(); if (frames % 40 === 0) board();
   if (++frames % 12 === 0) {
-    const l = {}; if (me.zone === 'lobby') l.lobby = .1; else { l[me.zone] = me.zone === 'drivein' ? .035 : .1; const r = rooms[me.zone], d = r.group.worldToLocal(lp.copy(camera.position)).distanceTo(r.lens); l.projector = shows[me.zone]?.playing ? .2 / (1 + d * .55) : 0; } sfx.ambience(l);
+    const l = {}; if (me.zone === 'lobby') l.lobby = .1; else { l[me.zone] = me.zone === 'drivein' ? .035 : .1; const r = rooms[me.zone], d = r.group.worldToLocal(lp.copy(camera.position)).distanceTo(r.lens); const s = shows[me.zone], into = s?.playing ? s.t + now() - s.stamp : Infinity;
+      // The projector is heard during the countdown, and dies away over the first ten seconds of the film.
+      l.projector = .2 / (1 + d * .55) * clamp(1 - into / 10) ** 2; } sfx.ambience(l);
   }
   // Places are worked out once for the mirror, the shadows and the picture together.
   scene.updateMatrixWorld();
