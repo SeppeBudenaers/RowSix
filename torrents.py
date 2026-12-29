@@ -8,6 +8,7 @@ never contacts addresses on the home network, whatever a link says.
 import asyncio
 import collections
 import re
+import shutil
 import sys
 import urllib.parse
 from pathlib import Path
@@ -63,7 +64,7 @@ def pieces_of(part, part_size, size, offset, piece_size):
 class Engine:
     """The one libtorrent session, with a task that hears what happened."""
     lt = session = task = None
-    downloads = {}              # info hash: Download
+    downloads = []
 
     @classmethod
     def ready(cls):
@@ -86,7 +87,12 @@ class Engine:
         cls.session = lt.session({
             "listen_interfaces": "0.0.0.0:0,[::]:0", "enable_upnp": False, "enable_natpmp": False, "enable_lsd": False, "enable_dht": True,
             "apply_ip_filter_to_trackers": True, "ssrf_mitigation": True, "allow_idna": False,
-            "upload_rate_limit": UPLOAD, "connections_limit": 120, "alert_queue_size": 20000,
+            "upload_rate_limit": UPLOAD, "connections_limit": 120,
+            # Or it hangs up on everybody while we look at the list of files, and calls back a minute later.
+            "close_redundant_connections": False, "min_reconnect_time": 10,
+            # Slow senders lose their turn soon, or they hold up the last bit of a piece.
+            "request_timeout": 6, "piece_timeout": 4, "request_queue_time": 1, "max_out_request_queue": 60, "strict_end_game_mode": False, "peer_connect_timeout": 6,
+            "connection_speed": 100, "torrent_connect_boost": 80, "alert_queue_size": 20000,
             "alert_mask": lt.alert.category_t.status_notification | lt.alert.category_t.error_notification
             | lt.alert.category_t.storage_notification | lt.alert.category_t.piece_progress_notification})
         # Holds for people as well as for trackers.
@@ -98,16 +104,16 @@ class Engine:
 
     @classmethod
     def busy(cls):
-        return sum(not d.done for d in cls.downloads.values())
+        return sum(not d.done for d in cls.downloads)
 
     @classmethod
     async def listen(cls):
         while True:
-            await asyncio.sleep(.1)
+            await asyncio.sleep(.01 if any(d.reading for d in cls.downloads) else .1)
             try:
                 for a in cls.session.pop_alerts():
                     handle = getattr(a, "handle", None)
-                    d = cls.downloads.get(str(handle.info_hash())) if handle is not None and handle.is_valid() else None
+                    d = next((d for d in cls.downloads if d.handle == handle), None) if handle is not None else None
                     if d:
                         d.hear(type(a).__name__, a)
             except Exception as e:      # one odd message must not stop all films
@@ -115,7 +121,7 @@ class Engine:
 
     @classmethod
     def stop(cls):
-        for d in list(cls.downloads.values()):
+        for d in list(cls.downloads):
             d.remove()
         if cls.task:
             cls.task.cancel()
@@ -123,14 +129,15 @@ class Engine:
 
 
 class Download:
-    """One torrent. `begin` finds out what is in it, `take` starts fetching the film."""
+    """One torrent. `begin` finds out what is in it, `hurry` fetches the film."""
 
     def __init__(self, link, folder):
         self.link, self.folder = link, folder
         self.known, self.error = asyncio.Event(), None
         self.have, self.cache, self.reading = set(), collections.OrderedDict(), {}
         self.arrived = lambda: None
-        self.asked, self.gone, self.done, self.handle = [], False, False, None
+        self.file = None
+        self.asked, self.order, self.gone, self.done, self.handle = [], None, False, False, None
 
     def begin(self):
         lt = Engine.lt
@@ -138,13 +145,12 @@ class Download:
         p = lt.parse_magnet_uri(self.link)
         p.save_path = str(self.folder)
         # Nothing but the list of files comes in until we have looked at it.
-        p.flags = (p.flags | lt.torrent_flags.default_dont_download | lt.torrent_flags.sequential_download) & ~(lt.torrent_flags.auto_managed | lt.torrent_flags.paused)
-        self.hash = str(p.info_hashes.get_best())
-        if self.hash in Engine.downloads:
-            raise Trouble("That film is already in RowSix.")
-        self.handle = Engine.session.add_torrent(p)
-        self.hash = str(self.handle.info_hash())
-        Engine.downloads[self.hash] = self
+        p.flags = (p.flags | lt.torrent_flags.duplicate_is_error | lt.torrent_flags.default_dont_download | lt.torrent_flags.sequential_download) & ~(lt.torrent_flags.auto_managed | lt.torrent_flags.paused)
+        try:
+            self.handle = Engine.session.add_torrent(p)
+        except RuntimeError as e:
+            raise Trouble("That film is already in RowSix." if "exists" in str(e) else "That link did not work.") from None
+        Engine.downloads.append(self)
 
     async def contents(self, tell, seconds=120):
         """Waits for the list of files, and gives (index, path, size) of the film."""
@@ -156,14 +162,17 @@ class Download:
                 f = info.files()
                 self.index, self.path, self.size = choose([(i, f.file_path(i), f.file_size(i)) for i in range(f.num_files())])
                 self.offset, self.piece = f.file_offset(self.index), info.piece_length()
+                # Only this file, or the film ends up in a side file of libtorrent. It needs a moment to
+                # sink in, because it also sets the order of the pieces.
+                self.handle.prioritize_files([4 if i == self.index else 0 for i in range(f.num_files())])
+                for _ in range(20):
+                    await asyncio.sleep(.1)
+                    if self.handle.get_file_priorities()[self.index]:
+                        break
                 return self.index, self.path, self.size
             tell(self.handle.status().num_peers)
             await asyncio.sleep(1)
         raise Trouble("Nobody who has this film answered for two minutes. Try again later, or another link.")
-
-    def take(self):
-        files = self.handle.torrent_file().num_files()
-        self.handle.prioritize_files([4 if i == self.index else 0 for i in range(files)])
 
     def hear(self, kind, a):
         if kind == "metadata_received_alert":
@@ -180,24 +189,47 @@ class Download:
                     self.cache.popitem(last=False)
             if wait and not wait.done():
                 wait.set_result(data)
+        elif kind == "cache_flushed_alert" and self.done and (Path(self.folder) / self.path).is_file():
+            # From here on the film is read from the disk: a paused torrent gives no pieces.
+            self.file = Path(self.folder) / self.path
+            self.handle.pause()
         elif kind in ("torrent_error_alert", "file_error_alert", "metadata_failed_alert"):
             self.error = f"The download stopped: {a.message()[:160]}"
 
     def pieces(self, part, part_size):
         return pieces_of(part, part_size, self.size, self.offset, self.piece)
 
-    def hurry(self, parts, part_size):
-        """Asks for these parts first, in this order."""
-        pieces = list(dict.fromkeys(p for part in parts for p in self.pieces(part, part_size) if p not in self.have))[:64]
-        if pieces == self.asked:
+    def hurry(self, parts, part_size, only):
+        """Fetches these parts first, in this order. With `only`, nothing else for now: whatever else
+        comes in at the same time makes somebody who skips wait longer."""
+        urgent = [p for part in parts[:8] for p in self.pieces(part, part_size) if p not in self.have]
+        order = [0] * self.handle.torrent_file().num_pieces()
+        for p in self.pieces(0, self.size):
+            order[p] = 0 if only else 1
+        for part in parts:
+            for p in self.pieces(part, part_size):
+                order[p] = 3
+        for p in urgent:
+            order[p] = 7
+        if order == self.order:
             return
-        self.asked = pieces
-        self.handle.clear_piece_deadlines()
-        for k, p in enumerate(pieces):
-            self.handle.set_piece_deadline(p, 200 + k * 250)
+        self.order = order
+        self.handle.prioritize_pieces(order)
+        # Only what changed: calling off a request that is under way would start it all over.
+        urgent = list(dict.fromkeys(urgent))
+        for p in set(self.asked) - set(urgent) - self.have:
+            self.handle.reset_piece_deadline(p)
+        for k, p in enumerate(urgent):
+            if p not in self.asked:
+                self.handle.set_piece_deadline(p, 200 + k * 250)
+        self.asked = urgent
 
     async def read(self, start, length):
         """Bytes of the film, out of pieces that are all in."""
+        if self.file:
+            with open(self.file, "rb") as f:
+                f.seek(start)
+                return f.read(length)
         out, at, end = [], self.offset + start, self.offset + start + length
         while at < end:
             p = at // self.piece
@@ -205,9 +237,11 @@ class Download:
             if data:
                 self.cache.move_to_end(p)
             else:
-                if p not in self.reading:
-                    self.reading[p] = asyncio.get_running_loop().create_future()
-                    self.handle.read_piece(p)
+                # And the next few, which are wanted right after this one.
+                for q in range(p, max(p, min(p + 16, p + 4 * 1024 * 1024 // self.piece)) + 1):
+                    if q not in self.reading and q not in self.cache and (q == p or q in self.have):
+                        self.reading[q] = asyncio.get_running_loop().create_future()
+                        self.handle.read_piece(q)
                 data = await asyncio.wait_for(asyncio.shield(self.reading[p]), 30)
                 if not data:
                     raise OSError("piece")
@@ -222,10 +256,10 @@ class Download:
 
     def rest(self):
         """The film is in: nothing goes to strangers from here on."""
-        self.done = True
-        self.handle.set_upload_mode(True) if hasattr(self.handle, "set_upload_mode") else None
-        self.handle.set_max_uploads(0)
-        self.handle.pause()
+        if not self.done:
+            self.done = True
+            self.handle.set_upload_limit(1000)
+            self.handle.flush_cache()       # answers with cache_flushed_alert
 
     def remove(self):
         if self.gone:
@@ -235,6 +269,11 @@ class Download:
             if not wait.done():
                 wait.set_result(None)
         if self.handle is not None:
-            Engine.downloads.pop(self.hash, None)
+            Engine.downloads.remove(self)
             if Engine.session:
                 Engine.session.remove_torrent(self.handle, Engine.lt.session.delete_files)
+                # The folder stays behind, and the files are only free once libtorrent let go of them.
+                try:
+                    asyncio.get_running_loop().call_later(3, lambda: shutil.rmtree(self.folder, ignore_errors=True))
+                except RuntimeError:
+                    pass

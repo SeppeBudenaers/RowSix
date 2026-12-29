@@ -430,7 +430,6 @@ class MagnetFilm(Film):
         for part in range(self.count):
             if part not in self.parts and all(p in self.download.have for p in self.download.pieces(part, PART)):
                 self.parts.add(part)
-                self.lately.append((time.time(), self.length(part)))
         if self.complete:
             self.download.rest()
         self.wake()
@@ -443,8 +442,10 @@ class MagnetFilm(Film):
         if self.complete or now - self.asked < .5:
             return
         self.asked = now
-        self.download.hurry(self.want(), PART)
+        want = self.want()
+        self.download.hurry(want, PART, len(want) == 24)
         if (came := self.download.came()) != self.came:
+            self.lately.append((now, came - self.came))     # finished or not, so the pace is right from the start
             self.came, self.touched = came, now
 
     async def load(self, part, offset, length):
@@ -482,7 +483,7 @@ async def magnet(party, member, msg):
             raise torrents.Trouble("gone")
         film = MagnetFilm(party, member, download)
         files[film.id] = film
-        download.take()
+        film.steer()
         member.send({"type": "magnet", "ref": ref, "id": film.id, "key": film.key, "name": film.name, "size": film.size, "kind": film.kind})
         Finder.start(Finder.find(film))
     except torrents.Trouble as e:
