@@ -135,7 +135,8 @@ They sit with the controls of the film, in Home and in Queue; everybody picks th
 
 Press Esc and open Character to pick an outfit, hair, a face, a hat and glasses. Friends see the
 change right away, and RowSix remembers it in your browser. An outfit brings its own hat and
-glasses, which you can swap afterwards. Hats stay on when you sit down, so a tall one blocks the
+glasses, which you can swap afterwards. The school uniform comes in four houses: pick yours above
+the outfits. Hats stay on when you sit down, so a tall one blocks the
 view of whoever sits behind you, and the really tall top hat reaches past the top of the screen. They can ask
 you to take it off, which is up to you.
 

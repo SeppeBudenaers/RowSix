@@ -382,7 +382,7 @@ function hatOff(off) { me.hatless = off; send({ type: 'look', color: me.color, l
 /** Whoever wears the hat you look at, if it is close enough to be in your way. */
 function findWearer() {
   let found = null, best = .97; if (mode === 'walk' && !fill) { camera.getWorldDirection(dir);
-    for (const p of people.values()) if (p.zone === me.zone && !['none', 'headphones'].includes(p.look.hat)) {
+    for (const p of people.values()) if (p.zone === me.zone && !['none', 'headphones', 'gust', 'ogre'].includes(p.look.hat)) {
       const y = p.group.position.y + 1.6; to.copy(p.group.position).setY(y).sub(camera.position); const d = to.length(); if (d > 4.5) continue;
       to.y = clamp(dir.y * d, to.y, to.y + .15 + p.fig.tall); const k = to.normalize().dot(dir); if (k > best) { best = k; found = p; }
     } }
