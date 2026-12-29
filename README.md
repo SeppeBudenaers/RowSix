@@ -109,6 +109,7 @@ If the room is empty by then, it waits for the first person to walk in.
 
 - **Socials** shows who is where and takes you to them: in the closest free seat, or beside them. It also takes you straight to any room, and has the invitation link and all messages.
 - **Chat** works without the tablet: messages show in the corner of the screen for half a minute. Press T to answer, and choose whether everybody hears it or only your room. Whoever comes in later can read the last 50 messages that went to everybody; they are forgotten when the last person leaves.
+- **/party** in the chat starts a party in the room you are in: arms up, clapping, yelling and popcorn everywhere, while the film goes on. A room can have one every 15 seconds, in the open lobbies one every two minutes.
 - **My list** has the YouTube films you saved and what you watched, with *Go on at* to continue where
   you stopped. It stays in your own browser.
 
@@ -204,5 +205,5 @@ together, `lobby.js`, `rooms.js` and `starship.js` build the spaces, `kit.js` ha
 `grain.js` and `cook.js` make those materials on the spare processor cores while the page loads,
 `posters.js` draws the posters, `museum.js` the glass cases, `closet.js` the closet door, `garage.js` the cars with `cars.js` as the toolbox that shapes them, `secrets.js` the achievements, `eggs.js` the secrets themselves (spoilers), `bookshelf.js`, `vault.js`, `below.js` and `overtime.js` some of them, `sabers.js` the swords of light, `beam.js` is the projector light,
 `show.js` the screen, `films.js` films from your own computer, `lamps.js` the lighting, `post.js` glow and reflections,
-`subs.js` subtitles, `lineup.js` lining them up, `subsapp.js` their controls, `chat.js` the messages, `lobbies.js` the front page and the votes, `socials.js` and `mylist.js` those two apps,
+`subs.js` subtitles, `lineup.js` lining them up, `subsapp.js` their controls, `chat.js` the messages, `party.js` the party, `lobbies.js` the front page and the votes, `socials.js` and `mylist.js` those two apps,
 `items.js` everything you can throw, `people.js` the visitors, `looks.js` their outfits, `character.js` the Character app, `audio.js` the sound effects.

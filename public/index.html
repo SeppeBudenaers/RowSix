@@ -37,6 +37,7 @@
 <link rel="modulepreload" href="js/museum.js">
 <link rel="modulepreload" href="js/mylist.js">
 <link rel="modulepreload" href="js/peek.js">
+<link rel="modulepreload" href="js/party.js">
 <link rel="modulepreload" href="js/people.js">
 <link rel="modulepreload" href="js/post.js">
 <link rel="modulepreload" href="js/posters.js">
@@ -65,9 +66,10 @@
       <ol class="log" aria-live="polite"></ol>
       <button type="button" class="down" hidden>New messages</button>
       <p class="answer"><kbd>T</kbd> answer</p>
-      <form class="say"><div class="quick" role="group" aria-label="Emoji"></div><div class="line"><input id="chat-text" maxlength="200" autocomplete="off" placeholder="Say something" aria-label="Message"></div><div class="foot"><button type="button" class="to"></button><span><kbd>Enter</kbd> send <kbd>Esc</kbd> close</span></div></form>
+      <form class="say"><div class="quick" role="group" aria-label="Emoji"></div><div class="line"><input id="chat-text" maxlength="200" autocomplete="off" placeholder="Say something, or /party" aria-label="Message"></div><div class="foot"><button type="button" class="to"></button><span><kbd>Enter</kbd> send <kbd>Esc</kbd> close</span></div></form>
     </div>
   </div>
+  <div id="party" aria-hidden="true"></div>
   <div id="award" role="status" hidden><i></i><span><small></small><b></b></span></div>
   <div id="vote" role="status" hidden><p class="what"></p><p class="tally"></p><p class="how"><kbd>Y</kbd> yes <kbd>N</kbd> no</p><i class="time"></i></div>
   <div id="speedo" hidden><b></b><span>MPH</span></div>
@@ -164,7 +166,7 @@
       <ol class="log" aria-live="polite"></ol>
       <button type="button" class="down" hidden>New messages</button>
       <p class="quiet">Nothing said yet. Outside the tablet, press T to talk.</p>
-      <form class="say"><div class="quick" role="group" aria-label="Emoji"></div><div class="line"><input maxlength="200" autocomplete="off" placeholder="Say something" aria-label="Message"><button class="main">Send</button></div><div class="foot"><button type="button" class="to"></button></div></form>
+      <form class="say"><div class="quick" role="group" aria-label="Emoji"></div><div class="line"><input maxlength="200" autocomplete="off" placeholder="Say something, or /party" aria-label="Message"><button class="main">Send</button></div><div class="foot"><button type="button" class="to"></button></div></form>
     </div>
   </div>
 

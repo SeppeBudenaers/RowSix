@@ -23,13 +23,14 @@ import { youtubeApp } from './youtube.js';
 import { peek, ready } from './peek.js';
 import { achievements } from './secrets.js';
 import { eggs, STAR_CODE } from './eggs.js';
+import { isParty, party } from './party.js';
 import * as sfx from './audio.js';
 import { ownShush } from './shush.js';
 
 const $ = id => document.getElementById(id);
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('rowsix.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('rowsix.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const EMOTES = ['👏', '😂', '😱', '😭', '❤️', '🤫'];
-const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T or Enter', 'chat'], ['B', 'shush; again for louder'], ['1 to 6', 'react'], ['Y or N', 'vote'], ['H', 'hold to honk, behind the wheel of a car'], ['G', 'ask somebody to take their hat off'], ['V', 'fill your view with the film'], ['Wheel', 'zoom']];
+const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T or Enter', 'chat'], ['/party', 'in the chat: a party in your room'], ['B', 'shush; again for louder'], ['1 to 6', 'react'], ['Y or N', 'vote'], ['H', 'hold to honk, behind the wheel of a car'], ['G', 'ask somebody to take their hat off'], ['V', 'fill your view with the film'], ['Wheel', 'zoom']];
 
 /* ---------------------------------------------------------------- Scene */
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, alpha: true, powerPreference: 'high-performance' });
@@ -200,7 +201,7 @@ const receive = {
     rooms.starship.arrive(m.place || 0); Object.assign(shows, m.shows); if (shows[show?.room]) show.setState(shows[show.room]);
     if (connect.told) note('Connected again.'); connect.told = false;
     sendMove(true); if (me.held) send({ type: 'hold', item: me.held, flavor: me.flavor }); if (me.seat) send({ type: 'sit', seat: me.seat.id });
-    talk.earlier(m.said || [], me.name); refreshRemote(); if (m.secrets) awards.merge(m.secrets); if (m.best) foyer.game.record = m.best;
+    for (const l of m.said || []) if (isParty(l.text)) bash.heard(l.zone, l.at); talk.earlier((m.said || []).map(partyLine), me.name); refreshRemote(); if (m.secrets) awards.merge(m.secrets); if (m.best) foyer.game.record = m.best;
   },
   lobby(m) {
     const old = club; club = m; drawLobby(); refreshRemote();
@@ -224,7 +225,9 @@ const receive = {
   note(m) { if (m.room === me.zone) note(m.text); },
   rest(m) { note(`${VENUES[m.room].title} ${shows[m.room]?.t > 0 ? 'goes on' : 'starts'} at ${clockTime(m.until)}`, m.name); sfx.play('chime', .7); },
   chat(m) {
-    if (muted.has(m.id)) return; talk.heard(m, m.id === myId); const by = people.get(m.id); by?.say(m.text); sfx.play('pop', .5);
+    if (muted.has(m.id)) return; talk.heard(partyLine(m), m.id === myId); const by = people.get(m.id);
+    if (isParty(m.text)) { if (bash.heard(m.zone, m.at) && m.zone === me.zone && !secrets.below.on) bash.start(by); else sfx.play('pop', .5); return; }
+    by?.say(m.text); sfx.play('pop', .5);
     // You know what happens now.
     const zone = m.id === myId ? me.zone : by?.zone; if (!zone) return; if (isJockey(m.text) && zone === me.zone) { jockey(); awards.found('jockey'); } secrets.chat(m.text, zone, m.id);
   },
@@ -274,8 +277,11 @@ function isJockey(text) {
   return new RegExp(`${bird}${rider}|${rider}s?${bird}`).test(t) || /chi(ck|c|k)[eio]?n\W*jok(ey|y)\b/i.test(text);
 }
 
+/** What the chat shows for "/party". */
+const partyLine = m => isParty(m.text) ? { ...m, text: '🎉 started a party' } : m;
+const bash = party({ camera, zone: () => me.zone, open: () => club.open, here: () => [...people.values()].filter(p => p.zone === me.zone), arm: () => (armSkins(), { skin, sleeve }), throwAll: jockey, sound: () => sfx.play('cheer') });
 /** Chicken jockey: every seat in the house throws its popcorn, also the empty ones, and a few throw the bucket too. */
-function jockey() {
+function jockey(cheer = 3.5) {
   const zone = me.zone, R = Math.random, here = [...people.values()].filter(p => p.zone === zone), seats = zone === 'lobby' ? [] : rooms[zone].seats, any = l => l[Math.floor(R() * l.length)], wide = k => (R() - .5) * k;
   const ground = (x, z, y = 0) => new THREE.Vector3(x, floorAt(x, z, zone) + .012 + y, z);
   const from = () => { if (here.length && R() < .12) { const p = any(here).pos; return new THREE.Vector3(p.x + wide(.4), p.y + 1.3, p.z + wide(.4)); } if (seats.length) { const s = any(seats).world; return new THREE.Vector3(s.x + wide(.5), s.y + 1.05 + R() * .3, s.z + wide(.5)); } return new THREE.Vector3(wide(LOBBY.x * 1.8), 1.2 + R() * .4, wide(LOBBY.z * 1.7)); };
@@ -287,7 +293,7 @@ function jockey() {
   };
   toss.storm(from, to, low ? 1800 : 6500);
   for (let i = 0; i < 20; i++) setTimeout(() => { if (me.zone !== zone) return; const p = from(), q = to(), T = 1.2; toss.throw('popcorn', p, new THREE.Vector3((q.x - p.x) / T, Math.min(6.5, (q.y - p.y) / T + 5.9), (q.z - p.z) / T).clampLength(0, 13), new THREE.Vector3(wide(14), wide(14), wide(14)), `jockey-${performance.now()}-${i}`, 'crowd', .8, 0); }, R() * 2200);
-  for (const p of here) { p.cheer = 3.5; p.fling = 1; } gesture.kick = 1; sfx.play('riot');
+  for (const p of here) { p.cheer = cheer; p.fling = 1; } gesture.kick = 1; sfx.play('riot');
 }
 /** The horn of the car you drive: everybody at the drive-in hears it, for as long as you hold H. While it sounds, friends are
     told so again and again; when that stops, because a connection dropped, the horn goes quiet by itself. */
@@ -758,7 +764,7 @@ votes = voting([$('vote'), $('t-vote')], { send, title, clock: t => stamp(t), no
 const TITLE = document.title;
 talk = chat({
   corner: $('chat'), app: $('socials'), zone: () => me.zone, place: z => z === 'lobby' ? 'the lobby' : VENUES[z]?.title || '', time: at => clockTime(at), leave: () => resume(),
-  send: (text, room) => { send({ type: 'chat', text, room }); store.set('talked', true); $('chat').classList.add('knows'); },
+  send: (text, room) => { const wait = isParty(text) && bash.wait(me.zone, now()); if (wait) return note(`Still sweeping up the last party. Try again in ${wait} seconds.`); send({ type: 'chat', text, room }); store.set('talked', true); $('chat').classList.add('knows'); },
   seen: () => !document.hidden && ($('tablet').hidden || !$('socials').hidden),
   changed: (n, m) => { $('unread').hidden = !n; $('unread').textContent = n; document.title = n ? `(${n}) ${TITLE}` : TITLE; const b = $('t-said'); b.hidden = !n; if (m) b.textContent = `${m.name}: ${m.text}`; },
 });
@@ -946,7 +952,7 @@ function frame() {
   if (under.on) return beneath(dt, t);
   look(); findWearer(); const tip = mode !== 'walk' ? null : gameLock ? null : me.seat ? (elapsed - (me.satAt ??= elapsed) < 6 ? 'Stand up' : null) : target?.label; if (!me.seat) me.satAt = undefined;
   if (mode === 'walk' && plea?.until > elapsed) prompt('G', `Take your hat off for ${plea.name}, or press N to keep it on`); else if (!tip && !gameLock && wearer && elapsed - Math.max(wearerAt, (me.satAt ?? -6) + 6) < 6) prompt('G', `Ask ${wearer.name} to take that hat off`); else prompt('F', tip);
-  moveHand(dt); if (fill) hand.visible = false; for (const r of [foyer, rooms.drivein]) if (r.group.visible) for (const st of r.stations) st.update(dt, t, target?.station === st);
+  moveHand(dt); if (fill) hand.visible = false; bash.update(dt, fill || secrets.armed ? 0 : 2 - !!(me.held || act.fling) - !!hushed.k); for (const r of [foyer, rooms.drivein]) if (r.group.visible) for (const st of r.stations) st.update(dt, t, target?.station === st);
   $('dot').classList.toggle('on', !!target);
 
   // Doors stay open while somebody stands in them.
@@ -1050,5 +1056,5 @@ async function start() {
   scene.matrixWorldAutoUpdate = false; renderer.setAnimationLoop(paced);
   door.ready();
 }
-window.rowsix = { get lobby() { return club; }, get votes() { return votes; }, walk, keys, collide, get ratio() { return ratio; }, set ratio(v) { ratio = v; resize(); }, set low(v) { low = v; quality(); }, draw: () => { frame(); const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }, look3: (x, y, z, yaw, pitch = 0) => { me.seat = null; me.pos.set(x, y, z); me.y = y; me.yaw = yaw; me.pitch = pitch; me.vx = me.vz = 0; me.zone = zoneAt(x, z); }, foyer: () => foyer, hold, throwHeld, bite, act, hand, shareFilm, get target() { return target; }, set wind(v) { wind = v; winding = v > 0; }, post, mirror, scene, get toss() { return toss; }, send, me, rooms, people, shows, get show() { return show; }, frame, camera, renderer, now, get secrets() { return secrets; }, awards, note };
+window.rowsix = { get lobby() { return club; }, get votes() { return votes; }, walk, keys, collide, get ratio() { return ratio; }, set ratio(v) { ratio = v; resize(); }, set low(v) { low = v; quality(); }, draw: () => { frame(); const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }, look3: (x, y, z, yaw, pitch = 0) => { me.seat = null; me.pos.set(x, y, z); me.y = y; me.yaw = yaw; me.pitch = pitch; me.vx = me.vz = 0; me.zone = zoneAt(x, z); }, foyer: () => foyer, hold, throwHeld, bite, act, hand, shareFilm, get target() { return target; }, set wind(v) { wind = v; winding = v > 0; }, post, mirror, scene, get toss() { return toss; }, send, me, rooms, people, shows, get show() { return show; }, frame, camera, renderer, now, get secrets() { return secrets; }, awards, note, bash };
 start().catch(e => { console.error(e); $('go').textContent = 'Closed'; $('start-error').textContent = 'The cinema could not be built: ' + e.message; });

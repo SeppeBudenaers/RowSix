@@ -1,4 +1,4 @@
-// Every sound besides the film itself, synthesised on the spot. Only the car horns are recordings.
+// Every sound besides the film itself, synthesised on the spot. Only the car horns and the cheering crowd are recordings.
 let ac, master, noise;
 const loops = {};
 
@@ -10,7 +10,7 @@ export function startAudio() {
   const d = noise.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 
-  for (const model in VOICES) tape(model);
+  for (const model in VOICES) tape(model); record('crowd');
   // Projector: a filtered whir chopped 24 times a second.
   loops.projector = loop([['bandpass', 1500, 1.2]], 24, 0.75);
   loops.lobby = loop([['lowpass', 420, 0.4], ['highpass', 110, 0.3]], 0.23, 0.35);
@@ -101,6 +101,9 @@ function clash() {
   body.connect(hard).connect(high).connect(voice).connect(spit).connect(out).connect(master);
   hiss(.05, .38, 'highpass', 2600, 5200); hiss(.3, .13, 'bandpass', 5200, 1500, 1.2); tone(190, 52, .2, .3);
 }
+/** Other recordings, by name. */
+const taken = {}, record = async name => { try { const r = await fetch(`/sounds/${name}.wav`); if (r.ok) taken[name] = await ac.decodeAudioData(await r.arrayBuffer()); } catch { /* then it stays quiet */ } };
+function replay(name, vol, delay = 0) { if (!taken[name]) return false; const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = taken[name]; g.gain.value = vol; s.connect(g).connect(master); s.start(ac.currentTime + delay); return true; }
 const horns = {};
 /** A horn somebody holds down: sounds for this many seconds more. 0 lets go. */
 export function horn(id, seconds) {
@@ -135,6 +138,8 @@ const sounds = {
     for (let i = 0; i < 9; i++) hiss(1.5 + Math.random(), .15, 'bandpass', 420 + Math.random() * 500, 620 + Math.random() * 700, 1.4, i * .4); for (let i = 0; i < 14; i++) { const f = 170 + Math.random() * 260; tone(f, f * (1.15 + Math.random() * .5), .5 + Math.random() * .6, .025, 'sawtooth', Math.random() * 2.6); }
     for (const d of [.3, 1.3, 2.5]) { tone(1500, 2500, .22, .05, 'sine', d); tone(2500, 1700, .3, .05, 'sine', d + .2); } for (let i = 0; i < 90; i++) hiss(.035, .1 + Math.random() * .1, 'bandpass', 1300 + Math.random() * 2600, 1000, 2.2, .5 + Math.random() ** 1.3 * 4.8); for (let i = 0; i < 34; i++) hiss(.05, .12, 'bandpass', 1000 + Math.random() * 800, 900, 1.2, .2 + i * .1 + Math.random() * .06);
   },
+  // The party in the chat: people who really cheer, and popcorn all over the place.
+  cheer: () => { if (!replay('crowd', .6)) return sounds.riot(); for (let i = 0; i < 70; i++) hiss(.035, .08 + Math.random() * .08, 'bandpass', 1300 + Math.random() * 2600, 1000, 2.2, .5 + Math.random() ** 1.3 * 5); },
   giggle: () => { for (let i = 0; i < 7; i++) tone(620 + i % 2 * 160 + i * 25, 900 + i * 30, .09, .09, 'triangle', i * .105); },
   creak: () => { for (let i = 0; i < 9; i++) tone(210 + Math.random() * 90, 260 + i * 18, .06, .035, 'sawtooth', i * .055); hiss(.3, .12, 'lowpass', 400, 130); },
   power: () => { tone(80, 640, 1.3, .12, 'sawtooth'); tone(523, 523, .5, .09, 'triangle', 1.1); tone(784, 784, .9, .09, 'triangle', 1.25); },
