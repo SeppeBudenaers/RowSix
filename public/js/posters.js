@@ -98,6 +98,15 @@ const ART = {
     g.fillStyle = '#ffffff44'; g.beginPath(); g.roundRect(80, 762, 580, 16, 8); g.fill(); g.fillStyle = '#ff4a3d'; g.beginPath(); g.roundRect(80, 762, 548, 16, 8); g.fill(); k.disc(628, 770, 17, '#ff4a3d');
     k.title('BUFFERING', '900 124px Urbanist', '#fff', 900, 40); k.sub('A very slow western', '700 50px Urbanist', '#ffd68a', 962); k.foot('99% finished. It has been 99% for years.');
   },
+  park(g, k) {
+    // A car park without an end: every line runs to one point, and every pillar looks like the last one.
+    k.sky('#0a1f24', '#12464a', '#0d2a30'); const X = 370, Y = 400; g.fillStyle = '#17595a'; g.beginPath(); g.moveTo(0, Y + 330); g.lineTo(X - 14, Y); g.lineTo(X + 14, Y); g.lineTo(W, Y + 330); g.lineTo(W, H); g.lineTo(0, H); g.fill(); g.fillStyle = '#071519'; g.beginPath(); g.moveTo(0, 0); g.lineTo(X - 14, Y - 8); g.lineTo(X + 14, Y - 8); g.lineTo(W, 0); g.fill();
+    g.strokeStyle = '#f4e27a'; for (const s of [-1, 1]) for (let i = 0; i < 9; i++) { const d = 1.62 ** -i, x = X + s * 175 * d, y = Y + 330 * d; g.lineWidth = 11 * d; g.beginPath(); g.moveTo(x, y); g.lineTo(x + s * 230 * d, y); g.stroke(); }
+    for (let i = 7; i >= 0; i--) { const d = 1.5 ** -i, w = 74 * d, h = 360 * d; for (const s of [-1, 1]) { const x = X + s * 300 * d; g.fillStyle = `hsl(182 38% ${9 + i * 3.4}%)`; g.fillRect(x - w / 2, Y - h * .96, w, h * 1.86); g.fillStyle = '#ff7a3d'; g.fillRect(x - w / 2, Y - h * .02, w, h * .3); g.fillStyle = '#fff'; g.font = `900 ${Math.max(2, 62 * d)}px Urbanist`; g.textAlign = 'center'; g.fillText('7', x, Y + h * .2); } g.fillStyle = '#e9fff2'; g.shadowColor = '#9dffd0'; g.shadowBlur = 40 * d; g.fillRect(X - 52 * d, Y - 372 * d, 104 * d, 12 * d); g.shadowBlur = 0; }
+    // Somebody holds up a key, and somewhere far away nothing answers.
+    g.fillStyle = '#05090c'; g.beginPath(); g.ellipse(X, 706, 76, 13, 0, 0, 7); g.fill(); k.disc(X, 498, 25, '#0b0f14'); g.beginPath(); g.moveTo(X - 40, 528); g.lineTo(X + 40, 528); g.lineTo(X + 34, 632); g.lineTo(X - 34, 632); g.fill(); g.strokeStyle = '#0b0f14'; g.lineCap = 'round'; g.lineWidth = 21; g.beginPath(); g.moveTo(X - 18, 626); g.lineTo(X - 24, 700); g.moveTo(X + 18, 626); g.lineTo(X + 24, 700); g.moveTo(X + 32, 540); g.lineTo(X + 76, 506); g.lineTo(X + 74, 452); g.moveTo(X - 33, 540); g.lineTo(X - 52, 600); g.stroke(); g.fillStyle = '#ffd23c'; g.beginPath(); g.roundRect(X + 64, 424, 20, 32, 6); g.fill(); g.strokeStyle = '#ffd23c'; g.lineWidth = 5; for (const r of [28, 46, 64]) { g.beginPath(); g.arc(X + 74, 424, r, -2.2, -.95); g.stroke(); }
+    k.title('LEVEL 7', '900 156px Urbanist', '#fff', 858, 40); k.sub('Or was it level 6?', '700 56px Urbanist', '#ffb08a', 936); k.foot('They only wanted to go home.');
+  },
   shark(g, k) {
     k.sky('#bfe6f5', '#5fb4d6', '#0d5f8c', '#04203a'); g.fillStyle = '#e9f7fc'; g.fillRect(0, 288, W, 6); g.fillStyle = '#c8452f'; g.beginPath(); g.moveTo(310, 262); g.lineTo(430, 262); g.lineTo(412, 294); g.lineTo(328, 294); g.fill(); g.fillStyle = '#fff'; g.fillRect(352, 236, 30, 26); k.disc(396, 250, 9, '#e8b792');
     g.fillStyle = '#5d6f7c'; g.beginPath(); g.moveTo(370, 380); g.bezierCurveTo(520, 480, 640, 700, 660, H); g.lineTo(80, H); g.bezierCurveTo(100, 700, 220, 480, 370, 380); g.fill(); g.fillStyle = '#eef3f5'; g.beginPath(); g.moveTo(370, 560); g.bezierCurveTo(480, 600, 540, 760, 550, H); g.lineTo(190, H); g.bezierCurveTo(200, 760, 260, 600, 370, 560); g.fill();
@@ -105,9 +114,9 @@ const ART = {
     k.title('BIGGER\nSCREEN', '900 150px Urbanist', '#fff', 850, 132); k.foot("You're going to need one. Room 1 has it.");
   },
 };
-/** These hang in a row around the corner, next to what is on in room 1. */
-export const ROW = ['sock', 'dance', 'buffer'];
-export const COMING = Object.keys(ART).filter(k => !ROW.includes(k));
+/** These hang in a row around the corner, next to what is on in room 1, and these on the other side, next to room 4. */
+export const ROW = ['sock', 'dance'], FAR = ['buffer', 'park'];
+export const COMING = Object.keys(ART).filter(k => !ROW.includes(k) && !FAR.includes(k));
 export const fakePoster = kind => canvasTex(W, H, g => {
   const k = {
     sky: (...c) => { const s = g.createLinearGradient(0, 0, 0, H); c.forEach((q, i) => s.addColorStop(i / (c.length - 1), q)); g.fillStyle = s; g.fillRect(0, 0, W, H); },

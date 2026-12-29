@@ -5,7 +5,7 @@ import { DOOR, doorWall, nightSky, trees } from './rooms.js';
 import { lamp } from './lamps.js';
 import { popGeo, corn, station } from './items.js';
 import { still } from './films.js';
-import { livePoster, fakePoster, COMING, ROW } from './posters.js';
+import { livePoster, fakePoster, COMING, ROW, FAR } from './posters.js';
 import { closet } from './closet.js';
 import { museum, notice, neonWords } from './museum.js';
 
@@ -59,7 +59,7 @@ export function lobby() {
   for (const x of [-2.3, 0, 2.3]) for (const z of [-10.3, -12.6]) down(x, 3.5, z, 0xffedd0, 9, { cone: [35, 65], reach: 7 });
   // Popcorn cabinet along the back wall.
   const red = mat(0xb5121f, .3), glass = new THREE.MeshStandardMaterial({ color: 0xdfeaf2, transparent: true, opacity: .1, roughness: .03, metalness: .1, depthWrite: false }), px = -.0, pz = -13.4, puff = popGeo(0), heap = [];
-  b.box(gloss, 3.4, .95, .95, px, 0, pz, { solid: true, round: .03 }).box(dark, 3.42, .04, .97, px, .95, pz).box(red, 3.4, .32, .9, px, 2.15, pz, { round: .04 }).box(neon(0xffd08a, 7), 3.1, .02, .5, px, 2.135, pz);
+  b.solid(px - 1.71, px + 1.71, S.z1, pz + .485); b.box(gloss, 3.4, .95, .95, px, 0, pz, { round: .03 }).box(dark, 3.42, .04, .97, px, .95, pz).box(red, 3.4, .32, .9, px, 2.15, pz, { round: .04 }).box(neon(0xffd08a, 7), 3.1, .02, .5, px, 2.135, pz);
   for (const x of [-1.68, 0, 1.68]) for (const z of [-.42, .42]) b.box(steel, .035, 1.18, .035, px + x, .98, pz + z); for (const z of [-.43, .43]) b.box(glass, 3.36, 1.15, .008, px, .99, pz + z);
   for (let i = 0; i < 1900; i++) { const x = rand() * 2 - 1, z = rand() * 2 - 1, top = .42 + .2 * Math.sin(x * 5 + 1) + .1 * Math.sin(z * 4); heap.push({ x: px + x * 1.62, y: 1.0 + (rand() > .35 ? top : rand() * top), z: pz + z * .38, s: .95 + rand() * .4, rx: rand() * 6, ry: rand() * 6 }); }
   const pile = instanced(puff, corn, heap, false); group.add(pile); const hop = instanced(puff, corn, Array.from({ length: 40 }, () => ({ x: px, y: 1.5, z: pz })), false); hop.frustumCulled = false; group.add(hop);
@@ -147,8 +147,8 @@ export function lobby() {
   for (const [id, v] of Object.entries(VENUES)) { live[id] = [livePoster(v, false), livePoster(v, true)]; live[id].forEach((p, i) => { const s = { palace: [-4.62, -2.95], starship: [2.95, 4.62] }[id]?.[i] ?? (i ? 2.95 : -2.95), c = Math.cos(v.rot), n = Math.sin(v.rot); frames(p.map, v.at[0] + s * c + n * .29, 2.0, v.at[1] - s * n + c * .29, v.rot, 1.42, 1.25); }); }
   // Further along: films that will never come.
   const places = [[X - .015, 5.35, -Math.PI / 2], [X - .015, 7.25, -Math.PI / 2], [-X + .015, 5.35, Math.PI / 2], [-X + .015, 7.25, Math.PI / 2], [-4.74, -8.995, 0], [4.74, -8.995, 0]]; COMING.forEach((k, i) => { const [x, z, ry] = places[(i + 4) % 6]; frames(fakePoster(k), x, 2.0, z, ry, 1.42, 1.15); });
-  // One row with the posters beside the first door, at the same distance from each other.
-  ROW.forEach((k, i) => frames(fakePoster(k), -X + .015, 2.0, -2.95 - (i + 1) * 1.67, Math.PI / 2, 1.42, 1.15));
+  // In one row with the posters beside the first and the last door, at the same distance from each other.
+  [ROW, FAR].forEach((l, s) => l.forEach((k, i) => frames(fakePoster(k), s ? X - .015 : -X + .015, 2.0, -2.95 - (i + 1) * 1.67, s ? -Math.PI / 2 : Math.PI / 2, 1.42, 1.15)));
   for (const s of [-1, 1]) neonWords(group, 'coming never', '900 190px Urbanist', 0xffb52a, 2.6, .36, s * (X - .02), 3.45, 6.3, -s * Math.PI / 2);
   neonWords(group, 'heartbreak feels good in a place like this', '400 150px Yellowtail', 0xff5fa8, 6.4, .8, X - .02, 4.75, 5.2, -Math.PI / 2); neonWords(group, 'no spoilers past this point', '400 170px Yellowtail', 0x59c8ff, 5.4, .8, -X + .02, 4.75, 5.2, Math.PI / 2);
   /* The red carpet runs from the entrance to the bucket everybody came for. */

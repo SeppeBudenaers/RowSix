@@ -58,21 +58,23 @@ const HORN = .135;
 /** Every model has its own horn: the notes of its discs, how much edge they have, where the trumpet rings, and how it comes in.
  *  `purr` shakes it, `slide` starts it off the note, `swell` lets it creep up instead of hitting at once. */
 const VOICES = {
-  comet: { notes: [415, 522], edge: .6, ring: [1250, 2700] }, // two steel discs a third apart
-  hauler: { notes: [311, 370], edge: .85, ring: [900, 2100], purr: [31, .3], gain: 1.32 }, // an old truck with a rattle in it
-  ranger: { notes: [440, 554, 659], edge: .45, ring: [1400, 2900], gain: 1.12 }, // a polite chord
-  roadie: { notes: [262, 330, 392], edge: .75, ring: [1050, 2350], slide: .94, gain: 1.39 }, // deep, and in no hurry
-  minnow: { notes: [587, 740], edge: .7, ring: [1700, 3400], purr: [19, .12], gain: 1.07 }, // small, high and impatient
-  overtime: { notes: [466, 554, 831], edge: .5, ring: [1500, 3100], slide: 1.09, swell: .16, purr: [7.3, .35], gain: 1.45 }, // listen closely: it begins before it starts
+  comet: { notes: [277, 349], gain: 1.20, edge: .6, ring: [900, 2100] }, // two big steel discs a third apart
+  hauler: { notes: [196, 247], gain: 1.79, edge: .85, ring: [700, 1700], purr: [27, .3], low: .34 }, // an old truck with a rattle in it
+  ranger: { notes: [294, 370, 440], gain: 1.23, edge: .5, ring: [1000, 2300] }, // a full chord
+  roadie: { notes: [175, 220, 262], gain: 1.92, edge: .7, ring: [760, 1800], slide: .94, low: .34 }, // deep, and in no hurry
+  minnow: { notes: [349, 440], gain: 1.15, edge: .75, ring: [1200, 2700], purr: [19, .12] }, // the lightest, and impatient
+  overtime: { notes: [233, 277, 415], gain: 1.75, edge: .55, ring: [980, 2200], slide: 1.09, swell: .16, purr: [7.3, .35] }, // listen closely: it begins before it starts
 };
 /** Which horn sounds like which model; filled in where the cars are parked. */
 export const voiceOf = {};
 /** Starts a car horn that sounds for this many seconds. Call what comes back to make it end earlier or later. */
 function blast(seconds, model) {
-  const { notes, edge, ring, purr, slide = .985, swell = .006, gain = 1 } = VOICES[model] || VOICES.comet, HORN_ = HORN * gain;
-  const t = ac.currentTime, out = ac.createGain(), chain = [['highpass', notes[0] * .8, .7, 0], ['peaking', ring[0], 1.1, 5], ['peaking', ring[1], 1.3, 9], ['lowpass', 6200, .7, 0]].map(([type, f, q, db]) => { const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.gain.value = db; return b; }), discs = [];
+  const { notes, edge, ring, purr, slide = .985, swell = .006, low = .42, gain = 1 } = VOICES[model] || VOICES.comet, HORN_ = HORN * gain;
+  const t = ac.currentTime, out = ac.createGain(), chain = [['highpass', notes[0] * .42, .7, 0], ['lowshelf', notes[0] * 1.2, .7, 2.5], ['peaking', ring[0], .9, 9], ['peaking', ring[1], 1.2, 10], ['lowpass', 4600, .7, 0]].map(([type, f, q, db]) => { const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.gain.value = db; return b; }), discs = [];
   out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(HORN_, t + swell);
-  for (const f of notes) for (const [type, k] of [['sawtooth', edge * 2 / notes.length], ['square', (1 - edge) * 2 / notes.length]]) { const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f * slide, t); o.frequency.linearRampToValueAtTime(f, t + Math.max(.02, swell)); g.gain.value = k; o.connect(g).connect(chain[0]); o.start(t); discs.push(o); }
+  // Every note twice, a hair apart, and the lowest one once more an octave down: that is the weight.
+  const play = (type, f, k) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f * slide, t); o.frequency.linearRampToValueAtTime(f, t + Math.max(.02, swell)); g.gain.value = k; o.connect(g).connect(chain[0]); o.start(t); discs.push(o); };
+  for (const f of notes) for (const d of [.9975, 1.0025]) { play('sawtooth', f * d, edge / notes.length); play('square', f * d, (1 - edge) / notes.length); } play('triangle', notes[0] / 2, low * 1.5); play('square', notes[0] / 2, low * .3);
   let end = chain.reduce((a, b) => (a.connect(b), b)); if (purr) { const g = ac.createGain(), o = ac.createOscillator(), d = ac.createGain(); g.gain.value = 1 - purr[1] / 2; d.gain.value = purr[1] / 2; o.frequency.value = purr[0]; o.connect(d).connect(g.gain); o.start(t); discs.push(o); end = end.connect(g); }
   end.connect(out).connect(master);
   const last = s => {

@@ -123,7 +123,8 @@ export function starship() {
   const shown = new THREE.MeshBasicMaterial({ map: atlas }); shown.color.setScalar(1.5); house.mats.push([shown, shown.color.clone(), .12]);
   for (const s of [-1, 1]) {
     const X = s * W / 2;
-    b.box(hull, .3, 3.7, D, X + s * .15, low, -D / 2, { solid: true }).box(hull, .3, 3.7, D, X + s * .15, 3.9, -D / 2).box(rubber, .3, 2.6, 2, X + s * .15, 1.3, -26);
+    b.solid(Math.min(X, X + s * .3), Math.max(X, X + s * .3), -D, 0); // all the way up: nobody jumps out of the window
+    b.box(hull, .3, 3.7, D, X + s * .15, low, -D / 2).box(hull, .3, 3.7, D, X + s * .15, 3.9, -D / 2).box(rubber, .3, 2.6, 2, X + s * .15, 1.3, -26);
     group.add(plane(view, 25, 2.6, X + s * .25, 2.6, -12.5, -s * Math.PI / 2)); b.geo(glass, new THREE.PlaneGeometry(25, 2.6), X - s * .01, 2.6, -12.5, 0, -s * Math.PI / 2);
     b.box(white, .34, .1, 24.7, X - s * .17, 1.2, -12.65, { round: .03 }).box(white, .2, .12, 24.7, X - s * .1, 3.88, -12.65, { round: .03 }).box(amber, .02, .025, 24.6, X - s * .325, 1.175, -12.65);
     strip(b, white, path(.92), X - s * .14, .07, .07); strip(b, rubber, path(.16), X - s * .03, .06, .32); strip(b, cyan, path(.34), X - s * .05, .03, .025);

@@ -315,16 +315,17 @@ function floorAt(x, z, zone) {
   if (zone === 'lobby') return 0;
   const r = rooms[zone]; r.group.worldToLocal(local.set(x, 0, z)); return r.floor(local.x, local.z);
 }
+/** Does somebody at this spot stand in something solid? */
+const blocks = (c, x, y, z, r) => (c.door ? c.door.open <= .55 : c.zone === me.zone) && y + 1.6 >= c.y0 && y + .3 <= c.y1 && Math.hypot(x - clamp(x, c.x0, c.x1), z - clamp(z, c.z0, c.z1)) < r;
 function collide(p) {
   const R = .28;
   for (let pass = 0; pass < 2; pass++) for (const c of colliders) {
-    if (c.door ? c.door.open > .55 : c.zone !== me.zone) continue;
-    if (p.y + 1.6 < c.y0 || p.y + .3 > c.y1) continue;
+    if (!blocks(c, p.x, p.y, p.z, R)) continue;
     const dx = p.x - clamp(p.x, c.x0, c.x1), dz = p.z - clamp(p.z, c.z0, c.z1), d = Math.hypot(dx, dz);
-    if (d >= R) continue;
     if (d > 1e-5) { p.x += dx / d * (R - d); p.z += dz / d * (R - d); } else {
-      const o = [p.x - c.x0, c.x1 - p.x, p.z - c.z0, c.z1 - p.z], i = o.indexOf(Math.min(...o)), k = o[i] + R;
-      if (i === 0) p.x -= k; if (i === 1) p.x += k; if (i === 2) p.z -= k; if (i === 3) p.z += k;
+      // Came down on top of something: out at the nearest side where there is room, so never into the wall behind it.
+      const k = R + .001, out = [[c.x0 - k, p.z], [c.x1 + k, p.z], [p.x, c.z0 - k], [p.x, c.z1 + k]].sort((a, b) => Math.hypot(a[0] - p.x, a[1] - p.z) - Math.hypot(b[0] - p.x, b[1] - p.z)), [x, z] = out.find(([x, z]) => !colliders.some(q => q !== c && blocks(q, x, p.y, z, R * .9))) || out[0];
+      p.x = x; p.z = z;
     }
   }
 }
@@ -336,6 +337,7 @@ function walk(dt) {
   const steps = Math.max(1, Math.ceil(Math.hypot(me.vx, me.vz) * dt / .1));
   for (let i = 0; i < steps; i++) {
     const n = me.pos.clone(); n.x += me.vx * dt / steps; n.z += me.vz * dt / steps; collide(n);
+    if (colliders.some(c => blocks(c, n.x, n.y, n.z, .02))) { me.vx = me.vz = 0; break; } // squeezed between two things: stay
     // Too high to step onto: jump instead.
     if (floorAt(n.x, n.z, zoneAt(n.x, n.z)) > me.pos.y + .38) { me.vx = me.vz = 0; break; }
     me.pos.x = n.x; me.pos.z = n.z; me.zone = zoneAt(n.x, n.z);
@@ -511,7 +513,9 @@ function helpKeys(list, ms) {
 }
 /* The browser refuses the mouse for about a second after Esc, and until you click after
  * switching windows. So: keep trying for a moment, and otherwise say what to do. */
-let wanted = 0, refusals = 0, lockedAt = 0;
+let wanted = 0, refusals = 0, lockedAt = 0, loose = false;
+/** We give the mouse back ourselves, for a panel or the chat. That is not somebody pressing Esc. */
+function letLoose() { if (document.pointerLockElement) { loose = true; document.exitPointerLock(); } }
 async function grab(clicked) {
   if (locked) return; const mine = ++wanted; clearTimeout(grab.hint);
   for (let i = 0; i < 9 && mine === wanted && mode === 'walk' && !locked; i++) {
@@ -526,13 +530,13 @@ function showFree() { const free = mode === 'walk' && !locked; document.body.cla
 let asked = null;
 function ask(label, then) { asked = then; $('chat').classList.add('asking'); $('chat-text').placeholder = label; $('chat-text').value = ''; openChat(); }
 /** The chat in the corner. It stays open after a message, so you can go back and forth while the film runs; Esc closes it. */
-function openChat() { mode = 'chat'; wanted++; winding = eating = false; showFree(); keys.clear(); held.clear(); document.exitPointerLock?.(); talk.open(); $('chat-text').focus(); }
+function openChat() { mode = 'chat'; wanted++; winding = eating = false; showFree(); keys.clear(); held.clear(); letLoose(); talk.open(); $('chat-text').focus(); }
 const APPS = ['home', 'youtube', 'movies', 'mylist', 'remote', 'socials', 'character', 'awards', 'settings'];
 let ducked = false, tube, socials, talk, mine, subs, captions, wardrobe;
 function openPanel(id) {
   const fresh = $('tablet').hidden; if (fresh) sfx.play('pop', .4); tube.closePreview();
   document.body.classList.remove('touch'); $('touch-done').hidden = true; talk.close(); $('tablet').hidden = false; for (const a of APPS) $(a).hidden = a !== id;
-  mode = 'panel'; wanted++; winding = eating = false; showFree(); keys.clear(); held.clear(); document.exitPointerLock?.(); $('t-home').disabled = id === 'home';
+  mode = 'panel'; wanted++; winding = eating = false; showFree(); keys.clear(); held.clear(); letLoose(); $('t-home').disabled = id === 'home';
   $('t-place').textContent = me.zone === 'lobby' ? 'Lobby' : VENUES[me.zone].title; tick(); refreshRemote(); if (id === 'youtube') tube.show(); if (id === 'socials') { fillInvite(); socials.show(); talk.show(); } if (id === 'mylist') mine.show(); if (id === 'remote') captions?.show(); if (id === 'character') wardrobe.show(); if (id === 'awards') awards.show();
 }
 function resume() { if (asked) $('chat-text').value = ''; asked = null; $('chat-text').placeholder = 'Say something'; tube.closePreview(); $('tablet').hidden = true; for (const a of APPS) $(a).hidden = true; talk.close(); talk.back(); mode = 'walk'; document.body.classList.remove('touch'); $('touch-done').hidden = true; document.activeElement?.blur?.(); grab(); }
@@ -563,7 +567,9 @@ for (const el of scrubs) {
 }
 const here = () => me.zone === 'lobby' ? 'Walk into a room first' : null;
 document.addEventListener('pointerlockchange', () => {
-  locked = document.pointerLockElement === $('view'); if (locked) { lockedAt = performance.now(); wanted++; }
+  const was = locked; locked = document.pointerLockElement === $('view'); if (locked) { lockedAt = performance.now(); wanted++; if (mode !== 'walk') letLoose(); }
+  else if (loose) { loose = false; if (mode === 'walk') grab(); return showFree(); }
+  else if (!was) return showFree();
   // Esc opens the menu. Switching to another window only lets go of the mouse.
   if (!locked && mode === 'walk') { winding = eating = false; keys.clear(); held.clear(); if (document.hasFocus()) openPanel('home'); }
   showFree();
@@ -770,7 +776,7 @@ addEventListener('keydown', e => {
   else if (k === 't' || k === 'enter') { e.preventDefault(); openChat(); }
   else if (k === 'e' && me.held) { eating = true; bite(); }
   else if (k === 'x' && me.held) { hold(null); }
-  else if (k === 'c') { if (me.zone === 'lobby' && !secrets.clip) return; mode = 'touch'; keys.clear(); held.clear(); document.exitPointerLock?.(); document.body.classList.add('touch'); $('touch-done').hidden = false; }
+  else if (k === 'c') { if (me.zone === 'lobby' && !secrets.clip) return; mode = 'touch'; keys.clear(); held.clear(); letLoose(); document.body.classList.add('touch'); $('touch-done').hidden = false; }
   else if (/^Digit[1-6]$/.test(e.code)) { const n = +e.code[5] - 1; send({ type: 'emote', n }); if (n === 0) sfx.play('clap'); if (n === 1) foyer.laugh(playIn('lobby')); note(EMOTES[n], me.name); }
   else if (k === 'escape') openPanel('home');
 });
@@ -979,5 +985,5 @@ async function start() {
   scene.matrixWorldAutoUpdate = false; renderer.setAnimationLoop(paced);
   $('go').disabled = false; $('go').textContent = 'Go in';
 }
-window.rowsix = { get ratio() { return ratio; }, set ratio(v) { ratio = v; resize(); }, set low(v) { low = v; quality(); }, draw: () => { frame(); const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }, look3: (x, y, z, yaw, pitch = 0) => { me.seat = null; me.pos.set(x, y, z); me.y = y; me.yaw = yaw; me.pitch = pitch; me.vx = me.vz = 0; me.zone = zoneAt(x, z); }, foyer: () => foyer, hold, throwHeld, bite, act, hand, shareFilm, get target() { return target; }, set wind(v) { wind = v; winding = v > 0; }, post, mirror, scene, get toss() { return toss; }, send, me, rooms, people, shows, get show() { return show; }, frame, camera, renderer, now, get secrets() { return secrets; }, awards, note };
+window.rowsix = { walk, keys, collide, get ratio() { return ratio; }, set ratio(v) { ratio = v; resize(); }, set low(v) { low = v; quality(); }, draw: () => { frame(); const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }, look3: (x, y, z, yaw, pitch = 0) => { me.seat = null; me.pos.set(x, y, z); me.y = y; me.yaw = yaw; me.pitch = pitch; me.vx = me.vz = 0; me.zone = zoneAt(x, z); }, foyer: () => foyer, hold, throwHeld, bite, act, hand, shareFilm, get target() { return target; }, set wind(v) { wind = v; winding = v > 0; }, post, mirror, scene, get toss() { return toss; }, send, me, rooms, people, shows, get show() { return show; }, frame, camera, renderer, now, get secrets() { return secrets; }, awards, note };
 start().catch(e => { console.error(e); $('go').textContent = 'Closed'; $('start-error').textContent = 'The cinema could not be built: ' + e.message; });

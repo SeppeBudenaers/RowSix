@@ -96,10 +96,13 @@ class Show:
         self.stamp += RICK
         return True
 
+    def away(self):
+        """How many seconds the poster still takes."""
+        return max(0, self.rick + RICK - time.time()) if self.playing else 0
+
     def go_on(self):
         """Somebody touched the projector: no more of that, and the video is back where it was."""
-        if self.playing and (left := self.rick + RICK - time.time()) > 0:
-            self.stamp -= left
+        self.stamp -= self.away()
         self.rick = 0.0
 
     def set(self, t=None, playing=None):
@@ -151,7 +154,7 @@ class Show:
         index = next((k for k, i in enumerate(kept) if i >= self.index), 0)
         same = kept[index] == self.index
         return {"ids": [self.ids[i] for i in kept], "by": [self.by[i] for i in kept], "index": index,
-                "t": round(max(0, self.position()), 1) if same else 0, "started": self.started, "until": self.until,
+                "t": round(max(0, self.position() + self.away()), 1) if same else 0, "started": self.started, "until": self.until,
                 "held": bool(self.playing or self.waiting or self.held)}
 
     def restore(self, old):

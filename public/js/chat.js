@@ -29,7 +29,7 @@ export function chat({ corner, app, send, place, zone, time, seen, leave, change
   }
   aim();
   /** Shows a line in the corner for a while, also when the box is closed. */
-  function fresh(li) { clearTimeout(li.timer); li.classList.remove('going'); li.classList.add('fresh'); li.timer = setTimeout(() => { li.classList.add('going'); li.timer = setTimeout(() => li.classList.remove('fresh', 'going'), 900); }, STAY * 1000); small.end(); }
+  function fresh(li) { clearTimeout(li.timer); li.classList.remove('going'); li.classList.add('fresh'); li.timer = setTimeout(() => { li.classList.add('going'); li.timer = setTimeout(() => li.classList.remove('fresh', 'going'), 900); }, STAY * 1000); if (!corner.classList.contains('open')) small.end(); }
   function add(m, mine, quietly) {
     const where = m.room ? `only in ${place(m.zone)}` : place(m.zone), by = make('b', { textContent: m.name }), line = make('li', { className: mine ? 'mine' : '' }, by); line.style.setProperty('--c', m.color);
     if (m.room || m.zone !== zone()) line.append(make('small', { textContent: where })); line.append(make('span', {}, ...linked(m.text))); small.add(line, mine || !corner.classList.contains('open'));
