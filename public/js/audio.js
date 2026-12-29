@@ -81,6 +81,19 @@ function blast(seconds, model) {
   };
   last(seconds); return last;
 }
+/** Two blades of light that hit each other: a crack, then a hard electric buzz that spits and dies away. No two sound the same. */
+let bite;
+function clash() {
+  const t = ac.currentTime, long = .62 + Math.random() * .25, f = 82 + Math.random() * 26, out = ac.createGain(), body = ac.createGain(), spit = ac.createGain(), hard = ac.createWaveShaper(), high = ac.createBiquadFilter(), voice = ac.createBiquadFilter();
+  bite ??= Float32Array.from({ length: 1024 }, (_, i) => Math.tanh((i / 511.5 - 1) * 7)); hard.curve = bite; high.type = 'highpass'; high.frequency.value = 150; voice.type = 'peaking'; voice.Q.value = 1.4; voice.gain.value = 13; voice.frequency.setValueAtTime(2900, t); voice.frequency.exponentialRampToValueAtTime(620, t + long);
+  for (const [k, vol] of [[1, .5], [1.013, .5], [2.98, .22], [7.03, .12]]) { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f * k * 1.7, t); o.frequency.exponentialRampToValueAtTime(f * k, t + .09); g.gain.value = vol; o.connect(g).connect(body); o.start(t); o.stop(t + long + .05); }
+  const n = ac.createBufferSource(), ng = ac.createGain(); n.buffer = noise; ng.gain.value = .16; n.connect(ng).connect(body); n.start(t, Math.random() * 2, long + .05);
+  // It spits: the loudness jumps about, some sixty times a second.
+  for (let i = 0, at = 0; at < long; i++, at += .009 + Math.random() * .016) spit.gain.setValueAtTime(at < .05 ? 1 : Math.random() < .3 ? .15 : .45 + Math.random() * .55, t + at);
+  out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.2, t + .004); out.gain.exponentialRampToValueAtTime(.11, t + long * .55); out.gain.exponentialRampToValueAtTime(.0005, t + long);
+  body.connect(hard).connect(high).connect(voice).connect(spit).connect(out).connect(master);
+  hiss(.05, .38, 'highpass', 2600, 5200); hiss(.3, .13, 'bandpass', 5200, 1500, 1.2); tone(190, 52, .2, .3);
+}
 const horns = {};
 /** A horn somebody holds down: sounds for this many seconds more. 0 lets go. */
 export function horn(id, seconds) {
@@ -131,7 +144,8 @@ const sounds = {
   snap: () => { hiss(.05, .7, 'bandpass', 2300, 1500, 2); hiss(.2, .16, 'bandpass', 1300, 700, 1, .03); tone(62, 34, 2.6, .34, 'sine', .25); },
   dust: () => hiss(2.6, .11, 'highpass', 2600, 5200, .7),
   ignite: () => { tone(60, 132, .5, .11, 'sawtooth'); hiss(.4, .2, 'bandpass', 500, 2600, 1.5); tone(98, 98, 5, .035, 'sawtooth', .35); tone(101, 100, 5, .035, 'sawtooth', .35); },
-  swish: () => { tone(96, 150, .16, .09, 'sawtooth'); tone(150, 92, .22, .08, 'sawtooth', .14); },
+  clash,
+  swish: () => { tone(96, 150, .16, .15, 'sawtooth'); tone(150, 92, .24, .14, 'sawtooth', .14); },
   patter: () => { for (let i = 0; i < 26; i++) tone(330 + i % 2 * 60, 230, .05, .05, 'square', i * .16); for (let i = 0; i < 5; i++) { const f = 700 + Math.random() * 500; tone(f, f * 1.5, .12, .07, 'triangle', i * .8); } },
   fall: () => { tone(620, 70, 1.1, .12, 'triangle'); hiss(1.1, .2, 'bandpass', 2400, 180, 1); },
   hum: () => { tone(120, 119, 4.4, .035, 'sawtooth'); tone(240, 239, 4.4, .012, 'square'); },

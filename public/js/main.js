@@ -65,7 +65,7 @@ function build() {
     for (const s of r.seats) { s.world = g.localToWorld(new THREE.Vector3(s.x, s.y, s.z)); s.yaw = v.rot; }
   }
   // The secrets hang their own things in the rooms, before anything is counted or photographed.
-  secrets = eggs({ scene, camera, rooms, foyer, me, people, keys, sfx, note, post, now, near, toss: () => toss, id: () => myId, found: id => awards.found(id), complete: () => awards.complete, prop: n => actions.prop(n), lock: v => { gameLock = v; }, walking: () => mode === 'walk', filled: () => fill, playing: () => !!shows[me.zone]?.playing, show: () => show, state: () => shows[me.zone],
+  secrets = eggs({ scene, camera, rooms, foyer, me, people, keys, sfx, note, post, now, near, toss: () => toss, id: () => myId, found: id => awards.found(id), complete: () => awards.complete, prop: n => actions.prop(n), tell: n => send({ type: 'prop', name: n }), arm: () => (armSkins(), { skin, sleeve }), lock: v => { gameLock = v; }, walking: () => mode === 'walk', filled: () => fill, playing: () => !!shows[me.zone]?.playing, show: () => show, state: () => shows[me.zone],
     kick: () => { gesture.kick = 1; me.pitch = clamp(me.pitch + .06, -1.45, 1.45); }, drop: () => hold(null), spill: k => { me.load *= k; inHand()?.userData.fill?.(me.load); }, storm: (from, to, n) => toss.storm(from, to, low ? n / 3 | 0 : n) });
   rooms.starship.code = STAR_CODE; for (const s of rooms.drivein.seats) if (!s.world) { s.world = rooms.drivein.group.localToWorld(new THREE.Vector3(s.x, s.y, s.z)); s.yaw = rooms.drivein.rot; }
   colliders.push(...secrets.machine.walls());
@@ -294,6 +294,7 @@ function letGo() { if (!honking) return; clearInterval(honking.timer); const { n
 /** Somebody who is gone or got up no longer honks. */
 const quiet = seat => { const s = seat && rooms.drivein?.seats.find(k => k.id === seat); if (s?.horn) sfx.horn(s.horn, 0); };
 function runProp(name) {
+  if (name.startsWith('saber:')) { secrets.saber(name.slice(6)); return; }
   if (name.startsWith('hat:')) { hatTalk(...name.split(':').slice(1)); return; }
   if (/^horn\d+:/.test(name)) { const [id, on] = name.split(':'); sfx.horn(id, on === '1' && me.zone === 'drivein' ? 2.5 : 0); if (on === '1') secrets.honked(); return; }
   if (name.startsWith('take:')) { const b = toss.bodies.find(k => k.id === name.slice(5)); if (b) toss.drop(b); return; }
@@ -439,12 +440,13 @@ const actions = {
 /* ---------------------------------------------------------------- What you hold, and throw */
 const hand = new THREE.Group(), slot = new THREE.Group(), limb = new THREE.Group(), gesture = { kick: 0 }; camera.add(hand); hand.add(slot, limb);
 // act counts each movement down from 1 to 0; wind is how far your arm is drawn back.
-const act = { take: 0, eat: 0, fling: 0, fill: 0 }, from = new THREE.Vector3(), bits = {}; let wind = 0, winding = false, eating = false, down = 1, lagX = 0, lagY = 0, lastYaw = 0, lastPitch = 0, sleeve, skin;
+const act = { take: 0, eat: 0, fling: 0, fill: 0 }, from = new THREE.Vector3(), bits = {}; let wind = 0, winding = false, eating = false, down = 1, lagX = 0, lagY = 0, lastYaw = 0, lastPitch = 0, side = 1, sleeve, skin;
 let toss, throws = 0;
+function armSkins() { skin ??= new THREE.MeshStandardMaterial({ color: 0xd9a884, roughness: .75 }); sleeve ??= new THREE.MeshStandardMaterial({ color: 0xe8a33c, roughness: .95 }); }
 function makeHand() {
   for (const k in ITEMS) for (let f = 0; f < (FLAVORS[k]?.length || 1); f++) { const g = makeItem(k, false, f); g.traverse(o => { o.castShadow = false; }); if (k === 'nachos') g.rotation.x = .3; slot.add(g); hand.userData[k + f] = g; if (ITEMS[k].eat !== 'sip') { const m = bits[k] = morsel(k); m.visible = false; hand.add(m); } }
   // Your own arm: a sleeve in the colour of your jumper and a hand around the snack.
-  skin = new THREE.MeshStandardMaterial({ color: 0xd9a884, roughness: .75 }); sleeve = new THREE.MeshStandardMaterial({ color: 0xe8a33c, roughness: .95 }); const part = (g, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const k = new THREE.Mesh(g, m); k.position.set(x, y, z); k.rotation.set(rx, ry, rz); limb.add(k); return k; };
+  armSkins(); const part = (g, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const k = new THREE.Mesh(g, m); k.position.set(x, y, z); k.rotation.set(rx, ry, rz); limb.add(k); return k; };
   const arm = new THREE.Vector3(.17, -.27, .36), wrist = new THREE.Vector3(.085, -.075, .055), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), wrist.clone().sub(arm).normalize());
   const fore = part(new THREE.CylinderGeometry(.04, .06, arm.distanceTo(wrist), 28), sleeve, ...arm.clone().lerp(wrist, .5).toArray()), cuff = part(new THREE.TorusGeometry(.037, .009, 10, 28), sleeve, ...wrist.toArray()); fore.quaternion.copy(q); cuff.quaternion.copy(q).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
   const palm = part(new THREE.SphereGeometry(.04, 24, 18).scale(.62, 1.1, 1), skin, .075, -.045, .03, .2, .5, 0); hand.userData.grip = [palm];
@@ -473,7 +475,7 @@ function launch(kind, p, v, spin, id, owner, load, flavor) { sfx.play('throw', n
 /** The whole thing leaves your hand; a handful only works with popcorn. `power` 0..1. */
 function throwHeld(handful, power = 0) {
   if (!me.held || secrets.below.on || act.take > .4 || (handful && ((me.held !== 'popcorn' && me.held !== 'worm') || me.load < .02))) return; camera.getWorldDirection(dir); const kind = handful ? 'handful' : me.held, load = me.load, flavor = me.flavor, R = Math.random;
-  const right = new THREE.Vector3(-dir.z, 0, dir.x).normalize(), p = camera.position.clone().addScaledVector(dir, .55).addScaledVector(right, .16); p.y -= .08;
+  const right = new THREE.Vector3(-dir.z, 0, dir.x).normalize(), p = camera.position.clone().addScaledVector(dir, .55).addScaledVector(right, secrets.armed ? -.16 : .16); p.y -= .08;
   const v = dir.clone().multiplyScalar(handful ? 7 : 7.5 + power * 7.5).add(new THREE.Vector3(me.vx || 0, handful ? 2.2 : 2, me.vz || 0)), w = right.clone().multiplyScalar(-(4 + power * 7 + R() * 3)).add(new THREE.Vector3((R() - .5) * 3, (R() - .5) * 4, (R() - .5) * 3)), n = ++throws;
   if (handful) { me.load = Math.max(0, me.load - .11); inHand().userData.fill(me.load); gesture.kick = 1; } else hold(null);
   act.fling = 1; if (power > .5) sfx.play('whoosh');
@@ -496,12 +498,15 @@ function moveHand(dt) {
   const swing = clamp(me.moving / 3), sip = ITEMS[me.held]?.eat === 'sip', e = 1 - act.eat, up = act.eat ? sip ? ease(clamp(Math.min(e / .3, (1 - e) / .3))) : Math.sin(e * Math.PI) : 0, w = ease(wind), f = act.fling ? 1 - act.fling : 0, f2 = act.fling ? Math.sin(Math.min(1, f * 1.5) * Math.PI) : 0;
   hand.position.set(.255 + lagX + Math.cos(me.bob) * .008 * swing + w * .1 - (sip ? up * .235 : up * .05) - f2 * .16, -.245 + lagY + Math.sin(elapsed * 1.5) * .002 + Math.abs(Math.sin(me.bob)) * .013 * swing - down * .42 + w * .1 + (sip ? up * .02 : up * .035) + f2 * .12 - gesture.kick * .03, -.54 + w * .17 + (sip ? up * .2 : up * .03) - f2 * .3 - gesture.kick * .05);
   hand.rotation.set(clamp(me.pitch, -.6, .2) * -.3 + w * .75 + (sip ? up * .5 : 0) - f2 * 1.1, -.12 + lagX * 2, -lagX * 2.4 + w * -.25);
+  // A sword of light takes the right hand, so a snack goes over to the left.
+  side = damp(side, secrets.armed ? -1 : 1, 12, dt); const flip = side < 0 ? -1 : 1; hand.position.x *= side; hand.rotation.y *= flip; hand.rotation.z *= flip; hand.scale.x = flip;
   const [gx, gy, gz] = GRIP[me.held] || GRIP.soda; limb.position.set(damp(limb.position.x, gx, 14, dt), damp(limb.position.y, gy, 14, dt), damp(limb.position.z, gz, 14, dt));
   const it = inHand(); slot.position.set(0, 0, 0); slot.rotation.set(0, 0, 0); slot.scale.setScalar(1);
   if (act.take) { const t = ease(1 - act.take); hand.updateMatrix(); arc.copy(from).applyMatrix4(hand.matrix.clone().invert()); slot.position.copy(arc).multiplyScalar(1 - t); slot.position.y += Math.sin(t * Math.PI) * .1; slot.rotation.y = (1 - t) * 4; slot.scale.setScalar(1.25 - .25 * t); }
   if (act.fill) { const k = me.fillFrom + (1 - me.fillFrom) * (1 - act.fill); it?.userData.fill?.(k); slot.position.y = Math.abs(Math.sin(act.fill * 22)) * .006 * act.fill; } else if (me.filled !== act.fill) it?.userData.fill?.(me.load); me.filled = act.fill;
   for (const k in bits) { const m = bits[k], on = me.held === k && act.eat > 0 && e < .62; m.visible = on; if (on) { const t = ease(e / .62); hand.updateMatrix(); arc.copy(MOUTH).applyMatrix4(hand.matrix.clone().invert()); m.position.set(0, k === 'nachos' ? .05 : .12 - (1 - me.load) * .1, 0).lerp(arc, t); m.position.y += Math.sin(t * Math.PI) * .07; m.rotation.set(t * 3, t * 2, 0); m.scale.setScalar(t < .12 ? t / .12 : t > .85 ? Math.max(.01, 1 - (t - .85) * 3) : 1); } }
   if (act.eat && !bite.done && e > (sip ? .32 : .58)) { bite.done = true; sfx.play(ITEMS[me.held].eat); me.load = Math.max(0, me.load - 1 / ITEMS[me.held].bites); if (me.load < .02) me.load = 0; it?.userData.fill?.(me.load); }
+  slot.scale.x *= flip; // letters on a bucket stay readable
   if (act.eat && !sip && e > .58) hand.position.y += Math.sin((e - .58) * 40) * .0025;
 }
 

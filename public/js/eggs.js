@@ -9,12 +9,13 @@ import { bookshelf } from './bookshelf.js';
 import { vault } from './vault.js';
 import { below } from './below.js';
 import { overtime } from './overtime.js';
+import { sabers } from './sabers.js';
 
 // Rick Astley's own channel. It stops after the first chorus.
 const RICK = 'dQw4w9WgXcQ', RICK_FOR = 62, REST = 300;
 const V = (x, y, z) => new THREE.Vector3(x, y, z), ease = t => t * t * (3 - 2 * t), CODE = ['arrowup', 'arrowup', 'arrowdown', 'arrowdown', 'arrowleft', 'arrowright', 'arrowleft', 'arrowright', 'b', 'a'];
 export const STAR_CODE = '3825'; // what DUCK spells on a phone
-const BLADES = [0x3d8bff, 0x37e05a, 0xb14dff, 0xff3a30], STAY = { snap: 60, wrath: 25, code: 30, year: 60, duo: 60, dance: 17 };
+const STAY = { snap: 60, wrath: 25, code: 30, year: 60, duo: 60, dance: 17 };
 /** What comes by itself, and for how long. Every slot has one of them, somewhere in its first two minutes: so there are at least four
  *  minutes between two, and nobody can set a watch by it. All visitors work it out from the same clock, so they see the same. */
 const SLOT = 405, LOOSE = 120, LONG = { ring: 20, fin: 36, bike: 22, ghost: 45 }, LOBBY3 = ['ring', 'fin', 'bike'];
@@ -101,19 +102,9 @@ export function eggs(w) {
   }
 
   /* ---------------------------------------------------------------- Swords of light */
-  const hilt = mats.metal(0x9aa0aa, .3), grip = mat(0x14151a, .6), blades = BLADES.map(c => [glowMat(c, 1), new THREE.MeshBasicMaterial({ color: c, ...GLOW, opacity: .4 })]); blades.forEach(([m], i) => m.color.setHex(BLADES[i]).lerp(new THREE.Color(1, 1, 1), .45).multiplyScalar(5));
-  function saber(i) { const g = new THREE.Group(), b = new Builder(g); b.cyl(hilt, .019, .022, .24, 0, -.12, 0, { seg: 18 }); for (const y of [-.09, -.06, -.03]) b.cyl(grip, .0235, .0235, .016, 0, y, 0, { seg: 18 }); b.flush(false); const blade = new THREE.Group(); blade.position.y = .12; blade.add(new THREE.Mesh(new THREE.CapsuleGeometry(.012, .86, 6, 12).translate(0, .44, 0), blades[i][0]), new THREE.Mesh(new THREE.CapsuleGeometry(.034, .88, 6, 14).translate(0, .44, 0), blades[i][1])); g.add(blade); g.userData.blade = blade; return g; }
-  const mine = E.mine = new THREE.Group(), own = BLADES.map((_, i) => { const s = saber(i); mine.add(s); return s; }), theirs = new Map(); let swing = 0, lit = 0, villain = null; mine.visible = false; camera.add(mine);
-  const shade = id => id === villain ? 3 : Math.abs(id || 0) % 3;
-  function father(id) { villain = id; const fresh = !left('wrath'); start('wrath'); if (fresh) sfx.play('ignite'); w.found('father'); }
-  addEventListener('mousedown', () => { if (mine.visible && !me.held && swing <= 0) { swing = 1; sfx.play('swish'); } });
-  function swords(dt, t) {
-    const on = left('wrath') > 0; lit = damp(lit, on ? 1 : 0, on ? 5 : 9, dt); if (lit < .01) lit = 0; for (const r of Object.values(rooms)) r.wrath = here(r.name) || r === foyer ? lit * (.9 + .1 * Math.sin(t * 2.2)) : 0;
-    mine.visible = lit > 0 && !w.filled(); swing = Math.max(0, swing - dt * 2.6); const s = Math.sin(swing * Math.PI), c = shade(w.id()); own.forEach((o, i) => { o.visible = i === c; o.userData.blade.scale.set(1, Math.max(.01, lit), 1); });
-    mine.position.set(-.3 + s * .3 + Math.cos(me.bob) * .008, -.3 + s * .06 + Math.sin(t * 1.4) * .003, -.62); mine.rotation.set(-.35 - s * 1.1, 0, -.28 - s * .9);
-    for (const p of people.values()) { let g = theirs.get(p); if (!lit) { if (g) { g.parent?.remove(g); theirs.delete(p); } continue; } const k = shade(p.id); if (g && g.userData.k !== k) { g.parent?.remove(g); g = null; } if (!g) { g = saber(k); g.userData.k = k; theirs.set(p, g); } if (g.parent !== p.upper) p.upper.add(g); g.userData.blade.scale.set(1, Math.max(.01, lit), 1); g.position.set(-.26 - (p.fig?.reach || 0), 1.18, -.4); g.rotation.set(-.35 + Math.sin(t * 1.7 + p.id) * .12, 0, .2); const a = p.arms[0]; a.rotation.x = .62; a.lower.rotation.x = 1; }
-    for (const p of theirs.keys()) if (!people.has(p.id)) theirs.delete(p);
-  }
+  const duel = sabers(w, secret); E.mine = duel.mine; E.saber = duel.heard; Object.defineProperty(E, 'armed', { get: () => duel.lit > 0 });
+  function father(id) { duel.villain = id; const fresh = !left('wrath'); start('wrath'); if (fresh) sfx.play('ignite'); w.found('father'); }
+  function swords(dt, t) { duel.update(dt, t, left('wrath') > 0); for (const r of Object.values(rooms)) r.wrath = here(r.name) || r === foyer ? duel.lit * (.9 + .1 * Math.sin(t * 2.2)) : 0; }
 
   /* ---------------------------------------------------------------- The telephone on the column, and two pills */
   const phone = new THREE.Group(), horn = new THREE.Group(), tray = secret(phone, new THREE.Group()), PX = 12.6 - .4, PZ = 2.6; phone.position.set(PX, 0, PZ); phone.rotation.y = -Math.PI / 2; foyer.group.add(phone); {
@@ -300,6 +291,6 @@ export function eggs(w) {
   };
   /** Before the first picture is taken everything secret is out of sight; its shaders are ready anyway. */
   E.hide = () => { for (const o of hidden) o.visible = false; };
-  E.debug = { start, until, LONG, startOf, turnOf, next: k => { let n = Math.floor(w.now() / SLOT) + 1; while (!turnOf(k, n)) n++; return startOf(k, n); }, snap, banana, father, round, set mph(v) { mph = v; }, way };
+  E.debug = { start, until, LONG, startOf, turnOf, next: k => { let n = Math.floor(w.now() / SLOT) + 1; while (!turnOf(k, n)) n++; return startOf(k, n); }, snap, banana, father, duel, round, set mph(v) { mph = v; }, way };
   return E;
 }

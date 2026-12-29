@@ -43,13 +43,13 @@ export class Person {
     if (this.seated !== !!seat) { this.seated = !!seat; this.fig.sit(this.seated); this.high = this.fig.tall; this.tag.position.y = 2.02 + this.high; }
     this.legs.forEach((l, i) => { const k = (i ? s : -s) * this.fig.stride; l.rotation.x = seat ? 1.5 : k; l.lower.rotation.x = seat ? -1.45 : -Math.max(0, -k) * 1.1 - .04; });
     this.arms.forEach((a, i) => { a.rotation.x = this.cheer ? 2.6 + Math.sin(t * 16 + i * 3) * .3 : seat ? .75 : (i ? -s : s) * .8; a.lower.rotation.x = this.cheer ? .3 : seat ? .75 : .25; });
-    // What you hold sits in the right hand; it goes to the mouth and gets thrown with the arm.
-    this.eat = Math.max(0, this.eat - dt * 1.4); this.fling = Math.max(0, this.fling - dt * 2.2); const bite = Math.sin(this.eat * Math.PI), right = this.arms[1];
+    // What you hold sits in the right hand, or in the left while there is a sword in the right; it goes to the mouth and gets thrown with the arm.
+    this.eat = Math.max(0, this.eat - dt * 1.4); this.fling = Math.max(0, this.fling - dt * 2.2); const bite = Math.sin(this.eat * Math.PI), side = this.armed ? -1 : 1, right = this.arms[this.armed ? 0 : 1];
     this.carry = damp(this.carry || 0, this.item ? 1 : 0, 9, dt);
     if (this.carry > .01 && !this.cheer) { right.rotation.x += (.62 + bite * .5 - right.rotation.x) * this.carry; right.lower.rotation.x += (1.0 + bite * .75 - right.lower.rotation.x) * this.carry; }
     if (this.fling) { const k = Math.sin(this.fling * Math.PI); right.rotation.x = 2.7 * k + (1 - k) * right.rotation.x; right.lower.rotation.x = .4; }
-    if (this.item) { this.item.position.set(.225 + this.fig.reach - bite * .17, 1.2 + bite * .33, -.42 + bite * .16); this.item.rotation.set(bite * .5, 0, 0); }
-    this.bump = Math.max(0, (this.bump || 0) - dt * 2.5); this.upper.rotation.x = -Math.sin(this.bump * 3.14) * .25;
+    if (this.item) { this.item.position.set(side * (.225 + this.fig.reach - bite * .17), 1.2 + bite * .33, -.42 + bite * .16); this.item.rotation.set(bite * .5, 0, 0); }
+    this.bump = Math.max(0, (this.bump || 0) - dt * 2.5); this.upper.rotation.x = -Math.sin(this.bump * 3.14) * .25; this.armed?.();
     this.tag.material.opacity = dark ? .3 : 1;
     if (this.bubble && (this.bubbleT -= dt) < 0) { this.group.remove(this.bubble); this.bubble.material.map.dispose(); this.bubble.material.dispose(); this.bubble = null; }
     if (this.bubble) this.bubble.position.y = 2.4 + this.high + Math.sin(t * 3) * .02;
