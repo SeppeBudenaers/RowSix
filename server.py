@@ -26,6 +26,8 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
+import torrents
+
 PUBLIC = (Path(__file__).parent / "public").resolve()
 WS_GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_FRAME = 64 * 1024
@@ -39,6 +41,8 @@ SEAT_ID = re.compile(r"^(lobby|palace|imax|starship|drivein):\d{1,3}$")
 PART = 1024 * 1024                # shared films travel in pieces of this size
 MAX_FILE = 20 * 1024 ** 3
 MAX_FILES = 8                     # per party
+MAX_MAGNETS = 3                   # films coming in from magnet links at one time, for all parties together
+MAGNETS = True
 KEEP_FREE = 5 * 1024 ** 3         # disk space that sharing never touches
 FILM_TYPES = {"video/mp4", "video/webm", "video/x-matroska", "video/ogg"}
 LEAD_IN = 6.0      # seconds of film-leader countdown before a programme
@@ -373,6 +377,11 @@ class Film:
                 part += 1
         return list(order)[:most]
 
+    async def load(self, part, offset, length):
+        with open(self.path / str(part), "rb") as f:
+            f.seek(offset)
+            return f.read(length)
+
     async def read(self, start, end, alive=lambda: True):
         """Bytes start..end, waiting for parts that are still on their way."""
         while start <= end:
@@ -392,9 +401,7 @@ class Film:
             if self.gone:
                 return
             offset = start % PART
-            with open(self.path / str(part), "rb") as f:
-                f.seek(offset)
-                data = f.read(min(256 * 1024, end - start + 1, PART - offset))
+            data = await self.load(part, offset, min(256 * 1024, end - start + 1, PART - offset))
             if not data:
                 return
             start += len(data)
@@ -407,7 +414,115 @@ class Film:
         shutil.rmtree(self.path, ignore_errors=True)
 
 
+class MagnetFilm(Film):
+    """A film that the server fetches itself, from a magnet link."""
+
+    def __init__(self, party, member, download):
+        name = re.sub(r"[\x00-\x1f]", "", Path(download.path).stem).strip()[:120] or "A film"
+        # Until the browser has looked at the film, guess that it takes 5 Mbit a second.
+        super().__init__(party, member, name, download.size, torrents.KINDS[download.path.rsplit(".", 1)[-1].lower()], download.size / 625_000)
+        self.owner, self.download, self.hold, self.came, self.asked = f"the magnet link of {member.name}", download, time.time() + 300, 0, 0
+        download.arrived = self.look
+        self.look()
+
+    def look(self):
+        """Which parts are in now."""
+        for part in range(self.count):
+            if part not in self.parts and all(p in self.download.have for p in self.download.pieces(part, PART)):
+                self.parts.add(part)
+                self.lately.append((time.time(), self.length(part)))
+        if self.complete:
+            self.download.rest()
+        self.wake()
+
+    def steer(self):
+        """Has the parts that viewers wait for come in first; `touched` tells whether anything comes in at all."""
+        now = time.time()
+        if now < self.hold:
+            self.used = now
+        if self.complete or now - self.asked < .5:
+            return
+        self.asked = now
+        self.download.hurry(self.want(), PART)
+        if (came := self.download.came()) != self.came:
+            self.came, self.touched = came, now
+
+    async def load(self, part, offset, length):
+        try:
+            return await self.download.read(part * PART + offset, length)
+        except (OSError, asyncio.TimeoutError):
+            return b""
+
+    def remove(self):
+        self.download.remove()
+        super().remove()
+
+
+async def magnet(party, member, msg):
+    """Somebody pasted a magnet link."""
+    ref = msg.get("ref")
+    download = film = None
+    try:
+        if not MAGNETS:
+            raise torrents.Trouble("Magnet links are switched off here.")
+        if not (link := torrents.clean(msg.get("link"))):
+            raise torrents.Trouble("That is not a magnet link. It starts with magnet:?xt=")
+        if not torrents.Engine.ready():
+            raise torrents.Trouble("Magnet links need one extra library. Whoever runs RowSix can add it with “Add magnet links.bat”.")
+        if torrents.Engine.busy() >= MAX_MAGNETS:
+            raise torrents.Trouble(f"{MAX_MAGNETS} films are coming in already. Wait until one is in, or take one out of the queue.")
+        if why := no_room(party, 1):
+            raise torrents.Trouble(why)
+        download = torrents.Download(link, Film.folder / f"magnet-{secrets.token_hex(6)}")
+        download.begin()
+        _, _, size = await download.contents(lambda peers: member.send({"type": "magnet", "ref": ref, "peers": peers}))
+        if why := no_room(party, size):
+            raise torrents.Trouble(why)
+        if member.id not in party.members:
+            raise torrents.Trouble("gone")
+        film = MagnetFilm(party, member, download)
+        files[film.id] = film
+        download.take()
+        member.send({"type": "magnet", "ref": ref, "id": film.id, "key": film.key, "name": film.name, "size": film.size, "kind": film.kind})
+        Finder.start(Finder.find(film))
+    except torrents.Trouble as e:
+        member.send({"type": "magnet", "ref": ref, "error": str(e)})
+    except Exception as e:
+        print("Magnet link:", repr(e), flush=True)
+        member.send({"type": "magnet", "ref": ref, "error": "That link did not work."})
+    finally:
+        if download and not film:
+            download.remove()
+
+
+def looked(party, member, msg):
+    """The browser has seen whether it can play the film, and how long it takes."""
+    film = files.get(msg.get("id")) if isinstance(msg.get("id"), str) else None
+    if not isinstance(film, MagnetFilm) or film.party is not party or not secrets.compare_digest(str(msg.get("key", "")).encode(), film.key.encode()):
+        return
+    if msg.get("drop") is True:
+        if not any(film.id in show.ids for show in party.shows.values()):
+            film.remove()
+        return
+    film.duration = number(msg.get("duration"), 1, 86400, film.duration)
+    table = msg.get("table")
+    if isinstance(table, list) and len(table) == 2 and all(type(n) is int for n in table) and 0 <= table[0] <= table[1] < film.size and table[1] - table[0] < 64 * 1024 * 1024:
+        film.table = {0, film.count - 1, *range(table[0] // PART, table[1] // PART + 1)}
+    film.hold = time.time() + 30
+
+
 files = {}
+
+
+def no_room(party, size):
+    """Why a film of this size cannot come in, if so."""
+    if size > MAX_FILE:
+        return "This file is too big. The limit is 20 GB."
+    if sum(f.party is party for f in files.values()) >= MAX_FILES:
+        return f"There are already {MAX_FILES} shared films. Remove one from the queue first."
+    coming = sum(f.size - len(f.parts) * PART for f in files.values() if not f.complete)
+    if shutil.disk_usage(Film.folder).free - coming - size < KEEP_FREE:
+        return "The computer that runs RowSix has too little free disk space for this film."
 
 
 def share(party, member, msg):
@@ -418,14 +533,8 @@ def share(party, member, msg):
     error = None
     if isinstance(size, bool) or not isinstance(size, int) or size < 1 or kind not in FILM_TYPES or duration <= 0:
         error = "This file cannot be shared."
-    elif size > MAX_FILE:
-        error = "This file is too big. The limit is 20 GB."
-    elif sum(f.party is party for f in files.values()) >= MAX_FILES:
-        error = f"There are already {MAX_FILES} shared films. Remove one from the queue first."
     else:
-        coming = sum(f.size - len(f.parts) * PART for f in files.values() if not f.complete)
-        if shutil.disk_usage(Film.folder).free - coming - size < KEEP_FREE:
-            error = "The computer that runs RowSix has too little free disk space for this film."
+        error = no_room(party, size)
     if error:
         member.send({"type": "share", "ref": msg.get("ref"), "error": error})
         return
@@ -503,9 +612,11 @@ async def projectionist():
                     party.send({"type": "sharing", "id": film.id, "done": int(len(film.parts) / film.count * 100), "slow": 0 < pace < 1 and time.time() - film.began > 8,
                                 "eta": round(left / (pace * film.size / film.duration)) if pace > 0 else None})
         for film in list(files.values()):
+            if isinstance(film, MagnetFilm):
+                film.steer()
             if any(film.id in show.ids for show in film.party.shows.values()) and parties.get(film.code) is film.party:
                 film.used = now
-            if not film.complete and now - film.touched > 150:
+            if not film.complete and now - film.touched > (900 if isinstance(film, MagnetFilm) else 150):
                 withdraw(film, f"{film.name} stopped coming in from {film.owner}, so it was taken off.")
             elif now - film.used > (600 if film.complete else 20):
                 film.remove()
@@ -766,6 +877,11 @@ def handle(party, member, msg):
         party.send({"type": "hold", "id": member.id, "item": member.item, "flavor": member.flavor}, skip=member)
     elif kind == "eat":
         party.send({"type": "eat", "id": member.id}, skip=member)
+    elif kind == "magnet":
+        if "id" in msg:
+            looked(party, member, msg)
+        else:
+            Finder.start(magnet(party, member, msg))
     elif kind == "share":
         share(party, member, msg)
     elif kind == "look":
@@ -830,7 +946,7 @@ async def websocket(reader, writer, headers, query):
                 langs = msg.get("langs")
                 member.langs = [l for l in langs[:4] if isinstance(l, str) and re.match(r"^[a-z]{2}$", l)] if isinstance(langs, list) else []
                 party.members[member.id] = member
-                member.send({"type": "welcome", "id": member.id, "place": party.place, "now": time.time(), "lan": ONLINE_URL or LAN_URL, "online": ONLINE,
+                member.send({"type": "welcome", "id": member.id, "place": party.place, "magnets": MAGNETS, "now": time.time(), "lan": ONLINE_URL or LAN_URL, "online": ONLINE,
                              "players": [m.info() for m in party.members.values() if m is not member],
                              "secrets": Memory.found.get(member.name.lower(), []), "best": Memory.best.get(code),
                              "shows": {k: s.state() for k, s in party.shows.items()}})
@@ -1222,7 +1338,7 @@ def respond(writer, status, body, kind="text/plain; charset=utf-8"):
 async def receive_part(reader, writer, headers, path, query):
     """One piece of a shared film. The key is only known to whoever shares it."""
     film = files.get(path.rsplit("/", 1)[-1])
-    if not film or not secrets.compare_digest(headers.get("x-key", ""), film.key):
+    if not film or isinstance(film, MagnetFilm) or not secrets.compare_digest(headers.get("x-key", ""), film.key):
         return respond(writer, 404, b"Not found")
     try:
         part, size = int(query.get("part", [""])[0]), int(headers.get("content-length", ""))
@@ -1423,14 +1539,15 @@ async def tunnel(port):
 
 
 async def main():
-    global LAN_URL, ONLINE
+    global LAN_URL, ONLINE, MAGNETS
     ap = argparse.ArgumentParser(description="RowSix, a walk-in cinema for you and your friends")
     ap.add_argument("--port", type=int, default=6066)
     ap.add_argument("--lan", action="store_true", help="let people on your network join")
     ap.add_argument("--online", action="store_true", help="make a public link, so friends anywhere can join")
+    ap.add_argument("--no-magnets", action="store_true", help="nobody can add films from magnet links")
     ap.add_argument("--open", action="store_true", help="open the browser")
     args = ap.parse_args()
-    ONLINE = args.online
+    ONLINE, MAGNETS = args.online, not args.no_magnets
     if args.lan and (ip := lan_address()):
         LAN_URL = f"http://{ip}:{args.port}"
     try:
@@ -1461,6 +1578,7 @@ async def main():
             Memory.save()
             mover.cancel()
             films.cancel()
+            torrents.Engine.stop()
             shutil.rmtree(Film.folder, ignore_errors=True)
             if link:
                 link.cancel()

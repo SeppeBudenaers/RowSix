@@ -3,13 +3,15 @@
 /** Films this browser is sharing itself play straight from the disk. */
 const mine = new Map(), names = new Map();
 export const isFile = id => id?.[0] === '~';
+/** How much of a film from a magnet link is in, in percent. */
+export const reached = (id, done) => { const f = mine.get(id); if (f && !f.url) f.done = done; };
 export const learn = list => { for (const id in list) names.set(id, list[id]); };
 export const fileName = id => names.get(id) || 'A shared film';
 const REEL = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="320" height="180"><rect width="320" height="180" fill="#14256e"/><g fill="#ffb52a"><circle cx="160" cy="90" r="54"/></g><g fill="#14256e"><circle cx="160" cy="60" r="13"/><circle cx="160" cy="120" r="13"/><circle cx="130" cy="90" r="13"/><circle cx="190" cy="90" r="13"/><circle cx="160" cy="90" r="6"/></g></svg>');
 export const still = (id, n = 'mqdefault') => isFile(id) ? REEL : `https://i.ytimg.com/vi/${id}/${n}.jpg`;
 
 export const stem = f => f.name.replace(/\.[^.]+$/, '');
-export const source = id => mine.get(id)?.url || `/media/${id}`, own = id => mine.has(id), ownIds = () => [...mine.keys()];
+export const source = id => mine.get(id)?.url || `/media/${id}`, own = id => mine.has(id), here = id => !!mine.get(id) && (!!mine.get(id).url || mine.get(id).done >= 100), ownIds = () => [...mine.keys()];
 /** Only whoever shares a film has the key to add subtitles to it. */
 export async function sendSubs(id, label, text) { const r = await fetch(`/subs/${id}?label=${encodeURIComponent(label)}`, { method: 'PUT', headers: { 'X-Key': mine.get(id).key }, body: text }); if (!r.ok) throw new Error('The subtitles could not be added.'); }
 
@@ -45,14 +47,14 @@ const KINDS = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/mp4', webm: 'vid
 export const ACCEPT = 'video/*,' + Object.keys(KINDS).map(k => '.' + k).join() + ',.srt,.vtt';
 
 /** Plays a second of the file, silently, to see whether browsers can show it. */
-async function inspect(url) {
+async function inspect(url, patience = 15000) {
   const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.src = url;
   const wait = (event, ms) => new Promise((ok, no) => { v.addEventListener(event, ok, { once: true }); v.addEventListener('error', () => no(new Error('kind')), { once: true }); setTimeout(() => no(new Error('kind')), ms); });
   try {
-    if (v.readyState < 1) await wait('loadedmetadata', 15000);
+    if (v.readyState < 1) await wait('loadedmetadata', patience);
     if (!v.videoWidth || !Number.isFinite(v.duration) || v.duration <= 0) throw new Error('kind');
     const seconds = v.duration; let silent = false;
-    if (v.readyState < 3) await wait('canplay', 15000);
+    if (v.readyState < 3) await wait('canplay', patience);
     if ('webkitAudioDecodedByteCount' in v) { await v.play().catch(() => {}); await new Promise(r => setTimeout(r, 900)); silent = !v.webkitAudioDecodedByteCount; if (!v.webkitVideoDecodedByteCount) throw new Error('kind'); }
     return { seconds, silent };
   } finally { v.removeAttribute('src'); v.load(); }
@@ -66,6 +68,16 @@ async function contents(file) {
     if (type === 0x6d6f6f76) return [at, Math.min(file.size, at + size) - 1];
     if (size < 8) break; at += size;
   }
+}
+
+/** A film from a magnet link: the server fetches it, this browser only looks whether it plays. */
+export async function magnetFilm(spot, tell) {
+  const url = `/media/${spot.id}`; mine.set(spot.id, { done: 0, key: spot.key });
+  const far = { size: spot.size, slice: (a, b) => ({ arrayBuffer: async () => (await fetch(url, { headers: { Range: `bytes=${a}-${b - 1}` } })).arrayBuffer() }) };
+  try {
+    const table = spot.kind === 'video/mp4' ? await contents(far).catch(() => undefined) : undefined; if (table) tell({ id: spot.id, key: spot.key, table });
+    const info = await inspect(url, 240000); tell({ id: spot.id, key: spot.key, table, duration: info.seconds }); return info;
+  } catch { mine.delete(spot.id); tell({ id: spot.id, key: spot.key, drop: true }); throw new Error('This film came in too slowly, or browsers cannot play it. An .mp4 with H.264 video and AAC sound works best.'); }
 }
 
 /** Shares one file. `ask` requests a place on the server, `tell` reports how it goes. */
