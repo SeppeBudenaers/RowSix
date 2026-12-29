@@ -43,7 +43,7 @@ The foyer borrows from Kinepolis Hasselt: glass front, navy ticket wall, candy s
 posters beside each door show what is on in that room and what is next. The other posters are for
 films that will never come out. There is a small museum of film props, and a popcorn bucket
 shaped like a sandworm. You can sit on the sofas by the window. Gus from
-the night shift lives behind the closet door on the left. The place runs on laughter: every 😂 fills its canister. Typing "chicken jockey" in the chat has consequences.
+the night shift lives behind the closet door on the left. The place runs on laughter: every 😂 fills its canister. Typing "chicken jockey" in the chat, spelled however you like, has consequences.
 
 - **IMAX**: steep stadium rows, a 21 metre screen and blue light along the stairs
 - **The Palace**: golden age velvet, gilding and curtains that open for the film

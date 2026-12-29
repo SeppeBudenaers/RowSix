@@ -198,7 +198,7 @@ const receive = {
   chat(m) {
     friends.heard(m.name, m.id === myId ? me.color : people.get(m.id)?.color || '#fff', m.text, m.id === myId); note(m.text, m.name); const by = people.get(m.id); by?.say(m.text); sfx.play('pop', .5);
     // You know what happens now.
-    if (/chicken\s*jockey/i.test(m.text) && (m.id === myId ? me.zone : by?.zone) === me.zone) jockey();
+    if (isJockey(m.text) && (m.id === myId ? me.zone : by?.zone) === me.zone) jockey();
   },
   emote(m) { const p = people.get(m.id); if (p) { react(p, m.n); if (m.n === 1) foyer.laugh(playIn('lobby')); } },
   throw(m) { launch(m.item, new THREE.Vector3(...m.p), new THREE.Vector3(...m.v), new THREE.Vector3(...m.w), `${m.id}-${m.n}`, m.id, m.load, m.flavor); const p = people.get(m.id); if (p) p.fling = 1; },
@@ -232,6 +232,13 @@ const near = p => clamp(1 - p.distanceTo(camera.position) / 16);
 function react(p, n) { p.say(EMOTES[n], true); if (n === 0) { p.cheer = 2; sfx.play('clap', near(p.pos)); } }
 /** Sounds that belong to a room are heard there only. */
 const playIn = zone => s => { if (me.zone === zone) sfx.play(s, .8); };
+/** "chicken jockey" however it is typed: capitals, spaces, dashes, stretched letters, either order, and the usual misspellings. */
+function isJockey(text) {
+  const t = text.normalize('NFKD').toLowerCase().replace(/[^a-z]/g, '').replace(/(.)\1+/g, '$1');
+  const bird = 'ch?i(?:ck|c|k)[eio]?ns?', rider = 'jock?(?:ey|y|ie|i|e)';
+  return new RegExp(`${bird}${rider}|${rider}s?${bird}`).test(t) || /chi(ck|c|k)[eio]?n\W*jok(ey|y)\b/i.test(text);
+}
+
 /** Chicken jockey: every seat in the house throws its popcorn, also the empty ones, and a few throw the bucket too. */
 function jockey() {
   const zone = me.zone, R = Math.random, here = [...people.values()].filter(p => p.zone === zone), seats = zone === 'lobby' ? [] : rooms[zone].seats, any = l => l[Math.floor(R() * l.length)], wide = k => (R() - .5) * k;
