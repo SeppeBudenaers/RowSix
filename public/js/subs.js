@@ -1,6 +1,7 @@
 // Subtitles: files that come with a shared film, and the captions YouTube has itself.
 // Everybody picks their own language, so they are drawn per viewer, on the screen in the room.
-import { isFile, stem } from './films.js';
+import { isFile, stem, own, source } from './films.js';
+import { lineUp, through } from './lineup.js';
 
 /** Subtitle files come in every encoding there is; the older ones are Windows text. */
 function decode(bytes) {
@@ -39,8 +40,8 @@ const nameOf = lang => { try { return tongues.of(lang); } catch { return lang; }
 
 const SIZES = { small: 34, normal: 46, large: 62 };
 export class Subtitles {
-  constructor(show, store, fetchOne) {
-    this.fetchOne = fetchOne; this.asked = new Set(); this.show = show; this.store = store; this.pick = store.get('subs', null); this.size = store.get('subsize', 'normal'); this.shift = 0; this.files = new Map(); this.tracks = []; this.next = 0;
+  constructor(show, store, send) {
+    this.send = send; this.busy = null; this.listened = new Set(); this.asked = new Set(); this.show = show; this.store = store; this.pick = store.get('subs', null); this.size = store.get('subsize', 'normal'); this.files = new Map(); this.tracks = []; this.next = 0;
     this.el = document.createElement('div'); this.el.className = 'subs'; this.line = document.createElement('span'); this.el.append(this.line); show.wrap.append(this.el); this.resize(this.size);
   }
   /** What can be chosen for the film on screen. */
@@ -54,7 +55,26 @@ export class Subtitles {
   }
   /** Tells why subtitles did not come, and lets them be asked for again. */
   failed(id, label, why) { if (id === this.id) this.trouble = why; this.asked.clear(); if (this.pick === label && !this.show.state?.subs?.[id]?.includes(label)) this.pick = null; }
-  choose(label) { this.trouble = ''; this.pick = label; this.store.set('subs', label); this.applied = null; this.next = 0; }
+  get isOwn() { return isFile(this.id); }
+  /** Lining up: time in the subtitles = film time * rate + shift, the same for everybody. */
+  get timing() { const s = this.show.state?.syncs?.[this.id]?.[this.chosen]; return { text: s?.[0], rate: s?.[1] ?? 1, shift: s?.[2] ?? 0, anchor: s?.[3] ?? null, by: s?.[4] || '' }; }
+  get film() { return this.show.file.getCurrentTime(); }
+  get time() { const s = this.timing; return this.film * s.rate + s.shift; }
+  /** How much earlier than in their file they show at this moment. */
+  get moved() { return this.time - this.film; }
+  sync(to, auto = false, of = this) { this.unsure = false; this.send('subsync', { id: of.id, label: of.chosen, text: of.timing.text, rate: to.rate, shift: to.shift, anchor: to.anchor ?? null, auto }); }
+  nudge(by) { const s = this.timing; this.sync({ ...s, shift: s.shift + by }); }
+  /** Somebody clicked the line that is being said. People need about a third of a second for that. */
+  heard(cue) { const s = this.timing, film = Math.max(0, this.film - (this.show.state.playing ? .35 : 0)); this.sync(through(film, cue[0], s, s.by === 'auto' ? null : s.anchor)); }
+  another() { const t = this.track; this.trouble = ''; if (t?.lang) this.send('subget', { id: this.id, lang: t.lang, label: t.label, another: true }); }
+  /** Listening needs the film at hand, so whoever shares it does it for all. */
+  get canListen() { return own(this.id) && this.show.file.getDuration() > 240; }
+  async lineUp() {
+    if (this.busy !== null || !this.canListen || !this.current?.length) return; const of = { id: this.id, chosen: this.chosen, timing: this.timing }, cues = this.current; this.busy = 0; this.unsure = false;
+    try { const r = await lineUp(source(of.id), this.show.file.getDuration(), cues, p => { this.busy = p; }); this.heardAs = r; if (r.sure) this.sync(r, true, of); else if (this.id === of.id) this.unsure = true; }
+    catch (e) { if (e.message === 'hidden') this.listened.delete(of.id + of.timing.text); else if (this.id === of.id) this.unsure = true; } finally { this.busy = null; }
+  }
+  choose(label) { this.trouble = ''; this.unsure = false; this.pick = label; this.store.set('subs', label); this.applied = null; this.next = 0; }
   resize(size) { this.size = SIZES[size] ? size : 'normal'; this.store.set('subsize', this.size); this.el.style.fontSize = SIZES[this.size] + 'px'; this.applied = null; }
   cues(id, label, version) {
     const key = [id, label, version].join('\n'); if (!this.files.has(key)) { this.files.set(key, []); fetch(`/subs/${id}?label=${encodeURIComponent(label)}`).then(r => r.ok ? r.text() : '').then(t => this.files.set(key, parse(t))).catch(() => { setTimeout(() => this.files.delete(key), 3000); }); }
@@ -62,14 +82,17 @@ export class Subtitles {
   }
   update(now) {
     if (now < this.next) return; this.next = now + 80;
-    const { show } = this, id = show.id, own = isFile(id); if (id !== this.id) { this.id = id; this.shift = 0; this.tracks = []; this.applied = null; this.probe = 0; this.trouble = ''; }
-    let say = '';
+    const { show } = this, id = show.id, own = isFile(id); if (id !== this.id) { this.id = id; this.unsure = false; this.current = null; this.tracks = []; this.applied = null; this.probe = 0; this.trouble = ''; }
+    let say = ''; this.current = null;
     if (own) {
       const finds = show.state.finds?.[id], here = show.state.subs?.[id] || [], online = Object.entries(finds?.langs || {}).map(([lang, [count, exact, taken]]) => ({ label: nameOf(lang), lang, count, exact, taken }));
       this.tracks = [...here.map(label => { const o = online.find(k => k.label === label); return { label, ...(o?.taken != null && o) }; }), ...online.filter(o => !here.includes(o.label)).map(o => ({ ...o, online: true }))]; this.finds = finds;
       const label = this.chosen, t = this.track, ask = [id, finds?.title, label].join('\n');
-      if (t?.online && !this.asked.has(ask)) { this.asked.add(ask); this.fetchOne(id, t, false); }
-      if (label && !t.online && show.position() >= 0 && show.loaded === id) { const at = show.file.getCurrentTime() + this.shift; say = this.cues(id, label, `${finds?.title} ${t.taken}`).filter(c => c[0] <= at && at < c[1]).map(c => c[2]).join('\n'); }
+      if (t?.online && !this.asked.has(ask)) { this.asked.add(ask); this.send('subget', { id, lang: t.lang, label: t.label, another: false }); }
+      if (label && !t.online && show.position() >= 0 && show.loaded === id) {
+        const s = this.timing, at = this.time, cues = this.current = this.cues(id, label, s.text), once = id + s.text; say = cues.filter(c => c[0] <= at && at < c[1]).map(c => c[2]).join('\n');
+        if (cues.length > 40 && !s.by && !t.exact && this.busy === null && !this.listened.has(once) && document.visibilityState === 'visible' && this.canListen) { this.listened.add(once); this.lineUp(); }
+      }
     } else { this.finds = null; if (id && show.loaded === id && show.tubeReady) this.tube(now); }
     if (say !== this.said) { this.said = say; this.line.textContent = say; this.line.hidden = !say; }
   }

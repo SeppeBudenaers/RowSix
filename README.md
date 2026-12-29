@@ -25,8 +25,7 @@ Add `?party=some-name` to the address for a separate cinema with its own program
 | W A S D | walk (the same positions work on AZERTY) |
 | Shift, Space | run, jump |
 | F | use, sit down, stand up, pick up something you threw |
-| Esc | your tablet: YouTube, Movies, My list, Queue, Friends, Character, Invite, Settings |
-| R | the queue: pause, skip, volume |
+| Esc | your tablet: YouTube, Movies, My list, Subtitles, Queue, Friends, Character, Invite, Settings |
 | Click | throw what you hold; keep the button down to throw harder |
 | Right click | toss a handful of popcorn |
 | E | eat or drink, until it is empty; F at the bar fills it up |
@@ -85,7 +84,7 @@ If the room is empty by then, it waits for the first person to walk in.
 
 ## Subtitles
 
-Choose them in Queue; everybody picks their own language and size.
+Choose them in the Subtitles app; everybody picks their own language and size.
 
 - RowSix looks for subtitles for every shared film by itself, on OpenSubtitles.com: first by the file
   itself, which gives subtitles that fit exactly, otherwise by the title in its name. Pick a language
@@ -95,7 +94,12 @@ Choose them in Queue; everybody picks their own language and size.
   stays in `opensubtitles-key.txt` there. Without an account signed in, OpenSubtitles gives 5
   subtitle files a day; searching has no limit. Only the title and the fingerprint of the film go there.
 - For your own film, choose or drop the `.srt` or `.vtt` file together with it, or use *Add subtitles*
-  in Movies. `Film.nl.srt` is listed as Dutch. *Earlier* and *Later* shift them for you alone.
+  in Movies. `Film.nl.srt` is listed as Dutch.
+- Subtitles from the internet often start at another moment, or drift because they were made for another
+  frame rate. The computer that shares the film listens to it for a minute while you watch, and lines
+  them up with the voices. If it is not sure, or gets it wrong, open Subtitles and click the line you
+  hear: that fixes it for everybody in the room. A second click, five minutes or more later in the
+  film, also takes out the drift.
 - For YouTube, the captions the video has itself are listed once it plays.
 
 ## Your character
@@ -141,5 +145,5 @@ the window. It joins the queue like any other video.
 together, `lobby.js`, `rooms.js` and `starship.js` build the spaces, `kit.js` has the shapes and materials they share,
 `posters.js` draws the posters, `museum.js` the glass cases, `closet.js` the closet door, `beam.js` is the projector light,
 `show.js` the screen, `films.js` films from your own computer, `lamps.js` the lighting, `post.js` glow and reflections,
-`subs.js` subtitles, `friends.js` and `mylist.js` those two apps,
+`subs.js` subtitles, `lineup.js` lining them up, `subsapp.js` their app, `friends.js` and `mylist.js` those two apps,
 `items.js` everything you can throw, `people.js` the visitors, `looks.js` their outfits, `character.js` the Character app, `audio.js` the sound effects.

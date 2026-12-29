@@ -7,6 +7,7 @@ import { LOBBY, SHOP, VENUES, lobby } from './lobby.js';
 import { ITEMS, FLAVORS, Toss, makeItem, morsel, nameOf } from './items.js';
 import { shareFile, still, isFile, own, ownIds, fileName, sendSubs, stem, ACCEPT } from './films.js';
 import { Subtitles, isSubs, readSubs, labelOf } from './subs.js';
+import { subtitlesApp } from './subsapp.js';
 import { friendsApp } from './friends.js';
 import { myList } from './mylist.js';
 import { Post, Mirror, polish } from './post.js';
@@ -22,7 +23,7 @@ import * as sfx from './audio.js';
 const $ = id => document.getElementById(id);
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('rowsix.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('rowsix.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const EMOTES = ['👏', '😂', '😱', '😭', '❤️', '🤫'];
-const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['R', 'queue'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T', 'chat'], ['1 to 6', 'react'], ['H', 'honk, behind the wheel of a car'], ['V', 'fill your view with the film'], ['Wheel', 'zoom'], ['C', 'mouse on the film, to skip an ad']];
+const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T', 'chat'], ['1 to 6', 'react'], ['H', 'honk, behind the wheel of a car'], ['V', 'fill your view with the film'], ['Wheel', 'zoom'], ['C', 'mouse on the film, to skip an ad']];
 
 /* ---------------------------------------------------------------- Scene */
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, alpha: true, powerPreference: 'high-performance' });
@@ -140,7 +141,7 @@ function drawSlide(name, time) {
     }
     else if (want === 'pause') {
       grad.addColorStop(0, '#1a34b4'); grad.addColorStop(1, '#0a1550'); g.fillStyle = grad; g.fillRect(0, 0, W, H); g.fillStyle = '#fff'; g.font = '900 190px Urbanist'; g.fillText('Pauze', W / 2, 262);
-      g.fillStyle = '#ffb52a'; g.font = '700 40px Urbanist'; g.fillText('Time for popcorn. Press R to go on.', W / 2, 408);
+      g.fillStyle = '#ffb52a'; g.font = '700 40px Urbanist'; g.fillText('Time for popcorn. Press Esc to go on.', W / 2, 408);
     } else {
       grad.addColorStop(0, '#0b1030'); grad.addColorStop(1, '#04050e'); g.fillStyle = grad; g.fillRect(0, 0, W, H); g.fillStyle = v.color; g.font = v.font; g.fillText(v.title, W / 2, 235, 880); g.fillStyle = '#f2f4ff'; g.font = '600 40px Urbanist';
       (want === 'stuck' ? ['This programme will not play here.', 'Press Esc and pick another.'] : ['Take a seat.', 'The show starts when you do.']).forEach((l, k) => g.fillText(l, W / 2, 372 + k * 56));
@@ -201,7 +202,7 @@ const receive = {
   hold(m) { people.get(m.id)?.hold(m.item, m.flavor); },
   eat(m) { const p = people.get(m.id); if (p) p.eat = 1; },
   share(m) { const q = asks.get(m.ref); asks.delete(m.ref); if (m.error) q?.no(new Error(m.error)); else q?.ok(m); },
-  subs(m) { subs.failed(m.id, m.label, m.error); note(m.error); refreshExtras(); },
+  subs(m) { subs.failed(m.id, m.label, m.error); note(m.error); },
   sharing(m) { arriving.set(m.id, m.done); coming.set(m.id, m); refreshRemote(); },
   look(m) { people.get(m.id)?.dress(m.look, m.color); },
   prop(m) { runProp(m.name); },
@@ -325,7 +326,7 @@ function stand(quiet) {
 
 let target = null, fill = false;
 /** The film from edge to edge, as if there were nobody in front of you. */
-function setFill(on) { fill = on && me.zone !== 'lobby'; document.body.classList.toggle('fill', fill); if (fill) helpKeys([['V', 'back to the room'], ['R', 'queue']], 5000); }
+function setFill(on) { fill = on && me.zone !== 'lobby'; document.body.classList.toggle('fill', fill); if (fill) helpKeys([['V', 'back to the room'], ['Esc', 'tablet']], 5000); }
 const dir = new THREE.Vector3(), to = new THREE.Vector3(), aim = new THREE.Vector3();
 function look() {
   const last = target?.key; target = null; if (mode !== 'walk' || me.seat || fill) return;
@@ -455,14 +456,14 @@ async function grab(clicked) {
 }
 /** The mouse is loose while you walk: the pointer shows, and a click takes it back. */
 function showFree() { const free = mode === 'walk' && !locked; document.body.classList.toggle('free', free); $('free').textContent = refusals > 1 ? 'Drag to look around' : 'Click to look around'; $('free').hidden = !free; }
-/* The tablet: Esc brings it up on its home screen, R straight on the queue. */
-const APPS = ['home', 'youtube', 'movies', 'mylist', 'remote', 'friends', 'character', 'invite', 'settings'];
-let ducked = false, tube, friends, mine, subs, wardrobe;
+/* The tablet: Esc brings it up on its home screen. */
+const APPS = ['home', 'youtube', 'movies', 'mylist', 'subtitles', 'remote', 'friends', 'character', 'invite', 'settings'];
+let ducked = false, tube, friends, mine, subs, captions, wardrobe;
 function openPanel(id) {
   const fresh = $('tablet').hidden; if (fresh) sfx.play('pop', .4); tube.closePreview();
   document.body.classList.remove('touch'); $('touch-done').hidden = true; $('chat').hidden = true; $('tablet').hidden = false; for (const a of APPS) $(a).hidden = a !== id;
   mode = 'panel'; wanted++; winding = eating = false; showFree(); keys.clear(); held.clear(); document.exitPointerLock?.(); $('t-home').disabled = id === 'home';
-  $('t-place').textContent = me.zone === 'lobby' ? 'Lobby' : VENUES[me.zone].title; tick(); refreshRemote(); if (id === 'invite') fillInvite(); if (id === 'youtube') tube.show(); if (id === 'friends') friends.show(); if (id === 'mylist') mine.show(); if (id === 'character') wardrobe.show();
+  $('t-place').textContent = me.zone === 'lobby' ? 'Lobby' : VENUES[me.zone].title; tick(); refreshRemote(); if (id === 'invite') fillInvite(); if (id === 'youtube') tube.show(); if (id === 'friends') friends.show(); if (id === 'mylist') mine.show(); if (id === 'subtitles') captions?.show(); if (id === 'character') wardrobe.show();
 }
 function resume() { tube.closePreview(); $('tablet').hidden = true; for (const a of APPS) $(a).hidden = true; $('chat').hidden = true; mode = 'walk'; document.body.classList.remove('touch'); $('touch-done').hidden = true; document.activeElement?.blur?.(); grab(); }
 /** What moves by itself on the tablet: the clock and the progress of the film. */
@@ -543,8 +544,8 @@ function refreshMovies(s) {
   $('m-count').textContent = !s ? 'Walk into a room to share a film there.' : list.length ? 'Shared in this room' : 'No films shared in this room yet';
   $('m-list').replaceChildren(...list.map(({ id, i }) => {
     const li = document.createElement('li'), text = document.createElement('span'), b = document.createElement('b'), small = document.createElement('small'), d = arriving.get(id), on = i === s.index; title(id).then(t => { b.textContent = t; });
-    small.textContent = [s.by[i] && `Added by ${s.by[i]}`, s.subs?.[id] && `subtitles: ${s.subs[id].join(', ')}`, FOUND[s.finds?.[id]?.status]?.(s.finds[id]).replace(/^[FLN](?=o)/, c => c.toLowerCase()).replace(/ Wrong.*| Try the.*/, '').replace(/\.$/, ''), on ? 'on now' : i < s.index ? 'already shown' : 'in the queue', d < 100 && `${d}% in`].filter(Boolean).join(', '); text.append(b, small); li.append(text);
-    { const k = document.createElement('button'); k.type = 'button'; k.textContent = 'Find subtitles'; k.disabled = ['busy', 'nokey', 'badkey'].includes(s.finds?.[id]?.status) && !(HOST && s.finds[id].status !== 'busy'); k.onclick = () => { $('m-find').hidden = false; $('m-find').dataset.id = id; $('m-title').value = s.finds?.[id]?.title.replace(/ \(\d+\)$/, '') || fileName(id).replace(/[._]+/g, ' '); $('m-title').select(); }; li.append(k); }
+    small.textContent = [s.by[i] && `Added by ${s.by[i]}`, s.subs?.[id] && `subtitles: ${s.subs[id].join(', ')}`, FOUND[s.finds?.[id]?.status]?.(s.finds[id]).replace(/^[FLN](?=o)/, c => c.toLowerCase()).replace(/ Pick.*| Try .*/, '').replace(/\.$/, ''), on ? 'on now' : i < s.index ? 'already shown' : 'in the queue', d < 100 && `${d}% in`].filter(Boolean).join(', '); text.append(b, small); li.append(text);
+    { const k = document.createElement('button'); k.type = 'button'; k.textContent = 'Find subtitles'; k.disabled = ['busy', 'nokey', 'badkey'].includes(s.finds?.[id]?.status) && !(HOST && s.finds[id].status !== 'busy'); k.onclick = () => askTitle(id); li.append(k); }
     if (own(id)) { const k = document.createElement('button'); k.type = 'button'; k.textContent = 'Add subtitles'; k.onclick = () => { bring.to = id; $('m-subs').click(); }; li.append(k); }
     if (!on) for (const [label, act] of [['Play now', () => ctl('jump', { index: i })], ['Remove', () => ctl('remove', { index: i, id })]]) { const k = document.createElement('button'); k.type = 'button'; k.textContent = label; k.onclick = act; li.append(k); }
     return li;
@@ -621,23 +622,18 @@ $('h-save').onclick = () => { const s = shows[me.zone], id = s?.ids[s.index]; if
 
 /* Subtitles, breaks and start times, in the Queue app. */
 const clockTime = t => new Date((t - offset) * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-let trackKey = '';
 const HOST = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const FOUND = {
-  busy: () => 'Looking for subtitles…', found: f => `Found for ${f.title}. Wrong film? Look by title in Movies.`, none: () => 'No subtitles found. Try the title of the film in Movies.', failed: () => 'OpenSubtitles did not answer. Try again in Movies.',
+  busy: () => 'Looking for subtitles…', found: f => `Found for ${f.title}. Pick your language.`, none: () => 'No subtitles found. Try the title of the film.', failed: () => 'OpenSubtitles did not answer. Try again with the title.',
   nokey: () => HOST ? 'To find subtitles by itself, RowSix needs a free key. Open “Add subtitle key” in the RowSix folder.' : '', badkey: () => HOST ? 'OpenSubtitles does not accept the key. Open “Add subtitle key” in the RowSix folder.' : 'No subtitles found.',
 };
-$('s-other').onclick = () => { const t = subs.track, s = shows[me.zone]; if (t && s) { subs.trouble = ''; ctl('subget', { id: s.ids[s.index], lang: t.lang, label: t.label, another: true }); } };
+/** Looks subtitles up under a title that somebody types. */
+function askTitle(id) { const f = shows[me.zone]?.finds?.[id]; $('m-find').hidden = false; $('m-find').dataset.id = id; $('m-title').value = f?.title.replace(/ \(\d+\)$/, '') || fileName(id).replace(/[._]+/g, ' '); $('m-title').focus(); $('m-title').select(); }
 $('m-find').onsubmit = e => { e.preventDefault(); const q = $('m-title').value.trim(); if (q) ctl('subfind', { id: $('m-find').dataset.id, q }); $('m-find').hidden = true; };
 function refreshExtras() {
-  if ($('remote').hidden || !subs) return; const s = shows[me.zone]; const f = isFile(s?.ids[s.index]) && subs.finds, t = subs.track; $('s-row').hidden = !s || !(subs.options.length || f?.status);
-  $('s-other').hidden = !(t?.count > 1) || t.online; $('s-say').textContent = !f ? '' : subs.trouble || (t?.online ? 'Fetching them…' : t?.lang ? `From OpenSubtitles.com, for ${f.title}` : FOUND[f.status]?.(f) || ''); $('b-row').hidden = !s || !!s.until; $('b-on').hidden = !s?.until;
+  if ($('remote').hidden) return; const s = shows[me.zone]; $('b-row').hidden = !s || !!s.until; $('b-on').hidden = !s?.until;
   if (s?.until) $('b-text').textContent = `${s.t > 0 ? 'Goes on' : 'Starts'} at ${clockTime(s.until)}, in ${stamp(Math.max(0, s.until - now()))}`;
-  const k = subs.tracks.map(q => q.label + !!q.online).join('\n') + '\n\n' + subs.chosen; if (k !== trackKey) { trackKey = k; $('s-track').replaceChildren(new Option('Off', ''), ...subs.tracks.map(q => new Option(q.online ? `${q.label}, found online` : q.label, q.label))); $('s-track').value = subs.chosen; }
-  $('s-size').value = subs.size; $('s-shift').hidden = !isFile(s?.ids[s.index]) || !subs.chosen; $('s-shift').querySelector('output').textContent = subs.shift ? `${Math.abs(subs.shift)} s ${subs.shift > 0 ? 'earlier' : 'later'}` : '';
 }
-$('s-track').onchange = e => { subs.choose(e.target.value); refreshExtras(); }; $('s-size').onchange = e => subs.resize(e.target.value);
-for (const b of document.querySelectorAll('[data-shift]')) b.onclick = () => { subs.shift += +b.dataset.shift; refreshExtras(); };
 for (const b of document.querySelectorAll('[data-rest]')) b.onclick = () => ctl('rest', { seconds: +b.dataset.rest });
 $('b-go').onclick = () => {
   const [h, m] = $('b-at').value.split(':').map(Number); if (!(m >= 0)) return $('b-at').focus(); const at = new Date(); at.setHours(h, m, 0, 0); if (at <= new Date()) at.setDate(at.getDate() + 1);
@@ -663,8 +659,7 @@ $('p-keys').replaceChildren(...KEYS.map(([k, t]) => { const d = document.createE
 $('chat').onsubmit = e => { e.preventDefault(); const t = $('chat-text').value.trim(); if (t) send({ type: 'chat', text: t }); $('chat-text').value = ''; resume(); };
 
 addEventListener('keydown', e => {
-  const typing = e.target.matches?.('input:not([type=range]):not([type=checkbox]), select');
-  if (mode === 'panel' || mode === 'chat') { if (e.key === 'Escape' || (mode === 'panel' && !typing && !e.repeat && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'r' && !$('remote').hidden)) { e.preventDefault(); if (e.key !== 'Escape' || !tube.closePreview()) resume(); } return; }
+  if (mode === 'panel' || mode === 'chat') { if (e.key === 'Escape') { e.preventDefault(); if (!tube.closePreview()) resume(); } return; }
   if (mode === 'touch') { if (e.key === 'Escape' || e.key.toLowerCase() === 'c') { e.preventDefault(); resume(); } return; }
   if (mode !== 'walk' || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase(), a = MOVE[e.code] || LETTER[k];
@@ -673,7 +668,6 @@ addEventListener('keydown', e => {
   if (k === 'f') { if (gameLock) { foyer.game.on = 0; gameLock = false; } else if (fill) setFill(false); else if (me.seat) stand(); else target?.act(); }
   else if (k === 'v') { if (me.zone === 'lobby') note('Walk into a room first.'); else setFill(!fill); }
   else if (k === 'h') honk();
-  else if (k === 'r') openPanel('remote');
   else if (k === 't') { e.preventDefault(); mode = 'chat'; keys.clear(); held.clear(); document.exitPointerLock?.(); $('chat').hidden = false; $('chat-text').focus(); }
   else if (k === 'e' && me.held) { eating = true; bite(); }
   else if (k === 'x' && me.held) { hold(null); }
@@ -722,7 +716,7 @@ function light(dt) {
     zoneShown = me.zone; ramp = .35;
     if (out) { const s = r.screen; key.position.copy(r.group.localToWorld(lp.set(0, s.y, s.z + .5))); key.target.position.copy(r.group.localToWorld(lp.set(0, r.outdoors ? 0 : -1.5, s.z + 17))); key.angle = 1.2; } else { key.position.set(0, 7, 2.2); key.target.position.set(0, 0, 2.19); key.angle = 1.2; key.color.set(0xf0e6ff); }
     key.target.updateMatrixWorld(); scene.environment = r.env;
-    if (mode !== 'start') { $('venue').textContent = out ? r.title : 'RowSix'; $('venue').classList.add('on'); clearTimeout(light.h); light.h = setTimeout(() => $('venue').classList.remove('on'), 2400); if (out && !light.told) { light.told = 1; helpKeys([['F', 'sit down'], ['R', 'queue']], 14000); } }
+    if (mode !== 'start') { $('venue').textContent = out ? r.title : 'RowSix'; $('venue').classList.add('on'); clearTimeout(light.h); light.h = setTimeout(() => $('venue').classList.remove('on'), 2400); if (out && !light.told) { light.told = 1; helpKeys([['F', 'sit down'], ['Esc', 'queue, subtitles and more']], 14000); } }
     refreshRemote();
   }
   ramp = Math.min(1, ramp + dt * 1.5);
@@ -838,7 +832,8 @@ async function start() {
   for (const g of hand.userData.grip) g.castShadow = false;
   show = new Show($('film'), camera, { now, notice: note, ended: (room, rev) => { if (room === me.zone) send({ type: 'ctl', room, op: 'ended', rev }); },
     loaded: (room, rev) => { if (room === me.zone) send({ type: 'ctl', room, op: 'loaded', rev }); } });
-  subs = new Subtitles(show, store, (id, t, another) => ctl('subget', { id, lang: t.lang, label: t.label, another }));
+  subs = new Subtitles(show, store, (op, more) => ctl(op, more));
+  captions = subtitlesApp($('subtitles'), { subs, stamp, say: f => FOUND[f?.status]?.(f) || '', ask: () => { const id = subs.id; openPanel('movies'); askTitle(id); } });
   // A tab in the background draws nothing, but must keep up with the film.
   setInterval(() => { if (mode !== 'start' && performance.now() - drawn > 400) { chooseFilm(); show.sync(); } }, 500);
   quality();

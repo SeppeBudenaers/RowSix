@@ -167,6 +167,7 @@ class Show:
                 "playing": self.playing, "started": self.started, "waiting": self.waiting, "until": self.until, "rev": self.rev,
                 "subs": {i: [name for name, _ in files[i].subs] for i in self.ids if i in files and files[i].subs},
                 "finds": {i: files[i].finds() for i in self.ids if i in files},
+                "syncs": {i: files[i].sync for i in self.ids if i in files and files[i].sync},
                 "names": {i: files[i].name for i in self.ids if i in files}}
 
 
@@ -274,6 +275,7 @@ class Film:
         self.find = {"status": "", "title": "", "langs": {}}    # what OpenSubtitles has for it
         self.taken, self.fetching = {}, set()       # which of those each language uses now
         self.online = set()     # labels of the subtitles that came from there
+        self.sync, self.texts = {}, 0       # label: [number of the text, rate, shift, moment it was set at, by whom]
         self.path = Film.folder / self.id[1:]
         self.path.mkdir(parents=True)
 
@@ -292,6 +294,13 @@ class Film:
         self.touched = time.time()
         self.lately.append((self.touched, len(data)))
         self.wake()
+
+    def put_subs(self, label, text):
+        """Adds subtitles, or replaces those with the same name; those start out not lined up."""
+        self.subs = [s for s in self.subs if s[0] != label][:11] + [(label, text)]
+        self.texts += 1
+        self.sync = {s[0]: self.sync.get(s[0]) for s in self.subs}
+        self.sync[label] = [self.texts, 1, 0, None, ""]
 
     def finds(self):
         """Per language: how many there are, whether the best was made for this very file, which one is in use."""
@@ -636,11 +645,22 @@ def control(party, member, msg):
         else:
             show.rest(seconds)
             party.send({"type": "rest", "room": room, "name": member.name, "until": show.until})
-    elif op in ("subfind", "subget"):
+    elif op in ("subfind", "subget", "subsync"):
         film = files.get(msg.get("id")) if isinstance(msg.get("id"), str) else None
         if not film or film.party is not party:
             return
-        if op == "subfind":
+        if op == "subsync":
+            label = msg.get("label")
+            sync = film.sync.get(label) if isinstance(label, str) else None
+            auto = msg.get("auto") is True
+            # Listening never undoes what somebody set by hand, and never counts for other subtitles.
+            if sync and sync[0] == msg.get("text") and not (auto and sync[4] not in ("", "auto")):
+                rate, shift = number(msg.get("rate"), .9, 1.1, 1), number(msg.get("shift"), -36000, 36000)
+                anchor = None if msg.get("anchor") is None else number(msg["anchor"], 0, 86400)
+                plain = rate == 1 and not shift and anchor is None and not auto
+                film.sync[label] = [sync[0], rate, round(shift, 3), anchor, "" if plain else "auto" if auto else member.name]
+                Finder.tell(film)
+        elif op == "subfind":
             typed = re.sub(r"[\x00-\x1f]", "", str(msg.get("q", ""))).strip()[:120]
             Finder.start(Finder.find(film, typed or None))
         else:
@@ -918,7 +938,7 @@ class Finder:
             def rank(a):
                 words = set(re.findall(r"\w+", str(a.get("release") or "").lower()))
                 return (a.get("moviehash_match") is True, not a.get("foreign_parts_only"), not (a.get("ai_translated") or a.get("machine_translated")),
-                        len(words & like) / (len(words | like) or 1) > .5, not a.get("hearing_impaired"), number(a.get("download_count"), 0, 1e12))
+                        round(len(words & like) / (len(words | like) or 1), 1), not a.get("hearing_impaired"), number(a.get("download_count"), 0, 1e12))
             rows = sorted((a for a in cls.rows(page) if a.get("language", "").lower() == lang and isinstance(a["files"][0].get("file_id"), int)), key=rank, reverse=True)[:6]
             if rows:
                 found[lang] = [(a["files"][0]["file_id"], a.get("moviehash_match") is True) for a in rows]
@@ -955,6 +975,7 @@ class Finder:
         film.find = {"status": status, "title": title or "", "langs": langs}
         # Another title was meant: what came with the wrong one goes.
         film.subs = [s for s in film.subs if s[0] not in film.online]
+        film.sync = {k: v for k, v in film.sync.items() if k not in film.online}
         film.taken, film.online = {}, set()
         cls.tell(film)
 
@@ -979,7 +1000,7 @@ class Finder:
                 cls.cache[choices[index][0]] = text
             if film.gone or film.find["langs"].get(lang) is not choices:
                 return
-            film.subs = [s for s in film.subs if s[0] != label][:11] + [(label, text)]
+            film.put_subs(label, text)
             film.taken[lang] = index
             film.online.add(label)
             cls.tell(film)
@@ -1198,7 +1219,7 @@ async def receive_subs(reader, writer, headers, path, query):
     kept = [s for s in film.subs if s[0] != label]
     if len(kept) >= 8:
         return respond(writer, 400, b"Bad request")
-    film.subs = kept + [(label, text)]
+    film.put_subs(label, text)
     film.online.discard(label)
     respond(writer, 200, b"{}", "application/json")
     for name, show in film.party.shows.items():
