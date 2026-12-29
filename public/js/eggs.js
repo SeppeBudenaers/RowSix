@@ -80,7 +80,7 @@ export function eggs(w) {
   let raid = null; const RUN = 3.4, SHOW = 5.6;
   /** A free lane through a room: the straight line with the least furniture on it. In the foyer that is the middle aisle. */
   function lane(r) {
-    let best = null; for (const k of [0, .5, -.5, .94, -.94]) { const x = k * (r.W / 2 - .3), hits = r.colliders.filter(c => x > c.x0 - .2 && x < c.x1 + .2 && c.z0 > -r.D + 3 && c.z1 < -.6 && c.y1 - c.y0 < 5).length; if (!best || hits < best[1]) best = [x, hits]; } return best[0];
+    let best = null; for (const k of [0, .5, -.5, .94, -.94]) { const x = k * (r.W / 2 - .3), hits = (r.solid || r.colliders).filter(c => x > c.x0 - .2 && x < c.x1 + .2 && c.z0 > -r.D + 3 && c.z1 < -.6 && c.y1 - c.y0 < 5).length; if (!best || hits < best[1]) best = [x, hits]; } return best[0];
   }
   /** He runs up to whoever said it, shows off, and is gone. */
   function banana(zone, id) {

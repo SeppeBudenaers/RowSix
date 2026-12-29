@@ -73,8 +73,9 @@ around: they see every change. Friends themselves cannot edit.
   ready-made designs to start from.
 
 Move around with W A S D, E and Q for up and down, and the right mouse button to look. R turns, F flies to what you picked,
-Delete removes, Ctrl+D doubles, Ctrl+Z undoes. Changes are saved right away in `public/library/level.json`. The walls and
-doors of the lobby and the four halls are still code and cannot be moved.
+Delete removes, Ctrl+D doubles, Ctrl+Z undoes. Changes are saved right away in `public/library/level.json`. Seat rows,
+cars and most of the decoration of the four halls can be moved or hidden too. Walls, floors, stairs, screens and doors of the
+lobby and those halls are still code and stay where they are.
 
 To add models or posters as files: [public/library/README.md](public/library/README.md).
 

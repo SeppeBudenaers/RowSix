@@ -1,7 +1,7 @@
 // IMAX, The Palace and Starlite; Deck Nine is in starship.js. Each is built in its own coordinates: you enter at the
 // origin and face -z, the screen hangs at the far end, the projector is above the door.
 import * as THREE from 'three';
-import { Builder, mat, mats, neon, glowMat, textTex, canvasTex, plane, halo, seatParts, strip, cushion, instanced, blocks, rand } from './kit.js';
+import { Builder, mat, mats, neon, glowMat, textTex, canvasTex, plane, halo, seatParts, strip, cushion, instanced, pieces, rand } from './kit.js';
 import { lamp } from './lamps.js';
 import { station } from './items.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -55,15 +55,21 @@ function flip(g) { // mirrored shapes need their triangles turned round
 
 export function room(name, W, D, screen, lens, extra) {
   const group = new THREE.Group(), b = new Builder(group), house = new House();
-  return { r: { name, group, house, W, D, screen, lens, props: {}, interact: [], seats: [], lamps: [], colliders: b.colliders, haze: 1, ...extra }, b, group, house };
+  const r = { name, group, house, W, D, screen, lens, props: {}, interact: [], seats: [], lamps: [], colliders: b.colliders, haze: 1, ...extra };
+  return { r, b, group, house, piece: pieces(r, b, group, name + '-') };
 }
 
 const WELL = new THREE.MeshBasicMaterial({ color: 0x020203 });
-export function seating(r, style, spots, m, pitch, eye = 1.18) {
-  r.seats = spots.map((s, i) => ({ ...s, id: `${r.name}:${i}`, label: 'ABCDEFGHIJKLMN'[s.row] + s.col, eye, exit: { x: s.x, z: s.z - 0.74 } }));
-  const { arm, ...parts } = seatParts(style, pitch), arms = new Map();
-  for (const s of spots) for (const k of [-.5, .5]) { const x = s.x + k * pitch; arms.set(`${s.row} ${Math.round(x * 50)}`, { x, y: s.y, z: s.z }); }
-  for (const [list, at] of [[parts, spots], [arm, [...arms.values()]]]) for (const some of blocks(at)) for (const k in list) r.group.add(instanced(list[k], k === 'well' ? WELL : m[k], some, k !== 'glow' && k !== 'well'));
+/** Rows of seats, left and right of the aisle: each of them can be moved. `extra(row, side)` adds what belongs to a row. */
+export function seating(r, piece, style, spots, m, pitch, extra, eye = 1.18) {
+  const { arm, ...parts } = seatParts(style, pitch), rows = new Map(); spots.forEach((s, i) => { const k = `${s.row} ${Math.sign(s.x)}`; if (!rows.has(k)) rows.set(k, []); rows.get(k).push({ ...s, id: `${r.name}:${i}`, label: 'ABCDEFGHIJKLMN'[s.row] + s.col, eye, exit: { x: s.x, z: s.z - 0.74 } }); });
+  for (const list of rows.values()) {
+    const { row, y, z } = list[0], side = Math.sign(list[0].x), xs = list.map(s => s.x), lo = Math.min(...xs), hi = Math.max(...xs), letter = 'ABCDEFGHIJKLMN'[row];
+    piece(`row-${letter.toLowerCase()}-${side < 0 ? 'left' : 'right'}`, `Row ${letter}, ${side < 0 ? 'left' : 'right'}`, (lo + hi) / 2, z, 0, () => {
+      r.seats.push(...list); extra(row, side, y, z); const arms = Array.from({ length: list.length + 1 }, (_, i) => ({ x: lo + (i - .5) * pitch, y, z }));
+      for (const [kit, at] of [[parts, list], [arm, arms]]) for (const k in kit) r.group.add(instanced(kit[k], k === 'well' ? WELL : m[k], at, k !== 'glow' && k !== 'well'));
+    }, { y, on: 'floor' });
+  }
 }
 
 /** Recessed ceiling spot: the light, its glowing lens and a trim ring. */
@@ -98,7 +104,7 @@ export function imax() {
     // Aisles have an extra half step, like any stadium stair.
     const aisle = Math.abs(x) < 1.02 || Math.abs(x) > 10.4; return -rise * (i + 1) + (aisle && (z0 - z) % pitch < .5 ? rise / 2 : 0);
   };
-  const { r, b, group, house } = room('imax', W, D, { w: 21, h: 11.8125, y: 1.5, z: -29.6 }, V(0, 6.5, -0.7), { floor: step, haze: .9 });
+  const { r, b, group, house, piece } = room('imax', W, D, { w: 21, h: 11.8125, y: 1.5, z: -29.6 }, V(0, 6.5, -0.7), { floor: step, haze: .9 });
   const blue = 0x2f6bff, led = house.lamp(blue, 5, .3), thin = neon(blue, 1.7);
   const m = { wall: mats.fabric(0x363b4c, 1.2), carpet: mats.carpet(0x30364a, 0x5a6fb0, .12), cloth: mats.upholstery(0x5a5f6c), frame: mat(0x101114, .55), metal: mat(0x2a2c30, .35, .8), trim: mats.metal(0x2b2d33, .4), ceiling: mats.ceiling(0x2a2c33) };
   // Stands.
@@ -114,22 +120,22 @@ export function imax() {
   const spots = [];
   for (let i = 0; i < rows; i++) {
     const z = z0 - i * pitch - .48, y = -rise * (i + 1);
-    for (const s of [-1, 1]) { for (let k = 0; k < 13; k++) spots.push({ x: s * (1.46 + k * .7), y, z, row: i, col: s < 0 ? 13 - k : 14 + k }); b.solid(s < 0 ? -10.35 : 1.08, s < 0 ? -1.08 : 10.35, z - .3, z + .4, y, y + 1.2); }
+    for (const s of [-1, 1]) { for (let k = 0; k < 13; k++) spots.push({ x: s * (1.46 + k * .7), y, z, row: i, col: s < 0 ? 13 - k : 14 + k }); }
   }
-  spots.sort((a, c) => a.row - c.row || a.col - c.col); seating(r, 'modern', spots, m, .7);
+  spots.sort((a, c) => a.row - c.row || a.col - c.col); seating(r, piece, 'modern', spots, m, .7, (row, s, y, z) => b.solid(s < 0 ? -10.35 : 1.08, s < 0 ? -1.08 : 10.35, z - .3, z + .4, y, y + 1.2));
   // Shell.
   for (const s of [-1, 1]) {
     b.box(m.wall, .3, top - low, D, s * (W / 2 + .15), low, -D / 2, { solid: true });
     // A line of light follows the stands down to the screen.
     const run = rows * pitch, x = s * (W / 2 - .05), line = [[-.3, 1.4], [z0, 1.4], [z0 - run, 1.4 - rows * rise], [-D + .95, 1.4 - rows * rise]];
     strip(b, m.trim, line, x, .1, .16); strip(b, led, line, x - s * .055, .03, .035);
-    for (let i = 0; i < 6; i++) speaker(b, m.frame, m.metal, s * (W / 2 - .26), 6.75 - i * .1, -4 - i * 4.2, -s * Math.PI / 2);
+    for (let i = 0; i < 6; i++) piece(`speaker-${i + 1}-${s < 0 ? 'left' : 'right'}`, 'Wall speaker', s * W / 2, -4 - i * 4.2, -s * Math.PI / 2, () => speaker(b, m.frame, m.metal, s * (W / 2 - .26), 6.75 - i * .1, -4 - i * 4.2, -s * Math.PI / 2), { y: 6.75 - i * .1, on: 'wall' });
     // Outline lettering across the wall.
     const sign = canvasTex(2048, 640, g => { g.font = '800 500px Urbanist'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.letterSpacing = '26px'; g.lineWidth = 11; g.lineJoin = 'round'; g.strokeStyle = '#fff'; g.strokeText('IMAX', 1024, 340); });
     const mm = new THREE.MeshBasicMaterial({ map: sign, transparent: true, depthWrite: false }); mm.color.setHex(0x5b8cff).multiplyScalar(3.4); house.mats.push([mm, mm.color.clone(), .05]);
-    group.add(plane(mm, 9.6, 3, s * (W / 2 - .03), 3.7, -13.6, -s * Math.PI / 2));
+    piece(`letters-${s < 0 ? 'left' : 'right'}`, 'IMAX letters', s * W / 2, -13.6, -s * Math.PI / 2, () => { group.add(plane(mm, 9.6, 3, s * (W / 2 - .03), 3.7, -13.6, -s * Math.PI / 2)); r.lamps.push(lamp(s * 10.4, 3.7, -13.6, 0x4a7dff, 5, { reach: 9 })); }, { y: 3.7, on: 'wall' });
     for (let i = 0; i < 5; i++) r.lamps.push(lamp(s * 11.4, 1.3 - i * 1.05, -3 - i * 4.4, blue, 1.7, { reach: 5, kind: 'accent' }));
-    r.lamps.push(lamp(s * 10.4, 3.7, -13.6, 0x4a7dff, 5, { reach: 9 })); for (let i = 0; i < 6; i++) r.lamps.push(lamp(s * 11, 8.3, -2.6 - i * 4.4, 0xffd9b0, 16, { to: [s * 12, 2, -2.6 - i * 4.4], cone: [16, 40], reach: 14 }));
+    for (let i = 0; i < 6; i++) r.lamps.push(lamp(s * 11, 8.3, -2.6 - i * 4.4, 0xffd9b0, 16, { to: [s * 12, 2, -2.6 - i * 4.4], cone: [16, 40], reach: 14 }));
   }
   exitFrame(r, b, m.trim, led); doorWall(b, m.wall, W, -.7, top, -.16); b.box(m.wall, W, .3, .0 + .3, 0, top - .31, -.17);
   b.box(mat(0x050506, 1), W, top - low, .3, 0, low, -D - .15, { solid: true }); b.solid(-W / 2, W / 2, -D, -29.1);
@@ -139,7 +145,7 @@ export function imax() {
   for (const s of [-1, 1]) b.box(m.frame, 1.3, 12.6, .2, s * 11.3, low, -29.55); b.box(m.frame, W, .5, .5, 0, low, -29.4).box(led, 20.6, .025, .03, 0, low + .5, -29.13);
   booth(b, m, 6.5);
   // Balustrade along the back row, with a gap for the stairs.
-  for (const s of [-1, 1]) { b.box(m.trim, 9.1, .05, .06, s * 5.75, .98, z0 + .12, { round: .02 }); for (let i = 0; i < 6; i++) b.box(m.trim, .04, .98, .04, s * (1.25 + i * 1.8), 0, z0 + .12); b.solid(s < 0 ? -10.3 : 1.2, s < 0 ? -1.2 : 10.3, z0 + .06, z0 + .18, 0, 1); }
+  for (const s of [-1, 1]) piece(`railing-${s < 0 ? 'left' : 'right'}`, 'Railing', s * 5.75, z0 + .12, 0, () => { b.box(m.trim, 9.1, .05, .06, s * 5.75, .98, z0 + .12, { round: .02 }); for (let i = 0; i < 6; i++) b.box(m.trim, .04, .98, .04, s * (1.25 + i * 1.8), 0, z0 + .12); b.solid(s < 0 ? -10.3 : 1.2, s < 0 ? -1.2 : 10.3, z0 + .06, z0 + .18, 0, 1); }, { on: 'floor' });
   b.flush();
   r.update = (dt, t, c) => house.set(c.house);
   r.level = (kind, h) => kind === 'accent' ? .3 + .7 * h : h; r.key = 1.9; r.envAt = [0, 1.5, -13];
@@ -149,7 +155,7 @@ export function imax() {
 /* ------------------------------------------------ The Palace */
 export function palace() {
   const W = 16, D = 27, top = 8, low = -2.4, slope = z => z > -4 ? 0 : z > -21 ? -2.4 * (-4 - z) / 17 : z > -24.2 ? -2.4 : -1.5;
-  const { r, b, group, house } = room('palace', W, D, { w: 12.4, h: 6.975, y: 2.39, z: -26.2 }, V(0, 5.95, -0.7), { floor: (x, z) => slope(z) });
+  const { r, b, group, house, piece } = room('palace', W, D, { w: 12.4, h: 6.975, y: 2.39, z: -26.2 }, V(0, 5.95, -0.7), { floor: (x, z) => slope(z) });
   const gold = mats.metal(0xb98235, .3), m = { floor: mats.carpet(0x4a0b12, 0x8a2a24, .12), wall: mats.damask(0x4a0c14, 0x7c2526, .45), wood: mats.wood(0x4a2413), cloth: mats.velvet(0x7c0d18), frame: mats.wood(0x2c150b), metal: gold, trim: gold, ceiling: mats.plaster(0xc9b592) };
   const bulb = house.lamp(0xffc98a, 12), aisle = neon(0xffa03c, 1.6), velvet = mats.velvet(0x860b18); velvet.side = THREE.DoubleSide;
   ramp(b, m.floor, -W / 2, W / 2, [[0, 0], [-4, 0], [-21, low], [-24.2, low]]);
@@ -170,7 +176,7 @@ export function palace() {
       b.box(gold, .3, .16, .9, X - s * .15, 5.95, z).box(gold, .24, .5, .8, X - s * .12, 6.2, z).box(gold, .26, .22, .84, X - s * .13, .66, z);
       for (const k of [-1, 1]) b.geo(gold, new THREE.TorusGeometry(.13, .05, 8, 20), X - s * .22, 6.42, z + k * .3, 0, Math.PI / 2);
       if (i < 4) {
-        const zz = z - 2.35, cx = X - s * .06;
+        const zz = z - 2.35, cx = X - s * .06, close = piece.open(`niche-${i + 1}-${s < 0 ? 'left' : 'right'}`, 'Arch with candles', X, zz, -s * Math.PI / 2, { y: 2.9, on: 'wall' });
         // Arched niche: frame, dark mirror-like panel and a pair of candle lamps.
         const arch = (R, k) => { const q = new THREE.Shape(); q.moveTo(-R, 0); q.lineTo(-R, 2.6); q.absarc(0, 2.6, R, Math.PI, 0, true); q.lineTo(R, 0); q.closePath(); return new THREE.ExtrudeGeometry(q, { depth: k, bevelEnabled: true, bevelSize: .03, bevelThickness: .03, bevelSegments: 3, curveSegments: 28 }); };
         const ringShape = new THREE.Shape(); ringShape.moveTo(-1.3, 0); ringShape.lineTo(-1.3, 2.6); ringShape.absarc(0, 2.6, 1.3, Math.PI, 0, true); ringShape.lineTo(1.3, 0); ringShape.closePath();
@@ -183,18 +189,19 @@ export function palace() {
           b.geo(bulb, new THREE.SphereGeometry(.026, 10, 10), X - s * .22, 3.12, zz + k * .34, 0, 0, 0, [1, 1.9, 1]);
         }
         house.halo(group, 0xff9a40, 1.5, .5, X - s * .3, 3.12, zz);
-        r.lamps.push(lamp(X - s * .42, 3.2, zz, 0xffa552, 5.5, { reach: 7 }));
+        r.lamps.push(lamp(X - s * .42, 3.2, zz, 0xffa552, 5.5, { reach: 7 })); close();
       }
       r.lamps.push(lamp(X - s * .55, 7.35, z, 0xffbd78, 3.4, { reach: 6 }));
     }
     // Royal boxes beside the stage.
     for (const y of [0.5, 3.5]) {
+      const close = piece.open(`box-${y < 1 ? 'low' : 'high'}-${s < 0 ? 'left' : 'right'}`, 'Royal box', X, -22.4, -s * Math.PI / 2, { y: y + 1, on: 'wall' });
       const prof = [[0, 0], [.5, .05], [.95, .3], [1.25, .62], [1.36, .72], [1.36, 1.0], [1.44, 1.02], [1.44, 1.14], [1.3, 1.16]].map(p => new THREE.Vector2(...p));
       b.geo(m.ceiling, new THREE.LatheGeometry(prof, 40, s > 0 ? Math.PI : 0, Math.PI), X, y, -22.4); b.geo(gold, new THREE.TorusGeometry(1.42, .05, 8, 40, Math.PI), X, y + .86, -22.4, Math.PI / 2, 0, s > 0 ? Math.PI / 2 : -Math.PI / 2);
       b.geo(velvet, new THREE.TorusGeometry(1.38, .075, 8, 40, Math.PI), X, y + 1.18, -22.4, Math.PI / 2, 0, s > 0 ? Math.PI / 2 : -Math.PI / 2);
       b.box(mat(0x0b0406, 1), .03, 2, 2.3, X - s * .01, y + 1.05, -22.4); const d = drape(1.1, 1.9, 6, .06);
       for (const k of [-1, 1]) b.geo(velvet, d, X - s * .1, y + 2, -22.4 + k * .8, 0, -s * Math.PI / 2);
-      r.lamps.push(lamp(X - s * .5, y + 2.5, -22.4, 0xffa050, 2.4, { reach: 4 }));
+      r.lamps.push(lamp(X - s * .5, y + 2.5, -22.4, 0xffa050, 2.4, { reach: 4 })); close();
     }
   }
   // The panelling goes on around the back, up to a gilded door frame.
@@ -206,7 +213,7 @@ export function palace() {
   for (const x of [-5, 5]) b.box(m.ceiling, .5, .34, 24, x, top - .34, -12.2).box(gold, .56, .05, 24, x, top - .385, -12.2);
   b.geo(gold, new THREE.TorusGeometry(2.05, .1, 10, 64), 0, top - .06, -9.25, Math.PI / 2); b.geo(m.dome ??= mats.plaster(0xe2cfa6), new THREE.CircleGeometry(2, 48), 0, top - .03, -9.25, Math.PI / 2);
   // Chandelier: tiers of candles over strings of crystal.
-  const cz = -9.25, crystal = new THREE.MeshStandardMaterial({ color: 0xfff1dc, roughness: .03, metalness: .1, emissive: 0xffb060, emissiveIntensity: .35 }), beads = [];
+  const hung = piece.open('chandelier', 'Chandelier', 0, -9.25, 0, { y: 6.4, on: 'air' }), cz = -9.25, crystal = new THREE.MeshStandardMaterial({ color: 0xfff1dc, roughness: .03, metalness: .1, emissive: 0xffb060, emissiveIntensity: .35 }), beads = [];
   b.cyl(gold, .02, .02, 1.3, 0, 6.7, cz); b.geo(gold, new THREE.SphereGeometry(.14, 18, 14), 0, 6.62, cz);
   for (const [R, y, n] of [[1.3, 6.1, 18], [.85, 6.42, 12], [.45, 6.7, 8]]) {
     b.geo(gold, new THREE.TorusGeometry(R, .028, 8, 48), 0, y, cz, Math.PI / 2);
@@ -214,7 +221,7 @@ export function palace() {
       for (let k = 0; k < 6; k++) beads.push({ x: x * (1 - k * .03), y: y - .06 - k * .055, z: cz + (z - cz) * (1 - k * .03), s: k === 5 ? 1.6 : 1, ry: i }); for (let k = 1; k < 8; k++) beads.push({ x: x * (1 - k / 8), y: y - .02 - Math.sin(k / 8 * Math.PI) * .22 + k * .02, z: cz + (z - cz) * (1 - k / 8), s: .8, ry: k }); }
   }
   group.add(instanced(new THREE.OctahedronGeometry(.02), crystal, beads, false)); house.halo(group, 0xffb060, 4.5, .35, 0, 6.4, cz);
-  r.lamps.push(lamp(0, 6.2, cz, 0xffb870, 46, { reach: 17 }), lamp(0, 6.9, cz, 0xffc88a, 7, { reach: 4 }));
+  r.lamps.push(lamp(0, 6.2, cz, 0xffb870, 46, { reach: 17 }), lamp(0, 6.9, cz, 0xffc88a, 7, { reach: 4 })); hung();
   // Proscenium.
   for (const s of [-1, 1]) {
     b.cyl(m.ceiling, .4, .44, 6.5, s * 7.05, -.75, -24.9, { seg: 32 }).cyl(gold, .56, .62, .22, s * 7.05, -1.5, -24.9, { seg: 32 }).cyl(gold, .5, .56, .3, s * 7.05, -1.28, -24.9, { seg: 32 }).cyl(gold, .46, .5, .22, s * 7.05, -.98, -24.9, { seg: 32 }).cyl(gold, .62, .42, .6, s * 7.05, 5.7, -24.9, { seg: 32 });
@@ -229,8 +236,8 @@ export function palace() {
   b.geo(velvet, drape(14.4, 1.3, 30, .13), 0, 5.75, -25.15);
   // Seats.
   const spots = [];
-  for (let i = 0; i < 8; i++) { const z = -6.2 - i * 1.85, y = slope(z); for (const s of [-1, 1]) { for (let k = 0; k < 9; k++) spots.push({ x: s * (1.42 + k * .64), y, z, row: i, col: s < 0 ? 9 - k : 10 + k }); b.solid(s < 0 ? -6.95 : 1.05, s < 0 ? -1.05 : 6.95, z - .3, z + .42, y, y + 1.2); b.box(aisle, .012, .035, .16, s * 1.068, y + .16, z + .06); } }
-  spots.sort((a, c) => a.row - c.row || a.col - c.col); seating(r, 'velvet', spots, m, .64);
+  for (let i = 0; i < 8; i++) { const z = -6.2 - i * 1.85, y = slope(z); for (const s of [-1, 1]) { for (let k = 0; k < 9; k++) spots.push({ x: s * (1.42 + k * .64), y, z, row: i, col: s < 0 ? 9 - k : 10 + k }); } }
+  spots.sort((a, c) => a.row - c.row || a.col - c.col); seating(r, piece, 'velvet', spots, m, .64, (row, s, y, z) => { b.solid(s < 0 ? -6.95 : 1.05, s < 0 ? -1.05 : 6.95, z - .3, z + .42, y, y + 1.2); b.box(aisle, .012, .035, .16, s * 1.068, y + .16, z + .06); });
   booth(b, m, 5.95); b.flush();
   const curtains = [-1, 1].map(s => { const g = drape(6.8, 8.1, 17, .15); g.translate(-s * 3.4, 0, 0); const c = new THREE.Mesh(g, velvet); c.position.set(s * 6.8, 2.5, -25.6); c.receiveShadow = c.castShadow = true; group.add(c); return c; });
   let open = 0;
@@ -250,7 +257,7 @@ function drape(w, h, folds, depth) {
 
 /* ------------------------------------------------ Starlite Drive-In */
 export function drivein() {
-  const W = 34, D = 47, { r, b, group, house } = room('drivein', W, D, { w: 20, h: 11.25, y: 8.1, z: -44 }, V(0, 4.6, -1.05), { floor: () => 0, outdoors: true, hard: true, haze: .5 });
+  const W = 34, D = 47, { r, b, group, house, piece } = room('drivein', W, D, { w: 20, h: 11.25, y: 8.1, z: -44 }, V(0, 4.6, -1.05), { floor: () => 0, outdoors: true, hard: true, haze: .5 });
   const stucco = mats.plaster(0xb8a88e), wood = mats.wood(0x5a4028), steel = mats.metal(0x8d9299, .42), white = mat(0xe2dccf, .55), pink = house.lamp(0xff3585, 6, .55), teal = house.lamp(0x2fe0cc, 5, .55), warm = house.lamp(0xffbe6a, 8, .3);
   r.wet = mats.asphalt(); b.box(mats.grass(), 160, .1, 120, 0, -.2, -60.3).box(r.wet, W - .4, .1, D - 6, 0, -.1, -D / 2 + 3 - .02);
   const line = mat(0xb9b39c, .85); for (const z of [-13, -21, -29]) for (let i = -2; i <= 2; i++) b.box(line, .1, .006, 5, i * 6.5, .001, z);
@@ -265,30 +272,30 @@ export function drivein() {
   // Neon.
   b.box(pink, W - 1, .045, .045, 0, 6.6, -.36).box(teal, W - 1, .045, .045, 0, 6.42, -.36);
   const sm = new THREE.MeshBasicMaterial({ map: textTex('Starlite', '400 190px Yellowtail', '#ffffff'), transparent: true, side: THREE.DoubleSide, depthWrite: false }); sm.color.setHex(0xff3f92).multiplyScalar(5); house.mats.push([sm, sm.color.clone(), .5]);
-  group.add(plane(sm, 8.5, 2.1, -9.5, 5.1, -.36, Math.PI)); for (const x of [-15, -9.5, -4.5]) r.lamps.push(lamp(x, 5.6, -1.6, 0xff4a94, 12, { reach: 12, kind: 'accent' })); for (const x of [5, 15]) r.lamps.push(lamp(x, 6.2, -1.4, 0x3fdccb, 6, { reach: 10, kind: 'accent' }));
+  piece('sign', 'Starlite sign', -9.5, -.3, Math.PI, () => { group.add(plane(sm, 8.5, 2.1, -9.5, 5.1, -.36, Math.PI)); for (const x of [-15, -9.5, -4.5]) r.lamps.push(lamp(x, 5.6, -1.6, 0xff4a94, 12, { reach: 12, kind: 'accent' })); }, { y: 5.1, on: 'wall' }); for (const x of [5, 15]) r.lamps.push(lamp(x, 6.2, -1.4, 0x3fdccb, 6, { reach: 10, kind: 'accent' }));
   // Snack bar: chrome diner front with a striped awning.
   const stripe = new THREE.MeshStandardMaterial({ map: canvasTex(512, 32, g => { for (let i = 0; i < 16; i++) { g.fillStyle = i % 2 ? '#efe6d4' : '#b32031'; g.fillRect(i * 32, 0, 32, 32); } }), side: THREE.DoubleSide, roughness: .85 });
+  const bar = piece.open('snack-bar', 'Snack bar', 10.5, -1.5, Math.PI, { on: 'floor' });
   b.box(mat(0x4b9e95, .35), 5, 1.0, 1.2, 10.5, 0, -1.5, { solid: true, round: .05 }).box(steel, 5.2, .06, 1.4, 10.5, 1, -1.5).box(mat(0x2a1a12, .8), 4.6, 1.5, .1, 10.5, 1.15, -.42);
   for (let i = 0; i < 3; i++) b.box(steel, 5.02, .03, 1.24, 10.5, .25 + i * .22, -1.5);
   const aw = plane(stripe, 5.4, 1.6, 10.5, 3.05, -1.2, Math.PI, 0); aw.rotation.x = -1.0; aw.castShadow = true; group.add(aw);
   for (let i = 0; i < 6; i++) { const x = 8.4 + i * .84; b.cyl(steel, .02, .02, .25, x, 2.55, -1.3).geo(warm, new THREE.SphereGeometry(.06, 14, 10), x, 2.5, -1.3); } r.lamps.push(lamp(9.3, 2.4, -1.5, 0xffb45e, 9, { reach: 9 }), lamp(11.7, 2.4, -1.5, 0xffb45e, 9, { reach: 9 }));
   station(r, group, 'popcorn', 8.95, 1.06, -1.75, { row: 3, gap: .32, turn: Math.PI, box: [1.3, 1.5, 1.2], sign: .62 });
   station(r, group, 'shake', 10.5, 1.06, -1.75, { row: 4, gap: .26, turn: Math.PI, box: [1.5, 1.5, 1.2], sign: .66 });
-  station(r, group, 'nachos', 12.05, 1.06, -1.75, { row: 3, gap: .34, turn: Math.PI, box: [1.3, 1.5, 1.2], sign: .56 });
+  station(r, group, 'nachos', 12.05, 1.06, -1.75, { row: 3, gap: .34, turn: Math.PI, box: [1.3, 1.5, 1.2], sign: .56 }); bar();
   // Cars.
   // The tall ones stand at the back, so nobody looks at a roof.
   const LOT = [['roadie', 0x1f6f8f], ['ranger', 0xd9d2bf], ['comet', 0xc9647f], ['roadie', 0xb5532a], ['comet', 0x15706b], ['minnow', 0xe2e6e9], ['hauler', 0x8f1c1c], ['comet', 0xd1a23a], ['minnow', 0x8fb0c4], ['hauler', 0x3f6b4a], ['comet', 0x1f4583], ['minnow', 0xe2e6e9]];
   const cars = []; for (const z of [-13, -21, -29]) for (const x of [-9.75, -3.25, 3.25, 9.75]) { const [model, color] = LOT[cars.length]; cars.push({ x, y: 0, z, model, color }); }
-  const lacquer = carMaterial(), made = {}, panes = []; for (const c of cars) { const m = made[c.model] ??= { ...MODELS[c.model](), at: [] }; m.at.push(c); for (const q of m.glass) panes.push(q.clone().translate(c.x, 0, c.z)); }
-  for (const m of Object.values(made)) { const im = instanced(m.kit.bake(), lacquer, m.at); m.at.forEach((c, i) => im.setColorAt(i, new THREE.Color(c.color))); group.add(im); }
-  group.add(new THREE.Mesh(mergeGeometries(panes), new THREE.MeshStandardMaterial({ color: 0xbfd8e6, transparent: true, opacity: .1, roughness: .02, depthWrite: false, side: THREE.DoubleSide })));
+  const lacquer = carMaterial(), made = {}, pane = new THREE.MeshStandardMaterial({ color: 0xbfd8e6, transparent: true, opacity: .1, roughness: .02, depthWrite: false, side: THREE.DoubleSide }); for (const c of cars) if (!made[c.model]) { const m = made[c.model] = MODELS[c.model](); m.body = m.kit.bake(); m.panes = mergeGeometries(m.glass); }
   const PLATES = ['OUTATIME', 'KA CHOW', 'VROOM 1', 'ECTO 12', '88 MPH', 'FAMILY', 'NO 5 LIVE', 'BEEP BEEP', 'RU 18', 'GREASED', 'I M LATE', 'NOT A BOT'], plates = new THREE.MeshStandardMaterial({ roughness: .4, map: canvasTex(1024, 1024, (g, w) => PLATES.forEach((t, i) => { const x = i % 3 * w / 3, y = Math.floor(i / 3) * 90; g.fillStyle = ['#f4f1e6', '#1d3f7d', '#f0b429'][i % 3]; g.fillRect(x, y, w / 3, 90); g.fillStyle = i % 3 === 1 ? '#fff' : '#1a1d28'; g.font = '900 62px Urbanist'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x + w / 6, y + 48, 310); })) }), black = mat(0x0c0c0e, .75);
   cars.forEach((c, i) => {
-    const m = made[c.model], [py, pz] = m.plate, q = new THREE.PlaneGeometry(.38, .1), uv = q.attributes.uv; for (let j = 0; j < 4; j++) uv.setXY(j, (i % 3 + uv.getX(j)) / 3, 1 - (Math.floor(i / 3) * 90 + (1 - uv.getY(j)) * 90) / 1024); b.box(steel, .41, .13, .02, c.x, py - .065, c.z + pz + .01, { round: .008 }).geo(plates, q, c.x, py, c.z + pz + .0215);
+    const m = made[c.model], close = piece.open(`car-${i + 1}`, `Car ${i + 1}`, c.x, c.z, 0, { on: 'floor' }), im = instanced(m.body, lacquer, [c]), front = new THREE.Mesh(m.panes, pane); im.setColorAt(0, new THREE.Color(c.color)); front.position.set(c.x, 0, c.z); group.add(im, front);
+    const [py, pz] = m.plate, q = new THREE.PlaneGeometry(.38, .1), uv = q.attributes.uv; for (let j = 0; j < 4; j++) uv.setXY(j, (i % 3 + uv.getX(j)) / 3, 1 - (Math.floor(i / 3) * 90 + (1 - uv.getY(j)) * 90) / 1024); b.box(steel, .41, .13, .02, c.x, py - .065, c.z + pz + .01, { round: .008 }).geo(plates, q, c.x, py, c.z + pz + .0215);
     b.solid(c.x - 1, c.x + 1, c.z + m.box[0], c.z + m.box[1], 0, 1.2);
     m.seats.forEach((s, k) => r.seats.push({ id: `drivein:${i * 4 + k}`, x: c.x + s.x, y: s.y, z: c.z + s.z, label: `car ${i + 1}, ${m.seats.length < 3 ? k ? 'passenger' : 'driver' : k < 2 ? 'front' : 'back'}`, eye: s.eye, horn: k === 0 ? 'horn' + i : null, exit: { x: c.x + (s.x < 0 ? -1.5 : 1.5), z: c.z + s.z } }));
     voiceOf['horn' + i] = c.model; r.props['horn' + i] = play => play('honk:' + c.model); r.interact.push({ x: c.x, y: m.honk[0], z: c.z + m.honk[1], label: () => 'Honk', act: a => a.prop('horn' + i) });
-    b.cyl(steel, .03, .045, 1.25, c.x + 1.95, 0, c.z, { seg: 12 }).cyl(black, .16, .2, .08, c.x + 1.95, 0, c.z).box(steel, .2, .27, .13, c.x + 1.95, 1.2, c.z, { round: .04 }).box(black, .15, .14, .02, c.x + 1.95, 1.29, c.z + .06);
+    b.cyl(steel, .03, .045, 1.25, c.x + 1.95, 0, c.z, { seg: 12 }).cyl(black, .16, .2, .08, c.x + 1.95, 0, c.z).box(steel, .2, .27, .13, c.x + 1.95, 1.2, c.z, { round: .04 }).box(black, .15, .14, .02, c.x + 1.95, 1.29, c.z + .06); close();
   });
   for (const [x, z] of [[-26, -8], [-26, -34]]) r.lamps.push(lamp(x, 34, z, 0x9db8ff, 420, { to: [0, 0, z - 4], cone: [40, 70], reach: 95, kind: 'moon' }));
   // Festoon lights and trees.

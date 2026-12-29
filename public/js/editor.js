@@ -37,7 +37,8 @@ export class Editor {
   locked(id) { return this.item(id)?.lock ?? id === 'fixed-carpet'; }
   /** Where a thing wants to be: on the floor, a wall or the ceiling, and how far its middle is above its foot. */
   way(id, model) {
-    if (id.startsWith('fixed-')) return /poster|notice/.test(id) ? { on: 'wall', lift: 1.95 } : /ring|carpet/.test(id) ? { on: 'air' } : { on: 'floor' };
+    const f = this.level.fixed.get(id); if (f?.on) return { on: f.on, lift: f.lift };
+    if (f) return /poster|notice/.test(id) ? { on: 'wall', lift: 1.95 } : /ring|carpet/.test(id) ? { on: 'air' } : { on: 'floor' };
     return { on: this.level.model(model)?.on || 'floor' };
   }
 
@@ -58,10 +59,11 @@ export class Editor {
   focus() { const box = new THREE.Box3(); for (const id of this.picked) { const t = this.thing(id); if (t) box.expandByObject(t.group); } if (box.isEmpty()) return; const mid = box.getCenter(V()), far = Math.max(1.4, box.getSize(V()).length() * 1.15), back = V(0, 0, 1).applyEuler(this.camera.rotation); this.pos.copy(mid).addScaledVector(back, far); }
 
   /* ------------------------------------------------------------ Looking at what is under the pointer */
-  /** Which shapes count as something to put things on. */
+  /** Which shapes count as something to put things on. Seats and the furniture of the building only stand on floors, never on each other. */
   mark(except = []) {
     const skip = new Set(except); this.room.group.traverse(o => { if (!o.isMesh) return; const m = o.material, id = o.userData.thing; if (id === undefined || !skip.has(id)) { if (!m.transparent && !m.isShaderMaterial) o.layers.enable(SEE); else o.layers.disable(SEE); } else o.layers.disable(SEE); });
     for (const id of skip) this.thing(id)?.group.traverse(o => o.layers.disable(SEE));
+    const heavy = t => t && (t.fixed || t.seats?.length); if (except.some(id => heavy(this.thing(id)))) for (const t of this.level.things.values()) if (t.zone === this.zone && !t.floors.length) t.group.traverse(o => o.layers.disable(SEE));
   }
   /** The surface at a spot of the window: { p, n } in the world, or null. */
   touch(x, y) {
@@ -179,7 +181,7 @@ export class Editor {
   }
 
   /* ------------------------------------------------------------ Showing what is picked */
-  bounds(t) { const out = new THREE.Box3(), inv = t.group.matrixWorld.clone().invert(), m = new THREE.Matrix4(), b = new THREE.Box3(); t.group.updateWorldMatrix(true, true); inv.copy(t.group.matrixWorld).invert(); t.group.traverse(o => { if (!o.isMesh || !o.geometry) return; if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); out.union(b.copy(o.geometry.boundingBox).applyMatrix4(m.multiplyMatrices(inv, o.matrixWorld))); }); if (out.isEmpty()) out.set(V(-.1, 0, -.1), V(.1, .2, .1)); return out; }
+  bounds(t) { const out = new THREE.Box3(), inv = t.group.matrixWorld.clone().invert(), m = new THREE.Matrix4(), b = new THREE.Box3(); t.group.updateWorldMatrix(true, true); inv.copy(t.group.matrixWorld).invert(); t.group.traverse(o => { if (!o.isMesh || !o.geometry) return; const own = o.isInstancedMesh ? o : o.geometry; if (!own.boundingBox) own.computeBoundingBox(); out.union(b.copy(own.boundingBox).applyMatrix4(m.multiplyMatrices(inv, o.matrixWorld))); }); if (out.isEmpty()) out.set(V(-.1, 0, -.1), V(.1, .2, .1)); return out; }
   outline() {
     const around = (l, id) => { const t = id && this.thing(id); l.visible = !!t && t.group.visible; if (!l.visible) return; if (l.box !== t.group || l.n !== t.group.children.length) { l.local = this.bounds(t); l.box = t.group; l.n = t.group.children.length; } const s = l.local.getSize(V()).addScalar(.02), c = l.local.getCenter(V()); t.group.updateWorldMatrix(true, false); l.matrix.multiplyMatrices(t.group.matrixWorld, new THREE.Matrix4().compose(c, new THREE.Quaternion(), s)); l.matrixWorldNeedsUpdate = true; };
     while (this.boxes.length < this.picked.length) this.boxes.push(this.frame(0xffb52a, .95)); this.boxes.forEach((l, i) => around(l, this.picked[i])); around(this.hover, this.hovered);

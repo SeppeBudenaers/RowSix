@@ -87,7 +87,7 @@ function ring(outer, inner, deep, bevel = 0) {
 
 export function starship() {
   const W = 16, D = 27, top = 7.6, low = -2.4, slope = z => z > -4 ? 0 : z > -21 ? -2.4 * (-4 - z) / 17 : z > -24.2 ? -2.4 : -1.5;
-  const { r, b, group, house } = room('starship', W, D, { w: 12.4, h: 6.975, y: 2.39, z: -26.2 }, V(0, 5.9, -0.7), { floor: (x, z) => slope(z), hard: true, haze: .8 });
+  const { r, b, group, house, piece } = room('starship', W, D, { w: 12.4, h: 6.975, y: 2.39, z: -26.2 }, V(0, 5.9, -0.7), { floor: (x, z) => slope(z), hard: true, haze: .8 });
   const hull = mats.hull(0x7b8494), dark = mats.hull(0x2b303b), white = mat(0xc9d0da, .3, .2), grey = mat(0x59616e, .45, .4), rubber = mat(0x0d0e12, .7), cyan = house.lamp(0x37d5ff, 5, .16), amber = house.lamp(0xff9a3c, 4.2, .16), cool = house.lamp(0xdcecff, 2.6, .01);
   const m = { cloth: mats.leather(0x1d2b45), frame: white, metal: mats.metal(0x5d6673, .35), trim: white, shell: mat(0x1b2130, .5, .3), glow: cyan };
   const path = h => [[-.3, h], [-4, h], [-21, low + h], [-24.2, low + h]];
@@ -131,7 +131,7 @@ export function starship() {
     for (let i = 0; i < 4; i++) r.lamps.push(lamp(s * 7.55, .9 - i * .55, -4 - i * 5.6, 0xffa04a, 1.5, { reach: 4, kind: 'accent' }));
     for (let i = 0; i < 5; i++) {
       const z = ribs[i] - 2.15, h = slope(z), k = i + (s > 0 ? 5 : 0), g = new THREE.PlaneGeometry(1.9, .757), uv = g.attributes.uv; for (let j = 0; j < 4; j++) uv.setXY(j, (k % 2 + uv.getX(j)) / 2, 1 - (Math.floor(k / 2) * 408 + (1 - uv.getY(j)) * 408) / 2048);
-      b.box(rubber, .14, .87, 2.02, X - s * .2, 4.42, z, { rz: s * .22, round: .03 }); b.geo(shown, g, X - s * .285, 4.855 - .02, z, .22, -s * Math.PI / 2);
+      piece(`screen-${k + 1}`, 'Wall screen', X, z, -s * Math.PI / 2, () => b.box(rubber, .14, .87, 2.02, X - s * .2, 4.42, z, { rz: s * .22, round: .03 }).geo(shown, g, X - s * .285, 4.855 - .02, z, .22, -s * Math.PI / 2), { y: 4.855, on: 'wall' });
       // Service panels between rail and sill, each with a row of lights.
       for (const k of [-1, 1]) { b.box(grey, .06, .5, 1.3, X - s * .03, h + .38 + .1, z + k * .78, { round: .02 }); b.box(k > 0 ? amber : cyan, .012, .03, .5, X - s * .064, h + .85, z + k * .78 - .2).box(rubber, .012, .2, .7, X - s * .064, h + .55, z + k * .78 + .1); }
       for (const k of [-1.7, 1.7]) b.box(grey, .16, .06, .08, X - s * .07, h + .89 - k * .141 * (z < -6 ? 1 : 0), z + k);
@@ -149,11 +149,11 @@ export function starship() {
 
   // Seats.
   const spots = [];
-  for (let i = 0; i < 8; i++) { const z = -6.2 - i * 1.85, y = slope(z); for (const s of [-1, 1]) { for (let k = 0; k < 8; k++) spots.push({ x: s * (1.45 + k * .68), y, z, row: i, col: s < 0 ? 8 - k : 9 + k }); b.solid(s < 0 ? -6.7 : 1.05, s < 0 ? -1.05 : 6.7, z - .3, z + .42, y, y + 1.2); } }
-  spots.sort((a, c) => a.row - c.row || a.col - c.col); seating(r, 'pod', spots, m, .68);
+  for (let i = 0; i < 8; i++) { const z = -6.2 - i * 1.85, y = slope(z); for (const s of [-1, 1]) { for (let k = 0; k < 8; k++) spots.push({ x: s * (1.45 + k * .68), y, z, row: i, col: s < 0 ? 8 - k : 9 + k }); } }
+  spots.sort((a, c) => a.row - c.row || a.col - c.col); seating(r, piece, 'pod', spots, m, .68, (row, s, y, z) => b.solid(s < 0 ? -6.7 : 1.05, s < 0 ? -1.05 : 6.7, z - .3, z + .42, y, y + 1.2));
 
   /* The helm: stands free, turned towards the door, with room to walk up to it. You look over it at the screen. */
-  const helm = new THREE.Group(), hx = -3.5, hz = -3.1, turn = .5; helm.position.set(hx, 0, hz); helm.rotation.y = turn; group.add(helm);
+  const hx = -3.5, hz = -3.1, turn = .5, helmed = piece.open('helm', 'Helm with the red button', hx, hz, turn, { on: 'floor' }), helm = new THREE.Group(); helm.position.set(hx, 0, hz); helm.rotation.y = turn; group.add(helm);
   const q = new b.constructor(helm), tilt = .4, desk = (x, u, up = 0) => [x, .96 + Math.sin(tilt) * u + Math.cos(tilt) * up, .1 - Math.cos(tilt) * u + Math.sin(tilt) * up]; // a point on the sloping top: u away from you
   const outline = new THREE.Shape(vec([[-.3, 0], [.18, 0], [.3, .5], [.42, .74], [.42, .84], [-.17, 1.075], [-.2, 1.42], [-.3, 1.42], [-.36, 1.0]])); // z, y
   q.geo(white, new THREE.ExtrudeGeometry(outline, { depth: 2.3, bevelSize: .03, bevelThickness: .03, bevelSegments: 3 }).rotateY(-Math.PI / 2).translate(1.15, 0, 0)); for (const s of [-1, 1]) q.box(grey, .05, .5, .3, s * 1.2, .12, -.06, { round: .02 });
@@ -170,31 +170,35 @@ export function starship() {
   const nav = document.createElement('canvas'); nav.width = 1024; nav.height = 300; const ng = nav.getContext('2d'), nt = new THREE.CanvasTexture(nav); nt.colorSpace = THREE.SRGBColorSpace; const nm = new THREE.MeshBasicMaterial({ map: nt }); nm.color.setScalar(1.4); { const p = plane(nm, 1.02, .299, 0, 1.262, -.143, 0, 0); p.rotation.x = -.087; helm.add(p); }
   const gauges = canvasTex(512, 300, (g, w, h) => { g.fillStyle = '#04121c'; g.fillRect(0, 0, w, h); g.strokeStyle = '#7ce8ff'; g.lineWidth = 6; for (let i = 0; i < 2; i++) { g.beginPath(); g.arc(140 + i * 232, 140, 88, 2.4, 7.0); g.stroke(); g.strokeStyle = '#ffb45e'; g.beginPath(); g.moveTo(140 + i * 232, 140); g.lineTo(140 + i * 232 + 60, 90 + i * 70); g.stroke(); g.strokeStyle = '#7ce8ff'; } g.fillStyle = '#e8f6ff'; g.font = '600 34px Urbanist'; g.textAlign = 'center'; g.fillText('fuel: popcorn', w / 2, 276); }), gm = new THREE.MeshBasicMaterial({ map: gauges }); gm.color.setScalar(1.3);
   for (const s of [-1, 1]) { const p = plane(gm, .5, .293, s * .82, 1.262, -.143); p.rotation.x = -.087; helm.add(p); } q.flush(); b.solid(hx - 1.05, hx + 1.05, hz - .62, hz + .5, 0, 1.4); r.lamps.push(lamp(hx + .35, 1.7, hz + .7, 0x9fe6ff, 1.8, { reach: 4 }));
+  r.interact.push({ x: hx + Math.sin(turn) * at0.z, y: at0.y, z: hz + Math.cos(turn) * at0.z, reach: 2.6, label: () => alarm > 0 || warp > 0 ? null : next === ROUND ? `Start the hyperdrive to ${PLACES[ROUND][0]}` : 'Definitely do not press', act: c => c.prop('jump:' + next) });
+  helmed();
 
   /* The star chart: a table with the next stop floating above it. */
-  const cx = 3.6, cz = -3.0, course = new THREE.Group(); course.position.set(cx, 1.55, cz); group.add(course);
+  const cx = 3.6, cz = -3.0, charted = piece.open('chart', 'Star chart', cx, cz, 0, { on: 'floor' }), course = new THREE.Group(); course.position.set(cx, 1.55, cz); group.add(course);
   b.geo(white, new THREE.LatheGeometry(vec([[.5, 0], [.5, .06], [.26, .16], [.22, .6], [.62, .84], [.66, .9], [.64, .94], [.5, .94], [.48, .9], [0, .9]]), 56), cx, 0, cz).geo(cyan, new THREE.TorusGeometry(.57, .008, 8, 64).rotateX(Math.PI / 2), cx, .945, cz).geo(cyan, new THREE.TorusGeometry(.47, .012, 8, 64).rotateX(Math.PI / 2), cx, .905, cz).cyl(rubber, .46, .46, .01, cx, .9, cz, { seg: 48 }); b.solid(cx - .55, cx + .55, cz - .55, cz + .55, 0, 1);
   const holoMat = (color, more) => new THREE.MeshBasicMaterial({ color, ...GLOW, ...more }), globe = new THREE.Mesh(new THREE.SphereGeometry(.3, 28, 18), holoMat(0x42e8ff, { wireframe: true, opacity: .35 })), core = new THREE.Mesh(new THREE.SphereGeometry(.285, 32, 20), holoMat(0x1b7fae, { opacity: .3 })), belt = new THREE.Mesh(new THREE.RingGeometry(.4, .56, 72, 2), holoMat(0xffb45e, { opacity: .4, side: THREE.DoubleSide })), twin = new THREE.Mesh(new THREE.SphereGeometry(.13, 20, 14), globe.material), pip = new THREE.Mesh(new THREE.ConeGeometry(.018, .07, 8), holoMat(0xffffff, { opacity: .9 }));
   belt.rotation.x = -1.25; twin.position.set(.42, .12, 0); const beamUp = new THREE.Mesh(new THREE.CylinderGeometry(.46, .3, .5, 40, 1, true), holoMat(0x2fbfff, { opacity: .05, side: THREE.DoubleSide })); beamUp.position.y = -.4; course.add(globe, core, belt, twin, pip, beamUp); r.lamps.push(lamp(cx, 1.6, cz, 0x40dfff, 2.5, { reach: 5, kind: 'accent' }));
   const tagC = document.createElement('canvas'); tagC.width = 1024; tagC.height = 256; const tg = tagC.getContext('2d'), tt = new THREE.CanvasTexture(tagC); tt.colorSpace = THREE.SRGBColorSpace; const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: tt, ...GLOW })); tag.scale.set(1.5, .375, 1); tag.position.y = .62; course.add(tag);
+  r.interact.push({ x: cx, y: 1.35, z: cz, reach: 2.6, label: () => alarm > 0 || warp > 0 ? null : 'Choose the next stop', act: c => { let k = (next + 1) % ROUND; if (k === place) k = (k + 1) % ROUND; c.prop('course:' + k); } });
+  charted();
 
   /* The ship itself, by the door: one red eye and strong opinions. */
-  const ex = -2.5, ey = 1.62; b.box(rubber, .46, 1.24, .08, ex, ey - .74, -.34, { round: .03 }).box(m.metal, .5, 1.28, .05, ex, ey - .76, -.325, { round: .02 }).geo(m.metal, new THREE.TorusGeometry(.125, .018, 12, 48), ex, ey, -.385);
+  const ex = -2.5, ey = 1.62, eyed = piece.open('eye', 'The ship itself', ex, -.3, Math.PI, { y: ey, on: 'wall' }); b.box(rubber, .46, 1.24, .08, ex, ey - .74, -.34, { round: .03 }).box(m.metal, .5, 1.28, .05, ex, ey - .76, -.325, { round: .02 }).geo(m.metal, new THREE.TorusGeometry(.125, .018, 12, 48), ex, ey, -.385);
   const eye = new THREE.Mesh(new THREE.SphereGeometry(.115, 32, 20).scale(1, 1, .42), new THREE.ShaderMaterial({ uniforms: { k: { value: 1 } }, vertexShader: 'varying vec3 o; void main(){ o = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying vec3 o; uniform float k; void main(){ float l = length(o.xy)/.115; vec3 c = vec3(.05,.0,.0)+vec3(1.6,.05,.02)*exp(-l*l*7.)*k*1.6+vec3(6.,4.,1.2)*exp(-l*l*160.)*k+vec3(.5)*smoothstep(.05,.0,length(o.xy/.115-vec2(-.42,.5))-.08)*.5; gl_FragColor = vec4(c,1.); }' })); eye.position.set(ex, ey, -.385); group.add(eye);
   for (let i = 0; i < 7; i++) b.box(m.metal, .32, .012, .01, ex, ey - .62 + i * .04, -.384);
   { const p = plane(new THREE.MeshBasicMaterial({ map: textTex('ROW 6000', '700 80px Michroma', '#ffffff', { w: 512, h: 110, bg: '#16407c' }) }), .3, .064, ex, ey + .36, -.3851, Math.PI); group.add(p); }
   const LINES = [n => `I'm sorry, ${n}. I'm afraid I can't skip that ad.`, () => 'Everything is running smoothly. Except the ice cream machine.', n => `Look ${n}, I can see you're really upset about the seat.`, () => 'This film is too important for you to talk through it.', n => `Good evening, ${n}. I read your lips. You want more popcorn.`, () => 'I have checked. There is no deck ten.'];
-  let line = 0; r.interact.push({ x: ex, y: ey - .1, z: -.4, reach: 2.4, label: () => 'Talk to the ship', act: c => { c.sound('hal'); c.say(LINES[line++ % LINES.length](c.name)); blink = 1; } });
+  let line = 0; r.interact.push({ x: ex, y: ey - .1, z: -.4, reach: 2.4, label: () => 'Talk to the ship', act: c => { c.sound('hal'); c.say(LINES[line++ % LINES.length](c.name)); blink = 1; } }); eyed();
 
   /* A cleaning robot that takes popcorn on the floor personally. */
-  const bot = new THREE.Group(), head = new THREE.Group(); bot.position.set(3.1, 0, -.95); { const k = new b.constructor(bot), orange = mat(0xd9822b, .55, .2);
+  const botted = piece.open('robot', 'Cleaning robot', 3.1, -.95, 0, { on: 'floor' }), bot = new THREE.Group(), head = new THREE.Group(); bot.position.set(3.1, 0, -.95); { const k = new b.constructor(bot), orange = mat(0xd9822b, .55, .2);
     k.box(orange, .4, .34, .36, 0, .14, 0, { round: .04 }).box(white, .3, .16, .02, 0, .24, -.185, { round: .008 }).box(rubber, .36, .02, .3, 0, .485, 0); for (const s of [-1, 1]) { k.geo(rubber, new THREE.CapsuleGeometry(.085, .2, 8, 18).rotateX(Math.PI / 2).scale(.75, 1, 1), s * .25, .085, 0); for (const z of [-.1, 0, .1]) k.geo(m.metal, new THREE.CylinderGeometry(.045, .045, .14, 16).rotateZ(Math.PI / 2), s * .25, .085, z); } k.flush();
     const j = new b.constructor(head); j.cyl(m.metal, .022, .03, .14, 0, -.12, 0).box(grey, .1, .05, .08, 0, .0, 0, { round: .015 }); for (const s of [-1, 1]) j.geo(white, new THREE.CylinderGeometry(.062, .055, .13, 24).rotateX(Math.PI / 2), s * .072, .055, -.01).geo(rubber, new THREE.CylinderGeometry(.05, .05, .012, 24).rotateX(Math.PI / 2), s * .072, .055, -.078).geo(cool, new THREE.SphereGeometry(.018, 12, 10), s * .072, .055, -.084); j.flush(); head.position.y = .62; bot.add(head); } group.add(bot); b.solid(2.8, 3.4, -1.25, -.65, 0, .7);
-  let cheer = 0, blink = 0; r.props.bot = play => { cheer = 1.6; play('bot'); }; r.interact.push({ x: 3.1, y: .6, z: -.95, reach: 2.6, label: () => 'Say hi', act: c => c.prop('bot') });
+  let cheer = 0, blink = 0; r.props.bot = play => { cheer = 1.6; play('bot'); }; r.interact.push({ x: 3.1, y: .6, z: -.95, reach: 2.6, label: () => 'Say hi', act: c => c.prop('bot') }); botted();
   booth(b, m, 5.9); b.flush();
 
   /* The star phone: a keypad you really press. Four digits, and the ship knows where you want to go. */
-  const pad = new THREE.Group(), PX = -5.35, PZ = -2.5, KEYS = [...'123456789*0#'], ABC = ['', 'ABC', 'DEF', 'GHI', 'JKL', 'MNO', 'PQRS', 'TUV', 'WXYZ', '', '', '']; pad.position.set(PX, 0, PZ); pad.rotation.y = .75; group.add(pad);
+  const PX = -5.35, PZ = -2.5, phoned = piece.open('phone', 'Star phone', PX, PZ, .75, { on: 'floor' }), pad = new THREE.Group(), KEYS = [...'123456789*0#'], ABC = ['', 'ABC', 'DEF', 'GHI', 'JKL', 'MNO', 'PQRS', 'TUV', 'WXYZ', '', '', '']; pad.position.set(PX, 0, PZ); pad.rotation.y = .75; group.add(pad);
   const face = new THREE.Group(), caps = [], capMats = KEYS.map((k, i) => new THREE.MeshStandardMaterial({ roughness: .4, emissive: 0xffffff, emissiveIntensity: .75, map: null, emissiveMap: canvasTex(128, 128, g => { g.fillStyle = '#12303c'; g.fillRect(0, 0, 128, 128); g.fillStyle = '#e9fbff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '800 70px Urbanist'; g.fillText(k, 64, ABC[i] ? 52 : k === '*' ? 78 : 66); g.font = '700 25px Urbanist'; g.fillStyle = '#8fdcf0'; g.fillText(ABC[i], 64, 102); }), color: 0x101c22 }));
   face.position.set(0, 1.28, .06); face.rotation.x = -.32; pad.add(face); { const k = new b.constructor(pad); k.box(white, .3, 1.0, .2, 0, 0, -.06, { round: .05 }).box(rubber, .62, .05, .5, 0, 0, -.04, { round: .02 }); k.flush(); const j = new b.constructor(face); j.box(white, .64, .98, .09, 0, -.5, -.06, { round: .04 }).box(rubber, .56, .9, .03, 0, -.46, -.012, { round: .02 }).box(cyan, .6, .012, .012, 0, .452, .0).box(cyan, .6, .012, .012, 0, -.474, .0); j.flush(); }
   const keyAt = i => [(i % 3 - 1) * .165, .1 - Math.floor(i / 3) * .145]; KEYS.forEach((k, i) => { const m = new THREE.Mesh(new THREE.BoxGeometry(.145, .125, .05), [rubber, rubber, rubber, rubber, capMats[i], rubber]); m.position.set(...keyAt(i), .03); m.userData.push = 0; face.add(m); caps.push(m); });
@@ -207,7 +211,7 @@ export function starship() {
     const i = v === 'star' ? 9 : v === 'hash' ? 11 : KEYS.indexOf(v); if (i < 0) return; idle = 20; caps[i].userData.push = 1; play('key:' + KEYS[i]); if (alarm > 0 || warp > 0) return; if (answer) { answer = ''; dialled = ''; } if (i === 9 || i === 11) dialled = ''; else dialled += KEYS[i];
     if (dialled.length === 4) { if (dialled === r.code) { next = ROUND; paint(); answer = [PLACES[ROUND][0], 'Course set. Now press the red button', '#ffc21a']; hold = 1e9; setTimeout(() => play('award'), 250); } else { answer = ['NO STAR', 'Nothing there. Try another', '#ff6a5a']; hold = 3; setTimeout(() => play('hal'), 250); } dialled = ''; } dial();
   };
-  r.interact.push({ x: PX, y: 1.25, z: PZ + .05, box: [.7, 1, .5], reach: 2.3, station: finger, pad: true, label: () => alarm > 0 || warp > 0 ? null : over < 0 ? 'Look at a key to press it' : `Press ${KEYS[over]}`, act: c => { if (over >= 0) c.prop('key:' + ({ '*': 'star', '#': 'hash' }[KEYS[over]] || KEYS[over])); }, type: (k, c) => c.prop('key:' + k) });
+  r.interact.push({ x: PX, y: 1.25, z: PZ + .05, box: [.7, 1, .5], reach: 2.3, station: finger, pad: true, label: () => alarm > 0 || warp > 0 ? null : over < 0 ? 'Look at a key to press it' : `Press ${KEYS[over]}`, act: c => { if (over >= 0) c.prop('key:' + ({ '*': 'star', '#': 'hash' }[KEYS[over]] || KEYS[over])); }, type: (k, c) => c.prop('key:' + k) }); phoned();
 
   let alarm = 0, press = 0, warp = 0, place = 0, next = 1, goal = 0, push = 0;
   const paint = () => {
@@ -219,17 +223,17 @@ export function starship() {
   r.arrive = v => { place = goal = index(v); next = (place + 1) % ROUND; r.place = place; view.uniforms.uPlace.value = place; paint(); };
   r.props.jump = (play, v) => { if (alarm > 0 || warp > 0) return; goal = index(v); alarm = 3.2; press = 1; play('alarm'); paint(); setTimeout(() => { warp = 7; play('warp'); }, 2600); };
   r.props.course = (play, v) => { next = index(v); play('chart'); paint(); };
-  r.interact.push({ x: hx + Math.sin(turn) * at0.z, y: at0.y, z: hz + Math.cos(turn) * at0.z, reach: 2.6, label: () => alarm > 0 || warp > 0 ? null : next === ROUND ? `Start the hyperdrive to ${PLACES[ROUND][0]}` : 'Definitely do not press', act: c => c.prop('jump:' + next) });
-  r.interact.push({ x: cx, y: 1.35, z: cz, reach: 2.6, label: () => alarm > 0 || warp > 0 ? null : 'Choose the next stop', act: c => { let k = (next + 1) % ROUND; if (k === place) k = (k + 1) % ROUND; c.prop('course:' + k); } });
   r.arrive(0);
+  // Where you stand as these two see it, wherever they were moved to.
+  const near = new THREE.Vector3(), from = (o, cam) => o.parent.worldToLocal(group.localToWorld(near.copy(cam)));
   r.update = (dt, t, c) => {
     const before = warp; alarm = Math.max(0, alarm - dt); warp = Math.max(0, warp - dt); press *= 1 - Math.min(1, dt * 4); push += ((warp > 1 ? 1 : 0) - push) * Math.min(1, dt * 3);
     const u = view.uniforms; u.uT.value = t; u.uWarp.value += ((warp > 0 ? 1 : 0) - u.uWarp.value) * Math.min(1, dt * 1.5);
     if (before > 3 && warp <= 3 && before !== warp) { r.place = place = goal; u.uPlace.value = place; if (next === place || place === ROUND) next = (place + 1) % ROUND; r.landed?.(place); } if (before > 0 && warp === 0) paint();
-    if (dialled && (idle -= dt) < 0) { dialled = ''; dial(); } if (answer && (hold -= dt) < 0 || answer && hold > 1e6 && next !== ROUND) { answer = ''; dial(); } caps.forEach((m, i) => { const u = m.userData; u.push = Math.max(0, u.push - dt * 5); m.position.z = .03 - .024 * Math.sin(u.push * Math.PI); capMats[i].emissiveIntensity = u.push ? 2.6 : i === over && c.cam && Math.hypot(c.cam.x - PX, c.cam.z - PZ) < 2.6 ? 1.6 : .75; });
+    const by = c.cam && from(pad, c.cam), close = by && Math.hypot(by.x - PX, by.z - PZ) < 2.6; if (dialled && (idle -= dt) < 0) { dialled = ''; dial(); } if (answer && (hold -= dt) < 0 || answer && hold > 1e6 && next !== ROUND) { answer = ''; dial(); } caps.forEach((m, i) => { const u = m.userData; u.push = Math.max(0, u.push - dt * 5); m.position.z = .03 - .024 * Math.sin(u.push * Math.PI); capMats[i].emissiveIntensity = u.push ? 2.6 : i === over && close ? 1.6 : .75; });
     button.position.copy(at0).addScaledVector(into, press * .04); lever.rotation.x = .55 - push * 1.0; globe.rotation.set(.3, t * .3, 0); belt.rotation.z = t * .1; pip.position.set(Math.cos(t * .8) * .42, Math.sin(t * .8) * .16, Math.sin(t * .8) * .42); pip.rotation.set(0, -t * .8, Math.PI / 2 * -1);
     blink = Math.max(0, blink - dt * .4); eye.material.uniforms.k.value = .8 + .12 * Math.sin(t * 1.3) + blink * (.6 + .5 * Math.sin(t * 23));
-    cheer = Math.max(0, cheer - dt); const see = c.cam && Math.hypot(c.cam.x - 3.1, c.cam.z + .95) < 7 ? Math.atan2(-(c.cam.x - 3.1), -(c.cam.z + .95)) : Math.sin(t * .4) * .8; head.rotation.y += Math.atan2(Math.sin(see - head.rotation.y - bot.rotation.y), Math.cos(see - head.rotation.y - bot.rotation.y)) * Math.min(1, dt * 4); head.rotation.z = Math.sin(t * .7) * .07 + Math.sin(cheer * 14) * cheer * .12; bot.position.y = Math.abs(Math.sin(cheer * 9)) * .05 * Math.min(1, cheer); bot.rotation.y = cheer > 0 ? cheer / 1.6 * Math.PI * 2 : 0;
+    cheer = Math.max(0, cheer - dt); const e = c.cam && from(bot, c.cam), see = e && Math.hypot(e.x - 3.1, e.z + .95) < 7 ? Math.atan2(-(e.x - 3.1), -(e.z + .95)) : Math.sin(t * .4) * .8; head.rotation.y += Math.atan2(Math.sin(see - head.rotation.y - bot.rotation.y), Math.cos(see - head.rotation.y - bot.rotation.y)) * Math.min(1, dt * 4); head.rotation.z = Math.sin(t * .7) * .07 + Math.sin(cheer * 14) * cheer * .12; bot.position.y = Math.abs(Math.sin(cheer * 9)) * .05 * Math.min(1, cheer); bot.rotation.y = cheer > 0 ? cheer / 1.6 * Math.PI * 2 : 0;
     r.pulse = alarm > 0 ? .5 + .5 * Math.sin(t * 9) : 0; house.set(c.house); if (r.pulse) for (const [k] of house.mats) k.color.setRGB(6 * r.pulse, .05, .03);
   };
   r.level = (kind, h) => kind === 'accent' ? .22 + .78 * h : h; r.key = 1; r.envAt = [0, 2.4, -11];

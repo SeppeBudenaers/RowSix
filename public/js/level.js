@@ -125,7 +125,7 @@ export class Level {
   async read() { const a = await fetch('api/library'); if (!a.ok) throw new Error('RowSix has to be restarted once for the level editor'); const l = await a.json(); this.ok = true; this.can = l.edit; const old = this.lib; this.lib = l; for (const p of l.problems) console.warn('Library:', p); return old; }
   /** After the rooms are built: remembers what is always there, and places the level. */
   open() {
-    for (const r of Object.values(this.rooms)) { r.always = { lamps: r.lamps, seats: r.seats, interact: r.interact, colliders: r.colliders }; r.placed = { floors: [] }; for (const p of r.pieces || []) { p.zone = r.name; p.home = { at: p.at, turn: p.turn }; p.undo = matrixOf(p).invert(); this.fixed.set(p.id, p); this.things.set(p.id, { fixed: true, floors: [], spins: [], ...p }); } }
+    for (const r of Object.values(this.rooms)) { const mine = k => new Set((r.pieces || []).flatMap(p => p[k])), rest = (l, k) => { const m = mine(k); return m.size ? l.filter(x => !m.has(x)) : l; }; r.always = { lamps: rest(r.lamps, 'lamps'), seats: rest(r.seats, 'seats'), interact: rest(r.interact, 'interact'), colliders: rest(r.colliders, 'solids') }; r.placed = { floors: [] }; for (const p of r.pieces || []) { p.zone = r.name; for (const s of p.seats) s.yaw ??= r.rot || 0; p.home = { at: p.at, turn: p.turn }; p.undo = matrixOf(p).invert(); this.fixed.set(p.id, p); this.things.set(p.id, { fixed: true, floors: [], spins: [], ...p }); } }
     for (const i of this.lib.items) this.put(i, true); for (const r of Object.values(this.rooms)) this.settle(r.name);
   }
   model(id) { const m = this.lib.models[id]; return m?.file ? { name: id.replace(/-/g, ' '), group: 'Your models', on: 'floor', ...m, options: { solid: { name: 'You bump into it', is: true } }, parts: [] } : m; }
@@ -164,7 +164,7 @@ export class Level {
         const p = spot(...s.p), turn = yaw + s.turn, q = V(Math.sin(turn), 0, Math.cos(turn)).multiplyScalar(.78).add(p);
         add.seats.push({ x: p.x, y: p.y, z: p.z, id: `${zone}:${t.id}-${k}`, label: s.chair ? `seat ${k + 1}` : `the ${this.nameOf(i).toLowerCase()}`, on: s.chair ? 'in' : 'on', eye: 1.18, exit: { x: q.x, z: q.z }, yaw: r.group.rotation.y + turn + Math.PI, world: r.group.localToWorld(p.clone()) });
       });
-      for (const n of t.interact || []) { const p = spot(n.x, n.y, n.z); add.interact.push({ ...n, x: p.x, y: p.y, z: p.z }); }
+      for (const n of t.interact || []) { const p = spot(n.x, n.y, n.z); const c = Math.abs(Math.cos(yaw)), d = Math.abs(Math.sin(yaw)), m = n.box; add.interact.push({ ...n, x: p.x, y: p.y, z: p.z, ...(m && { box: [m[0] * c + m[2] * d, m[1], m[0] * d + m[2] * c] }) }); }
       const walls = (list, into) => { for (const c of list) {
         // Walls run along the axes, so a thing at an angle becomes a few small blocks that follow it.
         const skew = Math.abs(Math.sin(yaw * 2)) > .06, nx = skew ? Math.min(24, Math.ceil((c.x1 - c.x0) / .45)) : 1, nz = skew ? Math.min(24, Math.ceil((c.z1 - c.z0) / .45)) : 1;

@@ -30,7 +30,11 @@ One thing per line:
   wall has 90, on the right wall -90, on the back wall 0.
 - Wall models: `at` is the middle of the thing, on the wall. Ceiling models: `at` is where they hang. Floor models: the foot.
 - `size` is a factor. `set` changes the options of the model. `name`, `lock` and `gone` (hidden) are optional.
-- Lines that start with `fixed-` move or hide a part of the building, such as a ticket machine. Without a line it is where it was.
+- Lines that start with `fixed-` move or hide (`"gone": true`) something that belongs to the building; `model` is `""`. Without a
+  line it is where it was. In the halls: `fixed-imax-row-a-left` (rows a to l, `left` or `right`), `fixed-imax-speaker-1-left`,
+  `fixed-imax-letters-left`, `fixed-imax-railing-left`; `fixed-palace-row-a-left` (a to h), `fixed-palace-niche-1-left`,
+  `fixed-palace-box-low-left`, `fixed-palace-chandelier`; `fixed-starship-row-a-left` (a to h), `-helm`, `-chart`, `-phone`,
+  `-robot`, `-eye`, `-screen-1` to `10`; `fixed-drivein-car-1` to `12`, `-snack-bar`, `-sign`.
 
 `room` holds the size of Room 5 (`w`, `d`, `h`), the screen (`screen` is its width, `up` its height above the floor), the
 materials and the light. While the editor is open, let the editor write this file.

@@ -1,6 +1,6 @@
 // The foyer, after the big Belgian multiplexes: glass front, ticket wall, candy shop.
 import * as THREE from 'three';
-import { Builder, mat, mats, neon, textTex, canvasTex, plane, halo, instanced, cushion, rand, clamp } from './kit.js';
+import { Builder, pieces, mat, mats, neon, textTex, canvasTex, plane, halo, instanced, cushion, rand, clamp } from './kit.js';
 import { DOOR, doorWall, nightSky, trees } from './rooms.js';
 import { lamp } from './lamps.js';
 import { popGeo, corn, station } from './items.js';
@@ -33,12 +33,7 @@ export function lobby() {
   const down = (x, y, z, c, p, o = {}) => { room.lamps.push(lamp(x, y - .03, z, c, p, { cone: [20, 50], reach: 12, ...o })); b.geo(warmLens, new THREE.CircleGeometry(.075, 18), x, y - .013, z, Math.PI / 2); b.geo(dark, new THREE.TorusGeometry(.09, .014, 6, 24), x, y - .008, z, Math.PI / 2); };
 
   /** Everything `build` adds hangs together, so that the level editor can move it: shapes, lamps, seats, walls and what you can do there. */
-  const pieces = room.pieces = [], piece = (id, name, x, z, ry, build) => {
-    const parts = b.parts, into = b.group, was = new Set(group.children), lists = [['lamps', room.lamps], ['solids', b.colliders], ['interact', room.interact], ['seats', room.seats ??= []]], from = lists.map(([, l]) => l.length), inner = new THREE.Group(), pivot = new THREE.Group();
-    b.parts = new Map(); b.group = inner; build(); b.flush(); b.parts = parts; b.group = into; for (const c of [...group.children]) if (!was.has(c)) inner.add(c);
-    pivot.position.set(x, 0, z); pivot.rotation.set(0, ry, 0, 'YXZ'); pivot.updateMatrix(); inner.matrix.copy(pivot.matrix).invert(); inner.matrix.decompose(inner.position, inner.quaternion, inner.scale); pivot.add(inner); group.add(pivot);
-    pieces.push({ id: 'fixed-' + id, name, at: [x, 0, z], turn: [0, ry * 180 / Math.PI, 0], group: pivot, ...Object.fromEntries(lists.map(([k, l], i) => [k, l.splice(from[i])])) });
-  };
+  const piece = pieces(room, b, group);
 
   // Floors: polished stone in the hall, carpet under the low ceiling where the doors are.
   room.mirror = mats.tile(0x6b6660, 2, 1.8); const carpet = mats.carpet(0x2b2a2e, 0x55525a, .2);
