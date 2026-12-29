@@ -210,6 +210,13 @@ export class Builder {
   }
 }
 
+/** A band along the wall through [z, y] points. Ends are cut upright, so pieces meet exactly at every bend. */
+export function strip(b, material, points, x, thick, high) {
+  const s = new THREE.Shape([...points.map(([z, y]) => new THREE.Vector2(z, y + high / 2)), ...[...points].reverse().map(([z, y]) => new THREE.Vector2(z, y - high / 2))]);
+  const g = new THREE.ExtrudeGeometry(s, { depth: thick, bevelEnabled: false }).rotateY(-Math.PI / 2).translate(thick / 2, 0, 0);
+  b.geo(material, g, x, 0, 0);
+}
+
 /** A stuffed cushion: rounded box whose large faces bulge outwards. */
 export function cushion(w, h, d, r, puff = 0, n = 7) {
   const dn = 5, g = new THREE.BoxGeometry(w, h, d, n, n, dn), p = g.attributes.position, uv = g.attributes.uv, nr = g.attributes.normal, a = new THREE.Vector3(), b = new THREE.Vector3(), f = new THREE.Vector3(), H = [w / 2, h / 2, d / 2], thin = H.indexOf(Math.min(...H));
@@ -230,26 +237,32 @@ export function cushion(w, h, d, r, puff = 0, n = 7) {
   return g;
 }
 
-/** Theatre seats as { cloth, frame, metal } geometries; origin on the floor, facing -z. */
-export function seatParts(style) {
+/** Theatre seats as { cloth, frame, ... } geometries; origin on the floor, facing -z. Neighbours share the
+ *  armrest between them, so `arm` is separate: it stands halfway two seats. */
+export function seatParts(style, pitch) {
   const c = (w, h, d, r, puff, x, y, z, rx = 0, n = 7) => cushion(w, h, d, r, puff, n).rotateX(rx).translate(x, y, z).toNonIndexed();
   const s = (w, h, d, r, x, y, z, rx = 0) => { const g = new RoundedBoxGeometry(w, h, d, 2, r); g.rotateX(rx).translate(x, y, z); return g.index ? g.toNonIndexed() : g; }, join = (...g) => mergeGeometries(g);
   if (style === 'pod') return {
     cloth: join(c(.5, .13, .54, .05, .018, 0, .47, -.03), c(.48, .5, .1, .045, .02, 0, .78, .24, .2), c(.44, .26, .11, .05, .02, 0, 1.17, .325, .2)),
-    frame: join(s(.6, .09, .64, .04, 0, .375, 0), s(.58, 1, .06, .028, 0, .87, .335, .2), s(.075, .1, .5, .035, -.31, .66, .0), s(.075, .1, .5, .035, .31, .66, .0), s(.05, .3, .16, .02, -.31, .5, .12), s(.05, .3, .16, .02, .31, .5, .12)),
-    metal: join(s(.12, .34, .3, .03, 0, .17, .02)),
+    frame: join(s(.58, .09, .64, .04, 0, .375, 0), s(.58, 1, .06, .028, 0, .87, .335, .2)),
+    metal: join(s(.12, .34, .3, .03, 0, .17, .02), s(pitch, .04, .1, .015, 0, .3, .02)),
+    shell: join(s(.46, .62, .02, .008, 0, .93, .378, .2), s(.3, .05, .03, .01, 0, .52, .3, .2)),
+    glow: join(s(.3, .014, .012, .004, 0, 1.19, .444, .2)),
+    arm: { frame: join(s(.1, .08, .5, .035, 0, .66, 0), s(.06, .34, .18, .025, 0, .48, .12)), shell: join(s(.06, .012, .3, .005, 0, .7, -.06)) },
   };
   if (style === 'velvet') return {
-    cloth: join(c(.48, .14, .5, .06, .03, 0, .45, -.04), c(.5, .3, .13, .06, .025, 0, .68, .2, .15), c(.5, .34, .13, .06, .025, 0, .98, .245, .15), s(.065, .05, .36, .024, -.305, .665, -.02), s(.065, .05, .36, .024, .305, .665, -.02)),
-    frame: join(s(.055, .64, .42, .015, -.305, .32, .06), s(.055, .64, .42, .015, .305, .32, .06), s(.54, .76, .035, .015, 0, .83, .315, .15), s(.56, .05, .06, .02, 0, 1.2, .355, .15)),
-    metal: join(s(.062, .02, .43, .005, -.305, .02, .06), s(.062, .02, .43, .005, .305, .02, .06)),
+    cloth: join(c(.48, .14, .5, .06, .03, 0, .45, -.04), c(.5, .3, .13, .06, .025, 0, .68, .2, .15), c(.5, .34, .13, .06, .025, 0, .98, .245, .15)),
+    frame: join(s(.54, .76, .035, .015, 0, .83, .315, .15), s(.56, .05, .06, .02, 0, 1.2, .355, .15), s(pitch, .05, .05, .01, 0, .33, .14)),
+    arm: { cloth: join(s(.075, .05, .36, .024, 0, .665, -.02)), frame: join(s(.055, .64, .42, .015, 0, .32, .06)), metal: join(s(.064, .02, .43, .005, 0, .01, .06)) },
   };
-  // The modern multiplex seat: tall back, separate head pillow, wide arms with cup holders.
-  const cup = x => new THREE.TorusGeometry(.043, .008, 6, 16).rotateX(Math.PI / 2).translate(x, .682, -.17).toNonIndexed();
+  // The modern multiplex seat: tall back, separate head pillow, wide arms with a real cup holder sunk into them.
+  const W = .065, L = .25, R = .03, top = new THREE.Shape(); top.moveTo(-W + R, -L); top.lineTo(W - R, -L); top.quadraticCurveTo(W, -L, W, -L + R); top.lineTo(W, L - R); top.quadraticCurveTo(W, L, W - R, L); top.lineTo(-W + R, L); top.quadraticCurveTo(-W, L, -W, L - R); top.lineTo(-W, -L + R); top.quadraticCurveTo(-W, -L, -W + R, -L);
+  const hole = new THREE.Path(); hole.absarc(0, .15, .042, 0, Math.PI * 2, true); top.holes.push(hole);
+  const rest = new THREE.ExtrudeGeometry(top, { depth: .05, bevelSize: .006, bevelThickness: .008, bevelSegments: 3, curveSegments: 18 }).rotateX(-Math.PI / 2).translate(0, .625, -.04), well = new THREE.LatheGeometry([[.036, 0], [.036, -.1], [0, -.1]].map(p => new THREE.Vector2(...p)), 24).translate(0, .678, -.19).toNonIndexed();
   return {
     cloth: join(c(.5, .15, .54, .06, .025, 0, .45, -.05), c(.5, .46, .14, .06, .028, 0, .76, .215, .17), c(.46, .24, .13, .06, .03, 0, 1.13, .28, .17)),
-    frame: join(s(.1, .07, .5, .03, -.32, .645, -.04), s(.1, .07, .5, .03, .32, .645, -.04), s(.07, .6, .3, .02, -.32, .32, .06), s(.07, .6, .3, .02, .32, .32, .06), s(.54, 1.0, .05, .024, 0, .8, .325, .17)),
-    metal: join(cup(-.32), cup(.32), s(.72, .03, .08, .01, 0, .3, .1)),
+    frame: join(s(.54, 1.0, .05, .024, 0, .8, .325, .17)), metal: join(s(pitch, .03, .08, .01, 0, .3, .1)),
+    arm: { frame: join(rest, s(.07, .62, .3, .02, 0, .31, .06), s(.09, .1, .11, .03, 0, .59, -.19)), metal: join(new THREE.TorusGeometry(.039, .0045, 8, 28).rotateX(Math.PI / 2).translate(0, .6835, -.19).toNonIndexed()), well },
   };
 }
 

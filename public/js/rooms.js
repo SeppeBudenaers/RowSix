@@ -1,7 +1,7 @@
-// The four auditoriums. Each is built in its own coordinates: you enter at the
+// IMAX, The Palace and Starlite; Deck Nine is in starship.js. Each is built in its own coordinates: you enter at the
 // origin and face -z, the screen hangs at the far end, the projector is above the door.
 import * as THREE from 'three';
-import { Builder, mat, mats, neon, glowMat, textTex, canvasTex, plane, halo, seatParts, cushion, instanced, rand, clamp, GLOW } from './kit.js';
+import { Builder, mat, mats, neon, glowMat, textTex, canvasTex, plane, halo, seatParts, strip, cushion, instanced, rand } from './kit.js';
 import { lamp } from './lamps.js';
 import { station } from './items.js';
 
@@ -20,7 +20,7 @@ class House {
 }
 
 /** Floor strip following a list of [z, y] points. */
-function ramp(b, material, x0, x1, profile) {
+export function ramp(b, material, x0, x1, profile) {
   for (let i = 0; i < profile.length - 1; i++) {
     const [za, ya] = profile[i], [zb, yb] = profile[i + 1], g = new THREE.BufferGeometry(), n = V(0, za - zb, ya - yb).normalize(); n.z *= -1;
     g.setAttribute('position', new THREE.Float32BufferAttribute([x0, ya, za, x1, ya, za, x1, yb, zb, x0, ya, za, x1, yb, zb, x0, yb, zb], 3));
@@ -49,15 +49,17 @@ function flip(g) { // mirrored shapes need their triangles turned round
   g.setIndex(null); for (const k in flat.attributes) g.setAttribute(k, flat.attributes[k]);
 }
 
-function room(name, W, D, screen, lens, extra) {
+export function room(name, W, D, screen, lens, extra) {
   const group = new THREE.Group(), b = new Builder(group), house = new House();
   return { r: { name, group, house, W, D, screen, lens, props: {}, interact: [], seats: [], lamps: [], colliders: b.colliders, haze: 1, ...extra }, b, group, house };
 }
 
-function seating(r, style, spots, m, eye = 1.18) {
+const WELL = new THREE.MeshBasicMaterial({ color: 0x020203 });
+export function seating(r, style, spots, m, pitch, eye = 1.18) {
   r.seats = spots.map((s, i) => ({ ...s, id: `${r.name}:${i}`, label: 'ABCDEFGHIJKLMN'[s.row] + s.col, eye, exit: { x: s.x, z: s.z - 0.74 } }));
-  const parts = seatParts(style);
-  r.group.add(instanced(parts.cloth, m.cloth, spots), instanced(parts.frame, m.frame, spots), instanced(parts.metal, m.metal, spots));
+  const { arm, ...parts } = seatParts(style, pitch), arms = new Map();
+  for (const s of spots) for (const k of [-.5, .5]) { const x = s.x + k * pitch; arms.set(`${s.row} ${Math.round(x * 50)}`, { x, y: s.y, z: s.z }); }
+  for (const [list, at] of [[parts, spots], [arm, [...arms.values()]]]) for (const k in list) r.group.add(instanced(list[k], k === 'well' ? WELL : m[k], at, k !== 'glow' && k !== 'well'));
 }
 
 /** Recessed ceiling spot: the light, its glowing lens and a trim ring. */
@@ -72,7 +74,7 @@ function speaker(b, body, grille, x, y, z, ry, rx = 0.22) {
   put(body, new THREE.BoxGeometry(.5, .72, .34)); put(grille, new THREE.BoxGeometry(.44, .66, .03).translate(0, 0, .175));
 }
 
-function booth(b, m, y, z = -0.32) {
+export function booth(b, m, y, z = -0.32) {
   b.box(m.trim, 2.0, .9, .1, 0, y - .45, z - .03); b.box(mat(0x020203, .2), 1.7, .62, .12, 0, y - .31, z - .04);
 }
 
@@ -102,15 +104,13 @@ export function imax() {
     const z = z0 - i * pitch - .48, y = -rise * (i + 1);
     for (const s of [-1, 1]) { for (let k = 0; k < 13; k++) spots.push({ x: s * (1.46 + k * .7), y, z, row: i, col: s < 0 ? 13 - k : 14 + k }); b.solid(s < 0 ? -10.35 : 1.08, s < 0 ? -1.08 : 10.35, z - .3, z + .4, y, y + 1.2); }
   }
-  spots.sort((a, c) => a.row - c.row || a.col - c.col); seating(r, 'modern', spots, m);
+  spots.sort((a, c) => a.row - c.row || a.col - c.col); seating(r, 'modern', spots, m, .7);
   // Shell.
   for (const s of [-1, 1]) {
     b.box(m.wall, .3, top - low, D, s * (W / 2 + .15), low, -D / 2, { solid: true });
     // A line of light follows the stands down to the screen.
-    const run = rows * pitch, a = Math.atan2(rows * rise, run), x = s * (W / 2 - .05);
-    b.box(m.trim, .1, .16, -z0 + .2, x, 1.32, z0 / 2).geo(m.trim, new THREE.BoxGeometry(.1, .16, Math.hypot(run, rows * rise)), x, 1.4 - rows * rise / 2, z0 - run / 2, -a);
-    b.box(led, .03, .035, -z0 + .2, x - s * .06, 1.35, z0 / 2).geo(led, new THREE.BoxGeometry(.03, .035, Math.hypot(run, rows * rise)), x - s * .06, 1.4 - rows * rise / 2, z0 - run / 2, -a);
-    b.box(led, .03, .035, D + z0 - run - 1.1, x - s * .06, 1.35 - rows * rise, (z0 - run - D + 1.1) / 2);
+    const run = rows * pitch, x = s * (W / 2 - .05), line = [[-.3, 1.4], [z0, 1.4], [z0 - run, 1.4 - rows * rise], [-D + .95, 1.4 - rows * rise]];
+    strip(b, m.trim, line, x, .1, .16); strip(b, led, line, x - s * .055, .03, .035);
     for (let i = 0; i < 6; i++) speaker(b, m.frame, m.metal, s * (W / 2 - .26), 6.75 - i * .1, -4 - i * 4.2, -s * Math.PI / 2);
     // Outline lettering across the wall.
     const sign = canvasTex(2048, 640, g => { g.font = '800 500px Urbanist'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.letterSpacing = '26px'; g.lineWidth = 11; g.lineJoin = 'round'; g.strokeStyle = '#fff'; g.strokeText('IMAX', 1024, 340); });
@@ -143,11 +143,11 @@ export function palace() {
   ramp(b, m.floor, -W / 2, W / 2, [[0, 0], [-4, 0], [-21, low], [-24.2, low]]);
   b.box(m.wood, W, -1.5 - low, D - 24.2, 0, low, -(24.2 + D) / 2).box(gold, W, .06, .08, 0, -1.55, -24.18);
   for (const s of [-1, 1]) {
-    const X = s * W / 2, x = s * (W / 2 - .02), a = Math.atan2(2.4, 17);
+    const X = s * W / 2, x = s * (W / 2 - .02);
     b.box(m.wall, .3, top - low, D, s * (W / 2 + .15), low, -D / 2, { solid: true });
     // Panelling follows the slope of the floor.
-    b.box(m.wood, .07, 1.02, 4, x - s * .02, 0, -2).geo(m.wood, new THREE.BoxGeometry(.07, 1.3, 17.17), x - s * .02, .37 - 1.2, -12.5, -a).box(m.wood, .07, 1.05, 3.2, x - s * .02, low, -22.6);
-    b.box(gold, .13, .07, 4, x - s * .03, 1.02, -2).geo(gold, new THREE.BoxGeometry(.13, .07, 17.17), x - s * .03, 1.055 - 1.2, -12.5, -a).box(gold, .13, .07, 3.2, x - s * .03, low + 1.02, -22.6);
+    const follow = h => [[-.3, h], [-4, h], [-21, low + h], [-24.2, low + h]];
+    strip(b, m.wood, follow(.46), x - s * .02, .07, 1.12); strip(b, gold, follow(1.055), x - s * .03, .13, .07); strip(b, m.wood, follow(.07), x - s * .04, .1, .16);
     // Cornice with a hidden strip of light washing the ceiling.
     moulding(b, m.ceiling, [[0, 0], [.1, 0], [.12, .12], [.3, .22], [.34, .4], [.55, .5], [.55, .62], [0, .62]], X, 6.9, -.32, -24, s); moulding(b, gold, [[0, 0], [.06, .02], [.08, .09], [0, .12]], X, 6.74, -.32, -24, s);
     b.box(bulb, .04, .02, 23, s * (W / 2 - .3), 7.54, -12.3);
@@ -215,8 +215,8 @@ export function palace() {
   b.geo(velvet, drape(14.4, 1.3, 30, .13), 0, 5.75, -25.15);
   // Seats.
   const spots = [];
-  for (let i = 0; i < 8; i++) { const z = -6.2 - i * 1.85, y = slope(z); for (const s of [-1, 1]) { for (let k = 0; k < 9; k++) spots.push({ x: s * (1.42 + k * .64), y, z, row: i, col: s < 0 ? 9 - k : 10 + k }); b.solid(s < 0 ? -6.95 : 1.05, s < 0 ? -1.05 : 6.95, z - .3, z + .42, y, y + 1.2); b.box(aisle, .012, .035, .16, s * 1.05, y + .16, z); } }
-  spots.sort((a, c) => a.row - c.row || a.col - c.col); seating(r, 'velvet', spots, m);
+  for (let i = 0; i < 8; i++) { const z = -6.2 - i * 1.85, y = slope(z); for (const s of [-1, 1]) { for (let k = 0; k < 9; k++) spots.push({ x: s * (1.42 + k * .64), y, z, row: i, col: s < 0 ? 9 - k : 10 + k }); b.solid(s < 0 ? -6.95 : 1.05, s < 0 ? -1.05 : 6.95, z - .3, z + .42, y, y + 1.2); b.box(aisle, .012, .035, .16, s * 1.068, y + .16, z + .06); } }
+  spots.sort((a, c) => a.row - c.row || a.col - c.col); seating(r, 'velvet', spots, m, .64);
   booth(b, m, 5.95); b.flush();
   const curtains = [-1, 1].map(s => { const g = drape(6.8, 8.1, 17, .15); g.translate(-s * 3.4, 0, 0); const c = new THREE.Mesh(g, velvet); c.position.set(s * 6.8, 2.5, -25.6); c.receiveShadow = c.castShadow = true; group.add(c); return c; });
   let open = 0;
@@ -232,75 +232,6 @@ function drape(w, h, folds, depth) {
     p.setZ(i, (Math.sin(a) + Math.sin(a * 2 + 1) * .22) * depth * k + Math.sin(u * 9) * depth * .4); uv.setXY(i, u * w * 1.5, p.getY(i));
   }
   g.computeVertexNormals(); return g;
-}
-
-/* ------------------------------------------------ Deck Nine */
-export function starship() {
-  const W = 16, D = 27, top = 7.6, low = -2.4, slope = z => z > -4 ? 0 : z > -21 ? -2.4 * (-4 - z) / 17 : z > -24.2 ? -2.4 : -1.5;
-  const { r, b, group, house } = room('starship', W, D, { w: 12.4, h: 6.975, y: 2.39, z: -26.2 }, V(0, 5.9, -0.7), { floor: (x, z) => slope(z), hard: true, haze: .8 });
-  const hull = mats.hull(0x6d7787), dark = mats.hull(0x2b303b), white = mat(0xc5ccd6, .32, .25), rubber = mat(0x0c0d10, .7), cyan = house.lamp(0x37d5ff, 5, .18), pink = house.lamp(0xff2f8e, 4.4, .18), cool = house.lamp(0xd6ecff, 7);
-  const m = { cloth: mats.leather(0x1d2b45), frame: white, metal: mats.metal(0x5d6673, .35), trim: white };
-  ramp(b, dark, -W / 2, W / 2, [[0, 0], [-4, 0], [-21, low], [-24.2, low]]); b.box(dark, W, -1.5 - low, D - 24.2, 0, low, -(24.2 + D) / 2).box(cyan, W - 1, .03, .03, 0, -1.6, -24.17);
-  const space = new THREE.ShaderMaterial({
-    uniforms: { uT: { value: 0 }, uWarp: { value: 0 } },
-    vertexShader: 'varying vec3 vP, vC; void main(){ vP = position; vC = (inverse(modelMatrix)*vec4(cameraPosition,1.)).xyz; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-    // Drawn as if far behind the glass, so it slides past correctly when you walk.
-    fragmentShader: `varying vec3 vP, vC; uniform float uT, uWarp; float h(vec2 p){ return fract(sin(dot(p,vec2(41.3,289.1)))*45758.5); }
-      float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
-      float fb(vec2 p){ return n(p)*.5+n(p*2.1)*.25+n(p*4.3)*.125+n(p*8.7)*.06; }
-      void main(){ vec3 d = normalize(vP-vC); vec2 p = vP.xy*.12+d.xy/max(-d.z,.12)*1.1; vec3 c = vec3(.001,.002,.006);
-        float neb = fb(p*1.3+vec2(uT*.004,0.)); c += (vec3(.05,.015,.12)*smoothstep(.35,.8,neb)+vec3(.0,.04,.08)*smoothstep(.45,.9,fb(p*1.9+7.)))*(1.-uWarp*.7);
-        for(int i=0;i<4;i++){ float k = float(i)+1.; vec2 q = vec2((p.x+uT*(.004+uWarp*1.7)*k)/(1.+uWarp*16.),p.y)*(7.+k*7.), g = floor(q), f = fract(q)-.5; float s = h(g+k*17.); vec2 o = (vec2(h(g+3.),h(g+9.))-.5)*.7; float e = length(f-o);
-          c += step(.7,s)*smoothstep(.05+.03*s,.0,e)*mix(vec3(1.,.8,.6),vec3(.6,.8,1.),h(g+5.))*(1.+8.*pow(s,14.))*(1.+uWarp*3.); }
-        vec2 u = p-vec2(-1.15-uWarp*7.,.12); float R = .52, l = length(u);
-        if (l < R) { vec3 N = vec3(u,sqrt(R*R-l*l))/R; float day = smoothstep(-.12,.6,dot(N,normalize(vec3(-.65,.35,.5)))), band = fb(vec2(N.y*7.+fb(N.xy*4.+uT*.01)*1.4,2.)); vec3 g = mix(vec3(.42,.16,.06),vec3(.95,.66,.38),band)*(.75+.5*fb(vec2(N.x*3.,N.y*22.))); c = g*day*1.5+vec3(.4,.6,1.)*pow(1.-N.z,3.)*day*.8; }
-        else c += vec3(1.,.5,.25)*exp(-(l-R)*26.)*.35*smoothstep(-.6,.5,dot(u/l,vec2(-.88,.47)));
-        float ring = length(vec2(u.x*.94+u.y*.34,(u.y*.94-u.x*.34)*5.)); if (ring > .68 && ring < 1.02 && (u.y*.94-u.x*.34 < 0. || l > R)) c = mix(c, vec3(.8,.62,.45)*(.3+.7*n(vec2(ring*60.,1.))), .75*smoothstep(.68,.7,ring)*smoothstep(1.02,1.,ring)*step(.35,n(vec2(ring*24.,4.))));
-        gl_FragColor = vec4(c,1.); }`,
-  });
-  // Bulkheads: hexagonal frames every four metres, as in a corridor of ribs.
-  const frame = k => { const s = new THREE.Shape([[-8, -2.5], [-8, 7.6], [8, 7.6], [8, -2.5]].map(p => new THREE.Vector2(...p))); s.holes.push(new THREE.Path([[-7.35 + k, -2.5], [-7.05 + k, 1.4], [-7.35 + k, 4.6], [-5.9 + k, 6.9 - k], [5.9 - k, 6.9 - k], [7.35 - k, 4.6], [7.05 - k, 1.4], [7.35 - k, -2.5]].map(p => new THREE.Vector2(...p)))); return s; };
-  const ribG = new THREE.ExtrudeGeometry(frame(0), { depth: .5, bevelSize: .04, bevelThickness: .04, bevelSegments: 2 });
-  for (let i = 0; i < 6; i++) {
-    const z = -1.9 - i * 4.3; b.geo(white, ribG, 0, 0, z - .25);
-    for (const s of [-1, 1]) {
-      b.geo(cyan, new THREE.BoxGeometry(.03, 3.1, .05), s * 7.1, 3.0, z, 0, 0, s * .0935); b.geo(rubber, new THREE.BoxGeometry(.06, .5, .56), s * 7.12, 1.4, z);
-      r.lamps.push(lamp(s * 6.8, 3.2, z, 0x46cfff, 3.4, { reach: 6, kind: 'accent' }));
-    }
-    b.box(cool, 7.5, .025, .09, 0, 6.8, z); r.lamps.push(lamp(-2.4, 6.6, z, 0xcfe6ff, 17, { cone: [40, 78], reach: 13 }), lamp(2.4, 6.6, z, 0xcfe6ff, 17, { cone: [40, 78], reach: 13 }));
-    if (i < 5) for (const s of [-1, 1]) for (let k = 0; k < 3; k++) b.cyl(k === 1 ? m.metal : rubber, .07 + k * .02, .07 + k * .02, 3.6, s * (3.2 + k * .34), 7.1 - 1.8, z - 2.15, { rx: Math.PI / 2, seg: 14 });
-  }
-  for (const s of [-1, 1]) {
-    const X = s * W / 2;
-    b.box(hull, .3, 3.7, D, X + s * .15, low, -D / 2, { solid: true }).box(hull, .3, 3.7, D, X + s * .15, 3.9, -D / 2); b.box(rubber, .3, 2.6, 2, X + s * .15, 1.3, -26);
-    const w = plane(space, 25, 2.6, X + s * .25, 2.6, -12.5, -s * Math.PI / 2); group.add(w); b.box(white, .22, .12, 25, X - s * .05, 1.24, -12.5).box(white, .22, .12, 25, X - s * .05, 3.88, -12.5);
-    b.geo(new THREE.MeshStandardMaterial({ color: 0x88aacc, roughness: .04, metalness: .2, transparent: true, opacity: .1, depthWrite: false }), new THREE.PlaneGeometry(25, 2.6), X - s * .01, 2.6, -12.5, 0, -s * Math.PI / 2);
-    b.box(pink, .03, .04, 24, X - s * .02, .62, -12.5); for (let i = 0; i < 4; i++) r.lamps.push(lamp(s * 7.6, .6, -4 - i * 5.6, 0xff3a92, 1.5, { reach: 4, kind: 'accent' }));
-    for (let i = 0; i < 5; i++) { const z = -4.05 - i * 4.3; b.box(dark, .16, .8, 1.5, X - s * .08, 4.4, z, { round: .04 }).box(rubber, .1, .5, .9, X - s * .06, -.3, z, { round: .03 }); for (let k = 0; k < 5; k++) b.box(k % 2 ? cyan : pink, .01, .04, .1, X - s * .115, .02, z - .3 + k * .15); }
-  }
-  doorWall(b, hull, W, -.6, top, -.16); b.box(mat(0x030305, 1), W, top - low, .3, 0, low, -D - .15, { solid: true }).box(dark, W, .3, D, 0, top, -D / 2); b.solid(-W / 2, W / 2, -D, -25.95);
-  const edge = (w, h, x, y) => b.box(cyan, w, h, .03, x, y, -26.1); edge(12.8, .03, 0, 5.98); edge(12.8, .03, 0, -1.23); edge(.03, 7.2, -6.4, -1.22); edge(.03, 7.2, 6.4, -1.22);
-  const spots = [];
-  for (let i = 0; i < 8; i++) { const z = -6.2 - i * 1.85, y = slope(z); for (const s of [-1, 1]) { for (let k = 0; k < 8; k++) spots.push({ x: s * (1.45 + k * .68), y, z, row: i, col: s < 0 ? 8 - k : 9 + k }); b.solid(s < 0 ? -6.7 : 1.05, s < 0 ? -1.05 : 6.7, z - .3, z + .42, y, y + 1.2); b.box(cyan, .012, .03, .24, s * 1.06, y + .1, z); } }
-  spots.sort((a, c) => a.row - c.row || a.col - c.col); seating(r, 'pod', spots, m);
-  // Control console with the inevitable red button.
-  b.box(white, 1.5, .92, .5, -5, 0, -1.25, { solid: true, round: .06 }).box(rubber, 1.4, .06, .62, -5, .94, -1.22, { rx: .2, round: .02 });
-  for (let i = 0; i < 18; i++) b.box([cyan, pink, cool][i % 3], .05, .012, .04, -5.6 + (i % 6) * .08, 1.045 - Math.floor(i / 3) * .0, -1.38 + Math.floor(i / 6) * .1 - .02, { rx: .2 });
-  const button = new THREE.Mesh(new THREE.CylinderGeometry(.09, .1, .07, 32), new THREE.MeshStandardMaterial({ color: 0xb00c0c, emissive: 0xff1408, emissiveIntensity: 1.6, roughness: .25 })); button.position.set(-4.7, 1.05, -1.22); button.rotation.x = .2; group.add(button);
-  b.geo(m.metal, new THREE.TorusGeometry(.115, .022, 10, 30), -4.7, 1.02, -1.22, Math.PI / 2 + .2);
-  group.add(plane(new THREE.MeshBasicMaterial({ map: textTex('DO NOT PRESS', '700 90px Michroma', '#ff5a4d', { w: 1024, h: 160, bg: '#120406' }) }), .9, .14, -5, .72, -.985));
-  const holo = new THREE.Mesh(new THREE.IcosahedronGeometry(.34, 2), new THREE.MeshBasicMaterial({ color: 0x42e8ff, wireframe: true, ...GLOW, opacity: .5 })); holo.position.set(5.4, 1.75, -1.6); group.add(holo);
-  b.cyl(white, .34, .46, .9, 5.4, 0, -1.6, { solid: true, seg: 32 }).cyl(cyan, .28, .28, .02, 5.4, .9, -1.6, { seg: 32 }); r.lamps.push(lamp(5.4, 1.5, -1.6, 0x40dfff, 2.5, { reach: 5, kind: 'accent' }));
-  booth(b, m, 5.9); b.flush();
-  let alarm = 0, press = 0, warp = 0;
-  r.props.button = play => { alarm = 3.2; press = 1; play('alarm'); setTimeout(() => { warp = 7; play('warp'); }, 2600); };
-  r.interact.push({ x: -4.7, y: 1.1, z: -1.22, label: () => 'Definitely do not press', act: c => c.prop('button') });
-  r.update = (dt, t, c) => {
-    alarm = Math.max(0, alarm - dt); warp = Math.max(0, warp - dt); press *= 1 - Math.min(1, dt * 4); const u = space.uniforms; u.uT.value = t; u.uWarp.value += ((warp > 0 ? 1 : 0) - u.uWarp.value) * Math.min(1, dt * 1.5);
-    button.position.y = 1.05 - press * .04; holo.rotation.set(t * .2, t * .5, 0); r.pulse = alarm > 0 ? .5 + .5 * Math.sin(t * 9) : 0; house.set(c.house); if (r.pulse) for (const [k] of house.mats) k.color.setRGB(6 * r.pulse, .05, .03);
-  };
-  r.level = (kind, h) => kind === 'accent' ? .22 + .78 * h : h; r.key = 1; r.envAt = [0, 2.4, -11];
-  return r;
 }
 
 /* ------------------------------------------------ Starlite Drive-In */
@@ -381,18 +312,22 @@ function carParts() {
   const g = new THREE.Group(), b = new Builder(g), K = {}, k = n => K[n] ??= new THREE.MeshBasicMaterial({ name: n }), P = k('paint'), C = k('chrome'), X = k('dark'), S = k('cloth');
   // Side profiles in (z, y), extruded across the width. The shape's x axis becomes z.
   const side = (pts, width, bevel = .05) => { const s = new THREE.Shape(); pts(s); const e = new THREE.ExtrudeGeometry(s, { depth: width - bevel * 2, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 4, curveSegments: 14 }); e.translate(0, 0, -(width - bevel * 2) / 2).rotateY(-Math.PI / 2); return e; };
-  const arch = (s, z) => { s.lineTo(z - .43, .27); s.absarc(z, .33, .43, Math.PI + .14, -.14, true); };
-  const body = side(s => { s.moveTo(-2.42, .3); s.quadraticCurveTo(-2.5, .55, -2.42, .74); s.quadraticCurveTo(-1.6, .84, -.72, .86); s.lineTo(-.6, .5); s.lineTo(1.22, .5); s.lineTo(1.32, .86); s.quadraticCurveTo(2, .86, 2.48, .76); s.lineTo(2.46, .32); s.lineTo(1.93, .27); s.absarc(1.5, .33, .43, -.14, Math.PI + .14, false); s.lineTo(-1.07, .27); s.absarc(-1.5, .33, .43, -.14, Math.PI + .14, false); s.closePath(); }, 1.82, .06);
-  b.geo(P, body);
+  // One outline with both wheel arches, for the skin on each side and for the block between them.
+  const arch = (s, z) => { s.lineTo(z + .426, .27); s.absarc(z, .33, .43, -.14, Math.PI + .14, false); }, belly = s => { s.lineTo(2.44, .3); arch(s, 1.5); arch(s, -1.5); s.lineTo(-2.4, .3); s.closePath(); };
+  const skin = side(s => { s.moveTo(-2.4, .3); s.quadraticCurveTo(-2.5, .55, -2.42, .73); s.quadraticCurveTo(-1.6, .85, -.72, .86); s.quadraticCurveTo(.2, .83, 1.1, .85); s.quadraticCurveTo(1.8, .9, 2.6, 1.1); s.quadraticCurveTo(2.6, .82, 2.46, .68); belly(s); }, .16, .035);
+  b.geo(P, side(s => { s.moveTo(-2.4, .3); s.quadraticCurveTo(-2.48, .55, -2.4, .72); s.quadraticCurveTo(-1.6, .85, -.7, .85); s.lineTo(-.6, .46); s.lineTo(1.24, .46); s.lineTo(1.34, .85); s.quadraticCurveTo(2, .85, 2.44, .74); belly(s); }, 1.54, .04));
+  for (const z of [-1.5, 1.5]) b.box(X, 1.36, .48, .92, 0, .24, z);
   for (const x of [-1, 1]) {
-    b.geo(P, side(s => { s.moveTo(-.8, .4); s.lineTo(-.76, .85); s.quadraticCurveTo(.4, .82, 1.4, .86); s.lineTo(1.4, .4); s.closePath(); }, .13, .035), x * .845, 0, 0);
-    b.geo(P, side(s => { s.moveTo(.9, .8); s.quadraticCurveTo(1.7, .9, 2.62, 1.12); s.quadraticCurveTo(2.6, .8, 2.46, .7); s.lineTo(.9, .74); s.closePath(); }, .11, .035), x * .85, 0, 0);
-    b.box(C, .015, .035, 4.3, x * .925, .6, 0).box(C, .015, .015, 2.6, x * .925, .5, .1); b.box(C, .03, .025, .16, x * .92, .74, .5);
+    b.geo(P, skin, x * .83, 0, 0);
+    // Chrome stops at the arches, which have a lip of their own.
+    for (const [z0, z1, y, h] of [[-2.38, -1.88, .6, .035], [-1.12, 1.12, .6, .035], [1.88, 2.42, .6, .035], [-1.02, 1.02, .5, .016]]) b.box(C, .014, h, z1 - z0, x * .914, y - h / 2, (z0 + z1) / 2);
+    for (const z of [-1.5, 1.5]) b.geo(C, new THREE.TorusGeometry(.432, .013, 8, 36, Math.PI + .28).rotateZ(-.14).rotateY(Math.PI / 2), x * .9, .33, z);
+    for (const z of [-.58, .78]) b.box(X, .004, .52, .008, x * .9105, .32, z); b.box(C, .03, .025, .16, x * .92, .73, .6);
     b.geo(C, new THREE.CylinderGeometry(.022, .022, .5, 10), x * .73, 1.08, -.62, -.52);
-    for (const o of [.5, .73]) { b.geo(C, new THREE.TorusGeometry(.1, .022, 10, 24), x * o, .62, -2.5); b.geo(k('lamp'), new THREE.SphereGeometry(.09, 18, 12), x * o, .62, -2.47, 0, 0, 0, [1, 1, .4]); }
-    b.geo(k('tail'), new THREE.ConeGeometry(.055, .22, 16), x * .85, .96, 2.6, Math.PI / 2); b.geo(C, new THREE.TorusGeometry(.06, .016, 8, 18), x * .85, .96, 2.52);
-    for (const z of [-1.5, 1.5]) { b.geo(X, new THREE.TorusGeometry(.25, .095, 12, 32), x * .8, .33, z, 0, Math.PI / 2); b.geo(S, new THREE.TorusGeometry(.235, .02, 6, 32), x * .893, .33, z, 0, Math.PI / 2); b.cyl(C, .19, .19, .16, x * .8, .25, z, { rz: Math.PI / 2, seg: 28 }); b.geo(C, new THREE.SphereGeometry(.09, 16, 10), x * .885, .33, z, 0, 0, 0, [.4, 1, 1]); }
-    b.geo(C, new THREE.SphereGeometry(.075, 16, 12), x * .97, .98, -.45, 0, 0, 0, [1, .7, .5]);
+    for (const o of [.5, .73]) { b.geo(C, new THREE.TorusGeometry(.1, .022, 10, 24), x * o, .6, -2.47); b.geo(k('lamp'), new THREE.SphereGeometry(.09, 18, 12), x * o, .6, -2.45, 0, 0, 0, [1, 1, .4]); }
+    b.geo(k('tail'), new THREE.SphereGeometry(.05, 18, 12), x * .83, .95, 2.6, 0, 0, 0, [1, 1, 1.5]); b.geo(C, new THREE.TorusGeometry(.054, .013, 8, 24), x * .83, .95, 2.6);
+    for (const z of [-1.5, 1.5]) { b.geo(X, new THREE.TorusGeometry(.25, .085, 12, 36), x * .79, .335, z, 0, Math.PI / 2); b.geo(S, new THREE.TorusGeometry(.235, .02, 6, 36), x * .865, .335, z, 0, Math.PI / 2); b.cyl(C, .19, .19, .14, x * .79, .265, z, { rz: Math.PI / 2, seg: 28 }); b.geo(C, new THREE.SphereGeometry(.09, 16, 10), x * .862, .335, z, 0, 0, 0, [.4, 1, 1]); }
+    b.geo(C, new THREE.CylinderGeometry(.009, .012, .14, 8), x * .9, .92, -.47, 0, 0, -x * .5); b.geo(C, new THREE.SphereGeometry(.075, 16, 12), x * .95, 1.0, -.47, 0, 0, 0, [1, .7, .5]);
   }
   for (const z of [-2.54, 2.56]) { b.geo(C, new THREE.CapsuleGeometry(.075, 1.72, 6, 16), 0, .4, z, 0, 0, Math.PI / 2); for (const x of [-.5, .5]) b.geo(C, new THREE.CapsuleGeometry(.06, .14, 6, 12), x, .44, z + Math.sign(z) * .05); }
   for (let i = 0; i < 4; i++) b.box(C, .72, .014, .02, 0, .5 + i * .05, -2.52); b.box(X, .74, .24, .02, 0, .47, -2.5).box(C, 1.5, .025, .03, 0, 1.28, -.75).box(C, .03, .03, 1.5, 0, .87, -1.5);

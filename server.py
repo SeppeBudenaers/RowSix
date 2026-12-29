@@ -127,6 +127,7 @@ class Party:
         self.members = {}
         self.shows = {name: Show(ids) for name, ids in PROGRAMMES.items()}
         self.moved = set()
+        self.place = 0      # where Deck Nine is, for whoever comes in later
 
     def send(self, message, skip=None):
         data = frame(json.dumps(message, separators=(",", ":")).encode())
@@ -576,6 +577,8 @@ def handle(party, member, msg):
     elif kind == "prop":
         # Doors, horns, the red button, picking things up: everyone sees it happen.
         name = str(msg.get("name", ""))[:32]
+        if re.match(r"^jump:[0-9]$", name):
+            party.place = int(name[5])
         party.send({"type": "prop", "name": name}, skip=member)
 
 
@@ -619,7 +622,7 @@ async def websocket(reader, writer, headers, query):
                 if re.match(r"^#[0-9a-f]{6}$", str(msg.get("color"))):
                     member.color = msg["color"]
                 party.members[member.id] = member
-                member.send({"type": "welcome", "id": member.id, "now": time.time(), "lan": ONLINE_URL or LAN_URL, "online": ONLINE,
+                member.send({"type": "welcome", "id": member.id, "place": party.place, "now": time.time(), "lan": ONLINE_URL or LAN_URL, "online": ONLINE,
                              "players": [m.info() for m in party.members.values() if m is not member],
                              "shows": {k: s.state() for k, s in party.shows.items()}})
                 party.send({"type": "join", "player": member.info()}, skip=member)

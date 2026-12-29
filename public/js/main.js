@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { useLamps, dimLamps, lampUniforms } from './lamps.js';
 import { clamp, damp } from './kit.js';
-import { DOOR, imax, palace, starship, drivein } from './rooms.js';
+import { DOOR, imax, palace, drivein } from './rooms.js';
+import { starship } from './starship.js';
 import { LOBBY, SHOP, VENUES, lobby } from './lobby.js';
 import { ITEMS, FLAVORS, Toss, makeItem, morsel, nameOf } from './items.js';
 import { shareFile, still, isFile, ACCEPT } from './films.js';
@@ -161,7 +162,7 @@ const receive = {
     offset = m.now - Date.now() / 1000; bestRtt = Infinity; ping(); ping();
     myId = m.id; lanUrl = m.lan; online = m.online;
     for (const p of m.players) people.set(p.id, new Person(p, scene));
-    Object.assign(shows, m.shows); if (show?.room) show.setState(shows[show.room]);
+    rooms.starship.arrive(m.place || 0); Object.assign(shows, m.shows); if (show?.room) show.setState(shows[show.room]);
     if (connect.told) note('Connected again.'); connect.told = false;
     sendMove(true); if (me.held) send({ type: 'hold', item: me.held, flavor: me.flavor }); if (me.seat) send({ type: 'sit', seat: me.seat.id });
     refreshRemote();
@@ -200,7 +201,8 @@ function react(p, n) { p.say(EMOTES[n], true); if (n === 0) { p.cheer = 2; sfx.p
 function runProp(name) {
   if (name.startsWith('take:')) { const b = toss.bodies.find(k => k.id === name.slice(5)); if (b) toss.drop(b); return; }
   if (name.startsWith('door:')) { const d = foyer.doors[name.slice(5)]; if (d) foyer.props[name]((s) => sfx.play(s, near(new THREE.Vector3(d.x, 1, d.z)))); return; }
-  for (const r of Object.values(rooms)) if (Object.hasOwn(r.props, name)) r.props[name](s => { if (me.zone === r.name) sfx.play(s, .8); });
+  const [base, arg] = name.split(':'); // some props carry a value, like jump:3
+  for (const r of Object.values(rooms)) if (Object.hasOwn(r.props, base)) r.props[base](s => { if (me.zone === r.name) sfx.play(s, .8); }, arg);
 }
 
 /* ---------------------------------------------------------------- Walking, sitting, using */
@@ -290,7 +292,7 @@ function look() {
   }
 }
 const actions = {
-  invite: () => openPanel('invite'), sound: s => sfx.play(s), say: t => note(t),
+  get name() { return me.name; }, invite: () => openPanel('invite'), sound: s => sfx.play(s), say: t => note(t),
   prop: n => { runProp(n); send({ type: 'prop', name: n }); },
   give: (k, st) => {
     const f = st?.flavor || 0, again = me.held === k && me.flavor === f; sfx.play(ITEMS[k].get);
