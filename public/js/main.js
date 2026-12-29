@@ -23,7 +23,7 @@ import * as sfx from './audio.js';
 const $ = id => document.getElementById(id);
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('rowsix.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('rowsix.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const EMOTES = ['👏', '😂', '😱', '😭', '❤️', '🤫'];
-const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T', 'chat'], ['1 to 6', 'react'], ['H', 'honk, behind the wheel of a car'], ['V', 'fill your view with the film'], ['Wheel', 'zoom'], ['C', 'mouse on the film, to skip an ad']];
+const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T', 'chat'], ['1 to 6', 'react'], ['H', 'hold to honk, behind the wheel of a car'], ['V', 'fill your view with the film'], ['Wheel', 'zoom'], ['C', 'mouse on the film, to skip an ad']];
 
 /* ---------------------------------------------------------------- Scene */
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, alpha: true, powerPreference: 'high-performance' });
@@ -184,10 +184,10 @@ const receive = {
   pong(m) { const rtt = (performance.now() - m.c) / 1000; if (rtt < bestRtt * 1.1) { bestRtt = Math.min(bestRtt, rtt); offset = m.now + rtt / 2 - Date.now() / 1000; } },
   join(m) { people.set(m.player.id, new Person(m.player, scene)); note(`${m.player.name} walked in`); },
   link(m) { lanUrl = m.url; online = m.online; if (!$('invite').hidden) fillInvite(); },
-  leave(m) { const p = people.get(m.id); if (p) { note(`${p.name} went home`); p.remove(); people.delete(m.id); } },
+  leave(m) { const p = people.get(m.id); if (p) { quiet(p.seat); note(`${p.name} went home`); p.remove(); people.delete(m.id); } },
   moves(m) { for (const [id, p, r, zone] of m.m) { const q = people.get(id); if (q) { q.to.set(...p); q.toYaw = r; q.zone = zone; } } },
   seat(m) {
-    if (m.id !== myId) { const p = people.get(m.id); if (p) { p.seat = m.seat; if (m.seat) p.zone = m.seat.split(':')[0]; } return; }
+    if (m.id !== myId) { const p = people.get(m.id); if (p) { if (p.seat !== m.seat) quiet(p.seat); p.seat = m.seat; if (m.seat) p.zone = m.seat.split(':')[0]; } return; }
     if (m.refused) { note('Somebody is already sitting there.'); if (me.seat) stand(true); return; }
     if (m.seat && me.seat?.id !== m.seat) settle(findSeat(m.seat));
   },
@@ -254,13 +254,20 @@ function jockey() {
   for (let i = 0; i < 20; i++) setTimeout(() => { if (me.zone !== zone) return; const p = from(), q = to(), T = 1.2; toss.throw('popcorn', p, new THREE.Vector3((q.x - p.x) / T, Math.min(6.5, (q.y - p.y) / T + 5.9), (q.z - p.z) / T).clampLength(0, 13), new THREE.Vector3(wide(14), wide(14), wide(14)), `jockey-${performance.now()}-${i}`, 'crowd', .8, 0); }, R() * 2200);
   for (const p of here) { p.cheer = 3.5; p.fling = 1; } gesture.kick = 1; sfx.play('riot');
 }
-/** The horn of the car you drive: everybody at the drive-in hears it. */
-let honked = 0;
+/** The horn of the car you drive: everybody at the drive-in hears it, for as long as you hold H. While it sounds, friends are
+    told so again and again; when that stops, because a connection dropped, the horn goes quiet by itself. */
+let honking = null;
 function honk() {
   if (!me.seat?.horn) { if (me.zone === 'drivein') note('Sit behind the wheel to honk: the front seat on the left.'); return; }
-  const t = performance.now(); if (t - honked < 450) return; honked = t; actions.prop(me.seat.horn);
+  letGo(); const name = me.seat.horn; let n = 0;
+  actions.prop(name + ':1');
+  honking = { name, timer: setInterval(() => { if (mode !== 'walk' || me.seat?.horn !== name) letGo(); else if (++n % 8 === 0) actions.prop(name + ':1'); }, 100) };
 }
+function letGo() { if (!honking) return; clearInterval(honking.timer); const { name } = honking; honking = null; actions.prop(name + ':0'); }
+/** Somebody who is gone or got up no longer honks. */
+const quiet = seat => { const s = seat && rooms.drivein?.seats.find(k => k.id === seat); if (s?.horn) sfx.horn(s.horn, 0); };
 function runProp(name) {
+  if (/^horn\d+:/.test(name)) { const [id, on] = name.split(':'); sfx.horn(id, on === '1' && me.zone === 'drivein' ? 2.5 : 0); return; }
   if (name.startsWith('take:')) { const b = toss.bodies.find(k => k.id === name.slice(5)); if (b) toss.drop(b); return; }
   if (name.startsWith('door:')) { const d = foyer.doors[name.slice(5)]; if (d) foyer.props[name]((s) => sfx.play(s, near(new THREE.Vector3(d.x, 1, d.z)))); return; }
   const [base, arg] = name.split(':'); // some props carry a value, like jump:3
@@ -324,7 +331,7 @@ const findSeat = id => rooms[id.split(':')[0]]?.seats.find(s => s.id === id);
 const takenSeats = () => new Set([...people.values()].map(p => p.seat).filter(Boolean));
 function settle(seat) {
   me.seat = seat; me.pos.copy(seat.world); me.zone = seat.id.split(':')[0]; me.yaw = seat.yaw; const s = rooms[me.zone].screen;
-  if (seat.horn) helpKeys([['H', 'honk'], ['F', 'stand up'], ['Esc', 'tablet']], 9000);
+  if (seat.horn) helpKeys([['H', 'hold to honk'], ['F', 'stand up'], ['Esc', 'tablet']], 9000);
   me.pitch = s ? Math.atan2(s.y - (seat.y + seat.eye), seat.z - s.z) * .75 : -.06; sfx.play('sit'); document.body.classList.add('seated');
   if (me.ticket === seat.id) { note('Exactly the seat on your ticket. The usher is moved to tears.'); me.ticket = null; $('ticket').hidden = true; }
 }
@@ -686,8 +693,8 @@ addEventListener('keydown', e => {
   else if (/^Digit[1-6]$/.test(e.code)) { const n = +e.code[5] - 1; send({ type: 'emote', n }); if (n === 0) sfx.play('clap'); if (n === 1) foyer.laugh(playIn('lobby')); note(EMOTES[n], me.name); }
   else if (k === 'escape') openPanel('home');
 });
-addEventListener('keyup', e => { if (e.key.toLowerCase() === 'e') eating = false; const a = held.get(e.code); held.delete(e.code); if (a && ![...held.values()].includes(a)) keys.delete(a); });
-addEventListener('blur', () => { keys.clear(); held.clear(); eating = winding = false; });
+addEventListener('keyup', e => { if (e.key.toLowerCase() === 'h') letGo(); if (e.key.toLowerCase() === 'e') eating = false; const a = held.get(e.code); held.delete(e.code); if (a && ![...held.values()].includes(a)) keys.delete(a); });
+addEventListener('blur', () => { letGo(); keys.clear(); held.clear(); eating = winding = false; });
 let drag = null;
 $('view').addEventListener('mousedown', e => {
   if (mode !== 'walk') return;
@@ -714,6 +721,7 @@ function chooseFilm() {
   let want = me.zone === 'lobby' ? null : me.zone;
   // From the lobby you hear the film of the nearest door, muffled.
   let d = 9; if (!want) for (const [id, v] of Object.entries(VENUES)) { const k = Math.hypot(me.pos.x - v.at[0], me.pos.z - v.at[1]); if (k < d) { d = k; want = id; } }
+  if (me.zone !== 'drivein') sfx.hush();
   if (want !== filmRoom) { filmRoom = want; if (want && shows[want]) show.enter(want, shows[want], rooms[want].screen, rooms[want].group); else show.leave(); }
   if (filmRoom && !show.state && shows[filmRoom]) show.enter(filmRoom, shows[filmRoom], rooms[filmRoom].screen, rooms[filmRoom].group);
   const open = filmRoom ? foyer.doors[filmRoom].open : 0;

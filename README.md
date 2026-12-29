@@ -32,7 +32,7 @@ Add `?party=some-name` to the address for a separate cinema with its own program
 | X | put away what you hold |
 | T | chat |
 | 1 to 6 | react |
-| H | honk, when you sit behind the wheel at the drive-in |
+| H | hold to honk, when you sit behind the wheel at the drive-in |
 | V | fill your view with the film; V again to go back |
 | Mouse wheel | zoom |
 | C | free the mouse to click the YouTube player, for instance to skip an ad; C again to go back |
