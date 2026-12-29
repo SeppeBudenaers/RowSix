@@ -188,7 +188,7 @@ input[type=range], input[type=checkbox] { accent-color: var(--gold); }
 #feedback { max-width: 720px; width: 100%; align-self: center; } #feedback .chips { padding: 0; } #feedback form { display: grid; gap: 16px; } #feedback .along { color: var(--dim); font-size: 15px; } #feedback .told { color: var(--gold); } #feedback .told { flex: 1; } #feedback .told a { color: inherit; }
 #feedback textarea { width: 100%; resize: vertical; min-height: 90px; font: 400 18px/1.4 Urbanist, sans-serif; color: var(--ink); background: #0008; border: 1px solid #aab4dc66; border-radius: 9px; padding: 10px 12px; } #feedback textarea::placeholder { color: #aab4dc; }
 
-/* "/party": the words over the picture, slanted and outlined like in the ads. They stay clear of the chat, bottom left. */
+/* "party" in the chat: the words over the picture, slanted and outlined like in the ads. They stay clear of the chat, bottom left. */
 #party { position: absolute; inset: 0; overflow: hidden; } #party b { position: absolute; translate: -50% -50%; white-space: nowrap; font: 900 clamp(38px, 8vw, 118px)/1 Impact, 'Arial Black', Urbanist, sans-serif; letter-spacing: .01em; color: #ffd23c; -webkit-text-stroke: .13em #0a0a0a; paint-order: stroke fill; text-shadow: 0 .06em .16em #000a; animation: yell 1.9s both; }
 #party .a { left: 50%; top: 20%; rotate: -5deg; font-size: clamp(48px, 11vw, 160px); } #party .b { left: 24%; top: 40%; rotate: -9deg; color: #ff4b4b; } #party .c { left: 72%; top: 48%; rotate: 7deg; } #party .d { left: 62%; top: 76%; rotate: -4deg; color: #fff; }
 @keyframes yell { 0% { opacity: 0; transform: scale(.3); } 9% { opacity: 1; transform: scale(1.15); } 15%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; transform: scale(1.08); } }

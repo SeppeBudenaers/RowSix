@@ -109,7 +109,7 @@ If the room is empty by then, it waits for the first person to walk in.
 
 - **Socials** shows who is where and takes you to them: in the closest free seat, or beside them. It also takes you straight to any room, and has the invitation link and all messages.
 - **Chat** works without the tablet: messages show in the corner of the screen for half a minute. Press T to answer, and choose whether everybody hears it or only your room. Whoever comes in later can read the last 50 messages that went to everybody; they are forgotten when the last person leaves.
-- **/party** in the chat starts a party in the room you are in: arms up, clapping, yelling and popcorn everywhere, while the film goes on. A room can have one every 15 seconds, in the open lobbies one every two minutes.
+- **party** in the chat, as the whole message, starts a party in the room you are in: arms up, clapping, yelling and popcorn everywhere, while the film goes on. A room can have one every 15 seconds, in the open lobbies one every two minutes.
 - **My list** has the YouTube films you saved and what you watched, with *Go on at* to continue where
   you stopped. It stays in your own browser.
 

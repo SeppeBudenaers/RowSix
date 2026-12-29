@@ -15,6 +15,6 @@ the size of the car, given more weight and a little echo, and made to go round w
 
 # The cheering crowd
 
-`crowd.wav` is for `/party` in the chat. People who really cheered, recorded by jayfrosting, all CC0, taken from
+`crowd.wav` is for "party" in the chat. People who really cheered, recorded by jayfrosting, all CC0, taken from
 [FSDKaggle2019](https://zenodo.org/records/3612637). Changed for RowSix: three recordings laid over each other and levelled.
 [Cheer 1 short.wav](https://freesound.org/s/333405/), [Cheer 2.wav](https://freesound.org/s/333404/), [Woo 2.wav](https://freesound.org/s/333421/).

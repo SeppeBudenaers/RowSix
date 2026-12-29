@@ -1,8 +1,8 @@
-// "/party" in the chat: the whole room throws its arms up, claps, yells and throws popcorn, like in the ads.
+// "party" in the chat, as the whole message: the whole room throws its arms up, claps, yells and throws popcorn, like in the ads.
 import * as THREE from 'three';
 import { clamp } from './kit.js';
 
-export const isParty = text => /^\/\s*party[\s!.]*$/i.test(text), LONG = 6.5;
+export const isParty = text => /^\/?\s*party[\s!.🎉🥳🍿]*$/iu.test(text), LONG = 6.5;
 /** Seconds between two parties in one room. The open lobbies are full of strangers who came for the film. */
 const REST = { own: 15, open: 120 }, SMOOTH = t => t * t * (3 - 2 * t);
 /** What is written over the picture: [moment, text, kind]. The places are in style.css. */

@@ -30,7 +30,7 @@ import { ownShush } from './shush.js';
 const $ = id => document.getElementById(id);
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('rowsix.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('rowsix.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const EMOTES = ['👏', '😂', '😱', '😭', '❤️', '🤫'];
-const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T or Enter', 'chat'], ['/party', 'in the chat: a party in your room'], ['B', 'shush; again for louder'], ['1 to 6', 'react'], ['Y or N', 'vote'], ['H', 'hold to honk, behind the wheel of a car'], ['G', 'ask somebody to take their hat off'], ['V', 'fill your view with the film'], ['Wheel', 'zoom']];
+const KEYS = [['Esc', 'tablet'], ['WASD', 'walk'], ['Shift', 'run'], ['Space', 'jump'], ['F', 'use'], ['Click', 'throw; hold to throw harder'], ['Right click', 'toss a handful of popcorn'], ['E', 'eat or drink'], ['X', 'put away'], ['T or Enter', 'chat'], ['party', 'say it in the chat: a party in your room'], ['B', 'shush; again for louder'], ['1 to 6', 'react'], ['Y or N', 'vote'], ['H', 'hold to honk, behind the wheel of a car'], ['G', 'ask somebody to take their hat off'], ['V', 'fill your view with the film'], ['Wheel', 'zoom']];
 
 /* ---------------------------------------------------------------- Scene */
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: false, alpha: true, powerPreference: 'high-performance' });
@@ -277,7 +277,7 @@ function isJockey(text) {
   return new RegExp(`${bird}${rider}|${rider}s?${bird}`).test(t) || /chi(ck|c|k)[eio]?n\W*jok(ey|y)\b/i.test(text);
 }
 
-/** What the chat shows for "/party". */
+/** What the chat shows for "party". */
 const partyLine = m => isParty(m.text) ? { ...m, text: '🎉 started a party' } : m;
 const bash = party({ camera, zone: () => me.zone, open: () => club.open, here: () => [...people.values()].filter(p => p.zone === me.zone), arm: () => (armSkins(), { skin, sleeve }), throwAll: jockey, sound: () => sfx.play('cheer') });
 /** Chicken jockey: every seat in the house throws its popcorn, also the empty ones, and a few throw the bucket too. */
