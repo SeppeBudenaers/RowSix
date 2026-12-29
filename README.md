@@ -132,6 +132,9 @@ the window. It joins the queue like any other video.
 - Public and unlisted playlists open, up to 200 videos. So do YouTube mixes, about 25 videos
   at a time. Private lists, such as Watch later, do not.
 - Pausing shows a film-break slide and brings the lights up.
+- Settings on the tablet shows which graphics card draws RowSix. A chip inside the processor gets a lighter picture.
+- Your name, looks and My list stay in your browser, per address. A new link starts empty; `http://localhost:6066` on
+  the computer that runs RowSix always stays the same.
 - The picture lowers its resolution by itself on slower computers. *Lighter graphics* in the
   Esc menu goes further and turns off reflections and soft shadows.
 - Some owners do not allow their videos outside YouTube. RowSix skips those.

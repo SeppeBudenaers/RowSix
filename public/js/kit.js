@@ -57,7 +57,10 @@ export const fbm = (u, v, p, n = 4) => { let s = 0, a = .5, t = 0; for (let i = 
 /**
  * size px; metres covered by one tile; f(u, v) returns [height in mm, r, g, b, roughness], colours 0..255 sRGB.
  */
+/** Laptop chips share the computer's own memory, so there every material gets half the detail: a quarter of the memory. */
+export const detail = { half: false };
 export function surface(size, metres, f, { metalness = 0, normal = 1, ...more } = {}) {
+  if (detail.half && size > 256) size /= 2;
   const H = new Float32Array(size * size), C = new ImageData(size, size), N = new ImageData(size, size), R = new ImageData(size, size);
   for (let y = 0, i = 0; y < size; y++) for (let x = 0; x < size; x++, i++) {
     const s = f(x / size, y / size); H[i] = s[0]; C.data[i * 4] = s[1]; C.data[i * 4 + 1] = s[2]; C.data[i * 4 + 2] = s[3]; C.data[i * 4 + 3] = 255;
@@ -68,8 +71,9 @@ export function surface(size, metres, f, { metalness = 0, normal = 1, ...more } 
     const dx = (H[y * size + (x + 1) % size] - H[y * size + (x + size - 1) % size]) * k, dy = (H[((y + 1) % size) * size + x] - H[((y + size - 1) % size) * size + x]) * k, l = 127.5 / Math.hypot(dx, dy, 1);
     N.data[i * 4] = 127.5 - dx * l; N.data[i * 4 + 1] = 127.5 + dy * l; N.data[i * 4 + 2] = 127.5 + l; N.data[i * 4 + 3] = 255;
   }
-  const make = (d, srgb) => { const t = canvasTex(size, size, g => g.putImageData(d, 0, 0), [1 / metres, 1 / metres]); if (!srgb) t.colorSpace = THREE.NoColorSpace; return t; };
-  return new THREE.MeshStandardMaterial({ map: make(C, true), normalMap: make(N), roughnessMap: make(R), roughness: 1, metalness, ...more });
+  // How rough a spot is needs no more than half the resolution.
+  const make = (d, srgb, less = 1) => { const t = canvasTex(size / less, size / less, g => { if (less === 1) return g.putImageData(d, 0, 0); const c = document.createElement('canvas'); c.width = c.height = size; c.getContext('2d').putImageData(d, 0, 0); g.drawImage(c, 0, 0, size / less, size / less); }, [1 / metres, 1 / metres]); if (!srgb) t.colorSpace = THREE.NoColorSpace; return t; };
+  return new THREE.MeshStandardMaterial({ map: make(C, true), normalMap: make(N), roughnessMap: make(R, false, size > 256 ? 2 : 1), roughness: 1, metalness, ...more });
 }
 const mix = (a, b, t) => a + (b - a) * t, step = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
 const rgb = hex => [hex >> 16 & 255, hex >> 8 & 255, hex & 255];

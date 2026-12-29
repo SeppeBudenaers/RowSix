@@ -54,6 +54,7 @@ function tone(f0, f1, dur, vol, type = 'sine', delay = 0) {
   o.connect(g).connect(master); o.start(t); o.stop(t + dur + .05);
 }
 
+const HORN = .135;
 const sounds = {
   step: hard => hiss(.09, hard ? .16 : .09, 'lowpass', hard ? 900 : 420, 160),
   door: () => { tone(140, 95, .5, .07, 'sawtooth'); hiss(.5, .1, 'bandpass', 500, 260, 3); hiss(.12, .3, 'lowpass', 300, 90, 1, .5); },
@@ -72,12 +73,12 @@ const sounds = {
   splash: () => hiss(.4, .2, 'bandpass', 1500, 500, .8),
   beep: () => tone(1000, 1000, .09, .13),
   horn: () => { tone(392, 390, .55, .1, 'sawtooth'); tone(494, 491, .55, .1, 'sawtooth'); },
-  // A big old two-note car horn, by far the loudest thing here: brassy, held for a moment, with a short echo off the wall.
+  // A car horn: two steel discs a third apart, on and off at once, with the nasal edge of a small trumpet behind a grille.
   honk: () => {
-    const t = ac.currentTime, out = ac.createGain(), b = ac.createBiquadFilter(), echo = ac.createDelay(1), back = ac.createGain(); b.type = 'lowpass'; b.frequency.value = 2600; b.Q.value = .8; echo.delayTime.value = .19; back.gain.value = .22;
-    out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(.42, t + .02); out.gain.setValueAtTime(.42, t + .62); out.gain.exponentialRampToValueAtTime(.0005, t + .78);
-    for (const [f, type] of [[311, 'sawtooth'], [392, 'sawtooth'], [313.5, 'square']]) { const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f * .96, t); o.frequency.exponentialRampToValueAtTime(f, t + .05); g.gain.value = type === 'square' ? .35 : .8; o.connect(g).connect(out); o.start(t); o.stop(t + .85); }
-    out.connect(b); b.connect(master); b.connect(echo).connect(back).connect(master);
+    const t = ac.currentTime, long = .42, out = ac.createGain(), chain = [['highpass', 330, .7, 0], ['peaking', 1250, 1.1, 5], ['peaking', 2700, 1.3, 9], ['lowpass', 6200, .7, 0]].map(([type, f, q, db]) => { const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.gain.value = db; return b; });
+    out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(HORN, t + .006); out.gain.setValueAtTime(HORN, t + long); out.gain.exponentialRampToValueAtTime(.0005, t + long + .045);
+    for (const f of [415, 522]) for (const [type, k] of [['sawtooth', .6], ['square', .4]]) { const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f * .985, t); o.frequency.linearRampToValueAtTime(f, t + .02); g.gain.value = k; o.connect(g).connect(chain[0]); o.start(t); o.stop(t + long + .08); }
+    chain.reduce((a, b) => (a.connect(b), b)).connect(out).connect(master);
   },
   // A whole room going wild: a roar that swells and fades, whistles, clapping, and popcorn coming down everywhere.
   riot: () => {
