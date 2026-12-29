@@ -121,6 +121,7 @@ export class Show {
     });
   }
   fail(why) {
+    if (this.state?.clip) return this.state.clip.fail();
     if (!this.state?.playing || this.failed === this.state.rev) return;
     // One browser that cannot show a shared file must not end it for everybody else.
     if (isFile(this.id)) { this.failed = this.state.rev; this.stuck = this.state.rev; this.notice(`Could not show this film here: ${why}.`); return; }
@@ -129,7 +130,7 @@ export class Show {
     this.notice(`Could not show this film: ${why}.${last ? ' Nothing else in this programme plays either.' : ' Skipping to the next.'}`);
     if (last) this.stuck = this.state.rev; else setTimeout(() => this.finish(), 2500);
   }
-  finish() { if (this.state?.playing && this.position() > 0) this.onEnded(this.room, this.state.rev); }
+  finish() { if (this.state?.clip) return this.state.clip.end(); if (this.state?.playing && this.position() > 0) this.onEnded(this.room, this.state.rev); }
   position() { const s = this.state; return s ? s.t + (s.playing ? this.now() - s.stamp : 0) : 0; }
   get id() { return this.state?.ids[this.state.index]; }
 

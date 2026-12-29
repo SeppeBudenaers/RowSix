@@ -1,13 +1,15 @@
 // The secrets of the building. Everybody sees them at the same moment: what somebody sets off travels as a prop or as a
 // line in the chat, and what comes by itself goes by the clock that all visitors share.
 import * as THREE from 'three';
-import { Builder, mat, mats, neon, glowMat, canvasTex, textTex, plane, instanced, cushion, clamp, damp, GLOW } from './kit.js';
+import { Builder, mat, mats, neon, glowMat, canvasTex, textTex, plane, instanced, cushion, clamp, damp, GLOW, holeMat } from './kit.js';
 import { lamp } from './lamps.js';
 import { MOON, GAP } from './lobby.js';
 import { dancer } from './posters.js';
 import { bookshelf } from './bookshelf.js';
 import { vault } from './vault.js';
 
+// Rick Astley's own channel. It stops after the first chorus.
+const RICK = 'dQw4w9WgXcQ', RICK_FOR = 62;
 const V = (x, y, z) => new THREE.Vector3(x, y, z), ease = t => t * t * (3 - 2 * t), CODE = ['arrowup', 'arrowup', 'arrowdown', 'arrowdown', 'arrowleft', 'arrowright', 'arrowleft', 'arrowright', 'b', 'a'];
 export const STAR_CODE = '3825'; // what DUCK spells on a phone
 const BLADES = [0x3d8bff, 0x37e05a, 0xb14dff, 0xff3a30], STAY = { snap: 60, wrath: 25, code: 30, year: 60, duo: 60, dance: 17 };
@@ -120,7 +122,7 @@ export function eggs(w) {
   let swam = false, bit = 0, looked = 0;
   function shark(dt) {
     const t = here('lobby') ? round('fin') : -1; if (t < 0) { if (swam) { swam = false; fin.visible = false; for (const m of rings) m.visible = false; sfx.music(null); } return; }
-    if (!swam) { swam = true; looked = 0; bit = 0; if (!left('dance')) sfx.music('deep'); } const up = clamp(Math.min((t - 7) / 3, (33 - t) / 2)), a = -t * .52 + 1, x = Math.cos(a) * 5.1, z = 1 + Math.sin(a) * 4.45;
+    if (!swam) { swam = true; looked = 0; bit = 0; if (!left('dance') && !E.clip) sfx.music('deep'); } const up = clamp(Math.min((t - 7) / 3, (33 - t) / 2)), a = -t * .52 + 1, x = Math.cos(a) * 5.1, z = 1 + Math.sin(a) * 4.45;
     fin.visible = up > 0; fin.position.set(x, -.75 * (1 - ease(up)), z); fin.children[1].position.y = .019 + .75 * (1 - ease(up)); fin.children[1].material.opacity = .45 * up; fin.rotation.y = Math.atan2(-Math.sin(a) * -5.1, -Math.cos(a) * 4.45 * -1) + Math.sin(t * 5) * .09 + Math.PI;
     for (const m of rings) { m.userData.t += dt / 1.8; if (m.userData.t > 1) { m.userData.t -= 1; m.position.x = x; m.position.z = z; } m.visible = up > 0; const k = m.userData.t; m.scale.set(.2 + k * 1.1, 1, .2 + k * 1.1); m.material.opacity = (1 - k) * .3 * up; }
     if (up > .5 && sees(V(x, .4, z), 14, .75)) { looked += dt; if (looked > 1.2) w.found('shark'); } bit -= dt; if (up > .9 && bit < 0 && Math.hypot(me.pos.x - x, me.pos.z - z) < .9 && me.pos.y < .4 && !me.seat) { bit = 6; sfx.play('boom', .4); w.kick(); w.note('It took a bite. Out of your shoe, luckily.'); }
@@ -141,11 +143,27 @@ export function eggs(w) {
 
   /* ---------------------------------------------------------------- Do not press F */
   const show = document.createElement('canvas'); show.width = 640; show.height = 360; const sg = show.getContext('2d'), st = new THREE.CanvasTexture(show); st.colorSpace = THREE.SRGBColorSpace; E.stage = show;
-  const roll = secret(foyer.group, new THREE.Group()), sheet = plane(new THREE.MeshBasicMaterial({ map: st }), 5.2, 2.925, 0, -1.4625, 0); sheet.material.color.setScalar(1.25); roll.add(sheet); { const b = new Builder(roll); b.cyl(mats.metal(0x2a2c31, .4), .07, .07, 5.5, 0, -2.75, 0, { rz: Math.PI / 2 }); b.flush(); } roll.position.set(0, 7.0, -4.2); let danced = 0;
-  function dance() { if (left('dance')) return; start('dance'); if (here('lobby') || !w.playing()) { sfx.music('dance'); w.found('dance'); } }
+  const roll = secret(foyer.group, new THREE.Group()), sheet = plane(new THREE.MeshBasicMaterial({ map: st }), 5.2, 2.925, 0, -1.4625, 0); sheet.material.color.setScalar(1.25); roll.add(sheet); { const b = new Builder(roll); b.cyl(mats.metal(0x2a2c31, .4), .07, .07, 5.5, 0, -2.75, 0, { rz: Math.PI / 2 }); b.flush(); } roll.position.set(0, 6.35, -4.2); let danced = 0;
+  // In the entrance it is the real video, on YouTube's own player. It borrows the player from the rooms: their queues know nothing of it.
+  const hole = new THREE.Mesh(sheet.geometry, holeMat()); hole.position.z = .002; hole.visible = false; roll.add(hole); let pressed = 0;
+  function dancers() { E.clip = null; start('dance'); if (here('lobby') || !w.playing()) sfx.music('dance'); }
+  function dance() {
+    if (left('dance') || E.clip) return; if (here('lobby') || !w.playing()) w.found('dance'); if (!here('lobby') || !w.show()?.tubeReady) return dancers();
+    w.note('Look up, above the red carpet.'); sfx.music(null); E.clip = { group: roll, screen: { w: 5.2, y: -1.4625, z: 0 }, t0: performance.now() / 1000, seen: false, began: 0, state: { ids: [RICK], index: 0, t: 0, stamp: w.now(), playing: true, started: true, rev: 'roll' + ++pressed, clip: { fail: dancers, end: () => { E.clip = null; } } } };
+  }
+  /** Everybody's own clock starts when their own video does, after an advert if there is one. */
+  function video() {
+    const c = E.clip, p = w.show().yt, now = performance.now() / 1000, age = now - c.t0; if (!here('lobby')) { E.clip = null; return 0; }
+    if (!c.began) {
+      const s = w.show().loaded === RICK ? p.getPlayerState?.() : -1, at = p.getCurrentTime?.() || 0; if (s === 1 || s === 3) c.seen = true; c.state.stamp = w.now();
+      if (s === 1 && at > .1 && at < 9) { c.began = now; c.state.stamp = w.now() - at; } else if (age > (c.seen ? 45 : 9)) { dancers(); return 0; }
+    }
+    const l = c.began ? RICK_FOR - (w.now() - c.state.stamp) : 9; if (l <= 0) { E.clip = null; return 0; } return ease(clamp(Math.min(age, l) * 1.6));
+  }
   foyer.props.dance = dance; foyer.interact.push({ x: -17.9, y: 1.6, z: -6.5, box: [.3, 2, 1.4], reach: 2.8, label: () => left('dance') ? null : 'Do not press this', act: a => a.prop('dance') });
   function stage(t) {
-    const l = left('dance'); roll.visible = l > 0; E.dancing = l > 0; if (!l) { danced = 0; return; } const k = clamp(Math.min((STAY.dance - l) * 1.6, l * 1.6)); sheet.scale.y = Math.max(.01, ease(k)); sheet.position.y = -1.4625 * sheet.scale.y; if (t - danced < 1 / 30) return; danced = t;
+    const v = E.clip ? video() : 0; if (E.clip) { roll.visible = true; hole.visible = E.clip.seen; sheet.visible = !hole.visible; for (const m of [sheet, hole]) { m.scale.y = Math.max(.01, v); m.position.y = -1.4625 * m.scale.y; } if (!danced) { danced = 1; sg.fillStyle = '#020203'; sg.fillRect(0, 0, 640, 360); st.needsUpdate = true; } return; }
+    hole.visible = false; sheet.visible = true; const l = left('dance'); roll.visible = l > 0; E.dancing = l > 0; if (!l) { danced = 0; return; } const k = clamp(Math.min((STAY.dance - l) * 1.6, l * 1.6)); sheet.scale.y = Math.max(.01, ease(k)); sheet.position.y = -1.4625 * sheet.scale.y; if (t - danced < 1 / 30) return; danced = t;
     const beat = (STAY.dance - l) / .53, scene = Math.floor(beat / 8) % 3, g = sg; g.fillStyle = ['#20306e', '#7a2f4f', '#1f5a57'][scene]; g.fillRect(0, 0, 640, 360); g.strokeStyle = '#ffffff22'; g.lineWidth = 18; for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(320, 300, 110 + i * 62 + (beat % 1) * 8, Math.PI, 0); g.stroke(); } g.fillStyle = '#0000003d'; g.fillRect(0, 316, 640, 44);
     for (const [x, s, o] of scene === 1 ? [[150, 1.35, 0], [490, 1.35, 0], [320, 1.95, 1]] : scene === 2 ? [[110, 1.5, 0], [250, 1.5, 1], [390, 1.5, 0], [530, 1.5, 1]] : [[320, 2.05, 0]]) { g.save(); g.translate(x, 334); g.scale(s, s); dancer(g, beat / 2 + o); g.restore(); } st.needsUpdate = true;
   }

@@ -13,6 +13,8 @@ export const GLOW = {
   blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
   transparent: true, depthWrite: false,
 };
+/** Writes fully transparent pixels: the video behind the canvas shows through, yet anything in front still covers it. */
+export const holeMat = () => new THREE.ShaderMaterial({ blending: THREE.NoBlending, vertexShader: 'void main(){ gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'void main(){ gl_FragColor = vec4(0.); }' });
 
 /** While `on`, a picture leaves the computer's own memory as soon as the graphics card has it. That is for what never changes
  *  and is drawn by one renderer only: the building, not the clothes, which the character app draws as well. */

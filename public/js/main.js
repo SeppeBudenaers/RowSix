@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { useLamps, dimLamps, lampUniforms } from './lamps.js';
-import { detail, lean, cooked, clamp, damp } from './kit.js';
+import { holeMat, detail, lean, cooked, clamp, damp } from './kit.js';
 import { DOOR, imax, palace, drivein } from './rooms.js';
 import { starship } from './starship.js';
 import { LOBBY, SHOP, VAULT, VENUES, lobby } from './lobby.js';
@@ -63,7 +63,7 @@ function build() {
     for (const s of r.seats) { s.world = g.localToWorld(new THREE.Vector3(s.x, s.y, s.z)); s.yaw = v.rot; }
   }
   // The secrets hang their own things in the rooms, before anything is counted or photographed.
-  secrets = eggs({ scene, camera, rooms, foyer, me, people, keys, sfx, note, post, now, near, toss: () => toss, id: () => myId, found: id => awards.found(id), complete: () => awards.complete, prop: n => actions.prop(n), lock: v => { gameLock = v; }, walking: () => mode === 'walk', filled: () => fill, playing: () => !!shows[me.zone]?.playing,
+  secrets = eggs({ scene, camera, rooms, foyer, me, people, keys, sfx, note, post, now, near, toss: () => toss, id: () => myId, found: id => awards.found(id), complete: () => awards.complete, prop: n => actions.prop(n), lock: v => { gameLock = v; }, walking: () => mode === 'walk', filled: () => fill, playing: () => !!shows[me.zone]?.playing, show: () => show,
     kick: () => { gesture.kick = 1; me.pitch = clamp(me.pitch + .06, -1.45, 1.45); }, drop: () => hold(null), spill: k => { me.load *= k; inHand()?.userData.fill?.(me.load); }, storm: (from, to, n) => toss.storm(from, to, low ? n / 3 | 0 : n) });
   colliders.push({ x0: -2.75, x1: -1.79, z0: SHOP.z1 - .2, z1: SHOP.z1, y0: 0, y1: 3, door: secrets.vault.door });
   for (const r of Object.values(rooms)) {
@@ -104,8 +104,7 @@ async function capture() {
 function addScreen(r) {
   const { w, h, y, z } = r.screen, g = r.group;
   const border = new THREE.Mesh(new THREE.PlaneGeometry(w + .5, h + .5), new THREE.MeshBasicMaterial({ color: 0x020202 })); border.position.set(0, y, z - .03); g.add(border);
-  // Writes fully transparent pixels: the video behind the canvas shows through, yet anything in front still covers it.
-  const hole = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.ShaderMaterial({ blending: THREE.NoBlending, vertexShader: 'void main(){ gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'void main(){ gl_FragColor = vec4(0.); }' }));
+  const hole = new THREE.Mesh(new THREE.PlaneGeometry(w, h), holeMat());
   hole.position.set(0, y, z); g.add(hole);
   const c = document.createElement('canvas'); c.width = 1024; c.height = 576;
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
@@ -188,7 +187,7 @@ const receive = {
     offset = m.now - Date.now() / 1000; bestRtt = Infinity; ping(); ping();
     myId = m.id; lanUrl = m.lan; online = m.online; $('m-magnet').hidden = !m.magnets;
     for (const p of m.players) people.set(p.id, new Person(p, scene));
-    rooms.starship.arrive(m.place || 0); Object.assign(shows, m.shows); if (show?.room) show.setState(shows[show.room]);
+    rooms.starship.arrive(m.place || 0); Object.assign(shows, m.shows); if (shows[show?.room]) show.setState(shows[show.room]);
     if (connect.told) note('Connected again.'); connect.told = false;
     sendMove(true); if (me.held) send({ type: 'hold', item: me.held, flavor: me.flavor }); if (me.seat) send({ type: 'sit', seat: me.seat.id });
     refreshRemote(); if (m.secrets) awards.merge(m.secrets); if (m.best) foyer.game.record = m.best;
@@ -753,7 +752,7 @@ addEventListener('keydown', e => {
   else if (k === 't') { e.preventDefault(); mode = 'chat'; keys.clear(); held.clear(); document.exitPointerLock?.(); $('chat').hidden = false; $('chat-text').focus(); }
   else if (k === 'e' && me.held) { eating = true; bite(); }
   else if (k === 'x' && me.held) { hold(null); }
-  else if (k === 'c') { if (me.zone === 'lobby') return; mode = 'touch'; keys.clear(); held.clear(); document.exitPointerLock?.(); document.body.classList.add('touch'); $('touch-done').hidden = false; }
+  else if (k === 'c') { if (me.zone === 'lobby' && !secrets.clip) return; mode = 'touch'; keys.clear(); held.clear(); document.exitPointerLock?.(); document.body.classList.add('touch'); $('touch-done').hidden = false; }
   else if (/^Digit[1-6]$/.test(e.code)) { const n = +e.code[5] - 1; send({ type: 'emote', n }); if (n === 0) sfx.play('clap'); if (n === 1) foyer.laugh(playIn('lobby')); note(EMOTES[n], me.name); }
   else if (k === 'escape') openPanel('home');
 });
@@ -784,10 +783,11 @@ let drawn = 0;
 function chooseFilm() {
   let want = me.zone === 'lobby' ? null : me.zone;
   // From the lobby you hear the film of the nearest door, muffled.
-  let d = 9; if (!want) for (const [id, v] of Object.entries(VENUES)) { const k = Math.hypot(me.pos.x - v.at[0], me.pos.z - v.at[1]); if (k < d) { d = k; want = id; } }
+  let d = 9; const clip = want ? null : secrets.clip; if (clip) want = 'clip'; else if (!want) for (const [id, v] of Object.entries(VENUES)) { const k = Math.hypot(me.pos.x - v.at[0], me.pos.z - v.at[1]); if (k < d) { d = k; want = id; } }
   if (me.zone !== 'drivein') sfx.hush();
-  if (want !== filmRoom) { filmRoom = want; if (want && shows[want]) show.enter(want, shows[want], rooms[want].screen, rooms[want].group); else show.leave(); }
+  if (want !== filmRoom) { filmRoom = want; if (clip) { show.loaded = null; show.enter(want, clip.state, clip.screen, clip.group); } else if (want && shows[want]) show.enter(want, shows[want], rooms[want].screen, rooms[want].group); else show.leave(); }
   if (filmRoom && !show.state && shows[filmRoom]) show.enter(filmRoom, shows[filmRoom], rooms[filmRoom].screen, rooms[filmRoom].group);
+  if (clip) return show.setVolume(volume * (ducked ? .12 : clamp(1.15 - camera.position.distanceTo(clip.group.position) / 32, .3, 1)));
   const open = filmRoom ? foyer.doors[filmRoom].open : 0;
   show.setVolume(ducked ? volume * .12 : me.zone !== 'lobby' ? volume : filmRoom ? volume * clamp(1 - d / 9) * (.12 + open * .4) : 0);
 }
@@ -900,7 +900,7 @@ function frame() {
     if (!lite || frames % 2) { const sword = secrets.mine.visible; secrets.mine.visible = false; mirror.render(renderer, scene, camera); secrets.mine.visible = sword; } for (const m of floors) m.visible = true; hand.visible = !fill; if (g) g.visible = false;
   }
   post.render(scene, camera, t, show.film, me.zone !== 'lobby' && !fill && slides[me.zone].want === 'film' ? .5 : 0);
-  show.render(!!filmRoom && rooms[filmRoom].group.visible);
+  show.render(filmRoom === 'clip' || (!!filmRoom && rooms[filmRoom].group.visible));
   // Lower the resolution in steps while this computer cannot keep up, and raise it again once if there is room. Long gaps are the browser pausing the page.
   if (document.visibilityState === 'visible' && mode === 'walk' && dt < .1 && pace === 60) {
     slow = dt > .028 ? Math.max(0, slow) + 1 : dt < .019 ? Math.min(0, slow) - 1 : slow * .98;
