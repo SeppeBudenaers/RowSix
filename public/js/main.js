@@ -5,6 +5,7 @@ import { DOOR, imax, palace, drivein } from './rooms.js';
 import { starship } from './starship.js';
 import { LOBBY, SHOP, VAULT, VENUES, HALLS, lobby } from './lobby.js';
 import { studio } from './studio.js';
+import { surface } from './surface.js';
 import { Level } from './level.js';
 import { ITEMS, FLAVORS, Toss, makeItem, morsel, nameOf } from './items.js';
 import { shareFile, magnetFilm, reached, still, isFile, own, ownIds, fileName, sendSubs, stem, ACCEPT } from './films.js';
@@ -63,7 +64,7 @@ const homemade = rules({ level, me, sfx, note, now: () => now(), near: p => near
 
 function build() {
   foyer = rooms.lobby = lobby(); scene.add(foyer.group);
-  for (const make of [imax, palace, starship, drivein, () => studio(level.lib.room)]) {
+  for (const make of [imax, palace, starship, drivein, () => studio(level.lib.room), () => surface(name => level.poster(name))]) {
     const r = make(), v = HALLS[r.name], g = r.group;
     // Each room starts on the far side of the shared 30 cm door wall.
     g.rotation.y = v.rot;
@@ -102,7 +103,7 @@ function layout() {
     colliders.push({ x0: d.x - (along ? h : .12), x1: d.x + (along ? h : .12), z0: d.z - (along ? .12 : h), z1: d.z + (along ? .12 : h), y0: 0, y1: 3, door: d });
   }
   // A grid of one metre squares, so that a thousand kernels only look at what is near them.
-  for (const c of colliders) for (let x = Math.floor(Math.max(-80, c.x0 - .3)); x <= Math.min(80, c.x1 + .3); x++) for (let z = Math.floor(Math.max(-80, c.z0 - .3)); z <= Math.min(80, c.z1 + .3); z++) { const k = x * 1000 + z; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(c); }
+  for (const c of colliders) for (let x = Math.floor(Math.max(-80, c.x0 - .3)); x <= Math.min(80, c.x1 + .3); x++) for (let z = Math.floor(Math.max(-170, c.z0 - .3)); z <= Math.min(80, c.z1 + .3); z++) { const k = x * 1000 + z; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(c); }
 }
 
 /** A seat can move or disappear under you, or under somebody else. */
@@ -298,7 +299,7 @@ function arrive(zone, x, z, yaw) {
   secrets.below.leave();
   if (me.seat) stand(true), send({ type: 'stand' }); gameLock = false; me.zone = zone; me.vx = me.vz = me.vy = 0; me.pos.set(x, floorAt(x, z, zone), z); collide(me.pos); me.pos.y = me.y = floorAt(me.pos.x, me.pos.z, zone); if (yaw !== undefined) { me.yaw = yaw; me.pitch = 0; } sendMove(true); resume();
 }
-function enterRoom(id) { if (id === 'lobby') return arrive(id, 0, 6.2, 0); const r = rooms[id], p = r.group.localToWorld(new THREE.Vector3(0, 0, -1.7)); arrive(id, p.x, p.z, r.rot); }
+function enterRoom(id) { if (id === 'surface' && !rooms.surface.open) { note('Deck Nine is not at a planet you can walk on. Choose another stop first.'); id = 'starship'; } if (id === 'lobby') return arrive(id, 0, 6.2, 0); const r = rooms[id], p = r.group.localToWorld(new THREE.Vector3(0, 0, -1.7)); arrive(id, p.x, p.z, r.rot); }
 /** Next to somebody: in the free seat closest to theirs, or beside them. */
 function joinFriend(id) {
   const p = people.get(id); if (!p) return; const theirs = p.seat && findSeat(p.seat);
@@ -521,7 +522,7 @@ function makeHand() {
   const zoneOf = (x, z) => inside('lobby', x, z) ? 'lobby' : me.zone !== 'lobby' && inside(me.zone, x, z, .2) ? me.zone : Object.keys(HALLS).find(n => inside(n, x, z)) || me.zone;
   toss = new Toss(scene, {
     floor: (x, z, y) => floorAt(x, z, zoneOf(x, z), y),
-    top: (x, z, y) => { const zone = zoneOf(x, z), r = rooms[zone], high = zone === 'lobby' ? z < -9 ? 3.5 : z < -4.6 ? 4.3 : 7 : { imax: 8.6, palace: 7.6, starship: 6.8, drivein: 99, studio: rooms.studio.H }[zone]; r.group.worldToLocal(local.set(x, 0, z)); return level.over(r, local.x, local.z, y, high); },
+    top: (x, z, y) => { const zone = zoneOf(x, z), r = rooms[zone], high = zone === 'lobby' ? z < -9 ? 3.5 : z < -4.6 ? 4.3 : 7 : { imax: 8.6, palace: 7.6, starship: 6.8, drivein: 99, surface: 99, studio: rooms.studio.H }[zone]; r.group.worldToLocal(local.set(x, 0, z)); return level.over(r, local.x, local.z, y, high); },
     boxes: (p, pad) => { const z = zoneOf(p.x, p.z); const near = cells.get(Math.floor(p.x) * 1000 + Math.floor(p.z)); return !near ? NONE : near.filter(c => (c.door ? c.door.open < .55 : c.zone === z) && p.x > c.x0 - pad && p.x < c.x1 + pad && p.z > c.z0 - pad && p.z < c.z1 + pad && p.y > c.y0 - pad && p.y < c.y1 + pad); },
     people: b => { const l = [...people.values()].filter(p => p.id !== b.owner).map(p => ({ p: p.pos, h: p.seat ? 1.35 : 1.8, who: p })); if (b.owner !== 'me') l.push({ p: me.pos, h: me.seat ? 1.35 : 1.8 }); return l; },
     bonk: (c, b) => { if (c.who) { c.who.bump = 1; sfx.play('pop', near(c.p)); } else { gesture.kick = 1; sfx.play('thud'); note(`${people.get(b.owner)?.name || 'Somebody'} hit you with ${nameOf(b.kind, b.flavor)}.`); } },
@@ -964,7 +965,7 @@ function light(dt) {
   scene.environmentIntensity = r.envNow ?? 1; post.finalMat.uniforms.uExposure.value = (EXPOSURE[me.zone] || 1) * ramp;
 }
 const CORNERS = [['starship', 'drivein'], ['imax', 'palace']];
-const EXPOSURE = { lobby: 1, imax: 1, palace: 1, starship: 1, drivein: 1 };
+const EXPOSURE = { lobby: 1, imax: 1, palace: 1, starship: 1, drivein: 1, surface: 1 };
 
 const names = new Map();
 function board() {
@@ -973,6 +974,12 @@ function board() {
   if (Object.keys(info).length) foyer.board(info);
 }
 
+/** When the ship leaves, whoever is still on the ground is taken aboard. */
+let ground = null;
+function aground() {
+  const S = rooms.surface; if (me.zone !== 'surface') { ground = null; return; } if (S.fresh) { S.fresh = false; later(S); }
+  if (mode === 'edit') ground = null; else if (ground === null && S.open) ground = S.at; else if (!S.open || ground !== S.at) { ground = null; enterRoom('starship'); sfx.play('warp'); note('The ship is leaving. It picked you up just in time.'); }
+}
 const camLocal = new THREE.Vector3(), clock = new THREE.Clock();
 /** One number for everything that throws a shadow and where it is. While it stays the same, so do the shadows. */
 let stood = 0; const word = new Float32Array(1), wordBits = new Uint32Array(word.buffer);
@@ -1027,7 +1034,7 @@ function frame() {
   foyer.outside.visible = me.zone === 'lobby'; lampUniforms.uOutside.value = +foyer.outside.visible; light(dt);
   // Marquees and doors belong to the lobby but the doors are also seen from inside.
   const ctx = { house, show: false, cam: null, steer: gameLock ? +keys.has('r') - +keys.has('l') : 0, sound: s => sfx.play(s), say: note, lock: actions.lock, score: actions.score };
-  foyer.update(dt, t, ctx); level.update(dt, [me.pos, ...[...people.values()].map(p => p.pos)], mode !== 'edit' && !!shows.starship?.playing && !!shows.starship.started); secrets.update(dt, t); homemade.update(); post.finalMat.uniforms.uExposure.value *= secrets.dim * secrets.below.dim * homemade.dim;
+  aground(); foyer.update(dt, t, ctx); level.update(dt, [me.pos, ...[...people.values()].map(p => p.pos)], mode !== 'edit' && !!shows.starship?.playing && !!shows.starship.started); secrets.update(dt, t); homemade.update(); post.finalMat.uniforms.uExposure.value *= secrets.dim * secrets.below.dim * homemade.dim;
   for (const name of Object.keys(HALLS)) {
     const r = rooms[name], st = shows[name]; if (!r.group.visible) continue;
     drawSlide(name, t); r.group.worldToLocal(camLocal.copy(camera.position));

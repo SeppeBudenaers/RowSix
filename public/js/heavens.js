@@ -22,7 +22,7 @@ export const SKY = {
 /** The two skies are not alike when nobody changed them. */
 export const SKIES = { drivein: { name: 'Starlite', set: { round: -45, high: 39 } }, lobby: { name: 'Outside the lobby', set: { glow: '4a3c42', round: 167, high: 22 } } };
 /** The film screen of a hall: how wide, how high its middle hangs, and how far it stands from the wall it hangs on. Room 5 has its own in `room`. */
-export const HALLS = { imax: 'IMAX', palace: 'The Palace', starship: 'Deck Nine', drivein: 'Starlite' };
+export const HALLS = { imax: 'IMAX', palace: 'The Palace', starship: 'Deck Nine', drivein: 'Starlite', surface: 'The surface' };
 export const screenOf = (first, set = {}) => { const n = (k, d, lo, hi) => Number.isFinite(+set[k]) && set[k] !== '' && set[k] !== undefined ? Math.min(hi, Math.max(lo, +set[k])) : d, w = n('w', first.w, 2, 40); return { w, h: w === first.w ? first.h : w * 9 / 16, y: n('y', first.y, -6, 20), z: first.z + n('out', 0, 0, 30) }; };
 export const PRESETS = {
   Night: {}, Dusk: { top: '1a1c3c', glow: 'e0704a', stars: .4, cloudc: 'b0506a', light: 1.6, lightc: 'ffab7a' }, Dawn: { top: '35507a', glow: 'f0b48c', stars: .1, cloudc: 'e89a8c', body: 'sun', bodyc: 'ffd9a0', high: 6, light: 3, lightc: 'ffd0a0' },
@@ -40,7 +40,7 @@ export const stops = i => new Set(String(i?.set?.off ?? '').split(',').filter(k 
 export function wrong(i, { models = () => true, pictures = () => true, codes = [] } = {}) {
   const out = [], table = { planet: PLANET, sky: SKY, stops: { off: 1 }, screen: { w: 1, y: 1, out: 1 } }[i.model]; for (const k of Object.keys(i.set || {})) if (!table[k]) out.push(`there is no setting ${k}`);
   if (i.model === 'sky') { if (!SKIES[i.zone]) out.push('only drivein and lobby have a sky'); else if (i.id !== 'sky-' + i.zone) out.push(`the id has to be sky-${i.zone}`); if (i.set?.picture && !pictures(i.set.picture)) out.push(`there is no picture ${i.set.picture}`); }
-  if (i.model === 'screen' && (!HALLS[i.zone] || i.id !== 'screen-' + i.zone)) out.push('a screen is called screen-imax, screen-palace, screen-starship or screen-drivein');
+  if (i.model === 'screen' && (!HALLS[i.zone] || i.id !== 'screen-' + i.zone)) out.push('a screen is called screen-imax, screen-palace, screen-starship, screen-drivein or screen-surface');
   if (i.model === 'planet') { const p = planet(i); if (i.zone !== 'starship') out.push('a planet belongs to starship'); if (i.id.length > ID) out.push(`the id may have ${ID} letters at most`); if (/^\d+$/.test(i.id)) out.push('the id needs a letter'); if (p.code && !/^\d{4}$/.test(p.code)) out.push('a star code has 4 numbers'); if (p.code === STAR_CODE || p.code && codes.includes(p.code)) out.push(`the code ${p.code} is taken`); const [kind, pic] = p.kind.split(':'); if (!KINDS[kind]) out.push(`there is no kind ${kind}`); if (kind === 'picture' && !pictures(pic)) out.push(pic ? `there is no picture ${pic}` : 'choose the picture'); for (const m of floats(p.float).list) if (!models(m)) out.push(`there is no model ${m}`); }
   return out;
 }

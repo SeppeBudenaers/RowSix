@@ -158,7 +158,7 @@ export class Level {
   async read() { const a = await fetch('api/library'); if (!a.ok) throw new Error('RowSix has to be restarted once for the level editor'); const l = await a.json(); this.ok = true; this.can = l.edit; const old = this.lib; this.lib = l; for (const p of l.problems) console.warn('Library:', p); return old; }
   /** After the rooms are built: remembers what is always there, and places the level. */
   open() {
-    this.rooms.starship.print = this.rooms.starship.print || (name => this.poster(name)); this.rooms.starship.drift = p => this.drift(p); for (const l of this.rooms.drivein.lamps) if (l.kind === 'moon') l.first = [l.power, l.c.getHex()];
+    this.rooms.starship.print = this.rooms.starship.print || (name => this.poster(name)); this.rooms.starship.drift = p => this.drift(p); { const S = this.rooms.starship, G = this.rooms.surface; G.changed = () => this.landed(); S.ground = (k, own) => G.under(k, own); S.down = () => G.open && G.title2; } for (const l of this.rooms.drivein.lamps) if (l.kind === 'moon') l.first = [l.power, l.c.getHex()];
     for (const r of Object.values(this.rooms)) { const mine = k => new Set((r.pieces || []).flatMap(p => p[k])), rest = (l, k) => { const m = mine(k); return m.size ? l.filter(x => !m.has(x)) : l; }; r.always = { lamps: rest(r.lamps, 'lamps'), seats: rest(r.seats, 'seats'), interact: rest(r.interact, 'interact'), colliders: rest(r.colliders, 'solids') }; r.always.stations = r.stations || []; r.placed = { floors: [] }; for (const p of r.pieces || []) { p.zone = r.name; for (const s of p.seats) s.yaw ??= r.rot || 0; for (const s of p.seats) s.was ??= { x: s.x, y: s.y, z: s.z, yaw: s.yaw, exit: s.exit }; p.home = { at: p.at, turn: p.turn }; p.undo = matrixOf(p).invert(); this.fixed.set(p.id, p); this.things.set(p.id, { fixed: true, floors: [], spins: [], ...p }); } }
     for (const i of this.lib.items) this.put(i, true); for (const r of Object.values(this.rooms)) this.settle(r.name); this.ready = true;
   }
@@ -186,20 +186,23 @@ export class Level {
   nameOf(i) { return i.name || ({ rule: 'Easter egg', planet: 'planet', stops: 'star chart', sky: 'sky', screen: 'film screen' })[i.model] || (this.fixed.get(i.id) || this.fixed.get(i.model))?.name || this.model(i.model)?.name || i.model; }
   /** Where a thing stands when no Easter egg is at it, and whether it is there: an egg can hide it for a while. */
   place(id) { return this.items.get(id) || this.fixed.get(id)?.home; }
-  visible(id) { return !this.items.get(id)?.gone && !this.veil.has(id); }
+  visible(id) { return !this.items.get(id)?.gone && !this.veil.has(id) && !this.elsewhere(id); }
+  /** On the ground of a planet, most things belong to that planet. `where` is `*` for what stands on all of them. */
+  elsewhere(id) { const i = this.items.get(id); return i?.zone === 'surface' && !!i.where && i.where !== '*' && i.where !== this.rooms.surface.at; }
+  landed() { for (const [id, i] of this.items) { const t = i.zone === 'surface' && this.things.get(id); if (t) t.group.visible = this.visible(id); } if (this.ready) { const S = this.rooms.surface; S.always.colliders = [...S.always.colliders.filter(c => !c.rock), ...S.rocks]; this.settle('surface'); } }
   /** Places a thing, or changes it. The shapes are only made again if they have to be. */
   put(item, quiet) {
     const t = this.things.get(item.id), r = this.rooms[item.zone]; if (!r) return; if (item.model === 'rule') { const same = this.rules.has(item.id) && JSON.stringify(this.items.get(item.id)) === JSON.stringify(item); this.items.set(item.id, item); if (!same) this.rules.set(item.id, read(item)); return; }
     if (AIR.has(item.model)) { const same = JSON.stringify(this.items.get(item.id)) === JSON.stringify(item); this.items.set(item.id, item); if (!same) this.dress(item, item, quiet); return; }
     if (t?.fixed) { this.items.set(item.id, item); this.fixed.get(item.id).tune?.(item.set); this.recoat(t, item.set, item.zone, quiet); this.move(t, item); t.group.visible = this.visible(item.id); if (!quiet) this.settle(item.zone); return; }
     const key = this.keyOf(item); let zone = null;
-    if (t && t.key === key) this.move(t, item); else {
+    if (t && t.key === key) { this.move(t, item); if (item.zone === 'surface') { this.items.set(item.id, item); t.group.visible = this.visible(item.id); } } else {
       if (t) { zone = t.zone; this.drop(t); }
       const m = this.model(item.model), f = this.fixed.get(item.model); let n;
       if (f) n = this.twin(f, item, r);
       else if (m?.file) { n = { group: new THREE.Group(), lamps: [], seats: [], solids: [], floors: [], spins: [], loads: [] }; n.loads.push(sculpture(m.file, this.lib.when[m.file], item.zone).then(({ group, size }) => { if (this.things.get(item.id) !== n) return; n.group.add(group); group.traverse(o => { if (o.isMesh) for (const k of [o.material].flat()) belongs(k, r); }); if (item.set?.solid !== false) n.solids.push({ x0: -size.x / 2, x1: size.x / 2, z0: -size.z / 2, z1: size.z / 2, y0: 0, y1: size.y }); this.settle(item.zone); }, e => { this.say?.(`${m.file} could not be shown: ${e.message}`); })); }
       else try { n = build(m || LOST, m ? this.whole(item) : {}, item.zone, this.lib); } catch (e) { console.warn(item.model, e.message); this.say?.(`${this.nameOf(item)}: ${e.message}`); n = build(LOST, {}, item.zone, this.lib); }
-      Object.assign(n, { id: item.id, zone: item.zone, key }); this.things.set(item.id, n); r.group.add(n.group); n.group.traverse(o => { o.userData.thing = item.id; if (o.material && (!f || f.zone !== item.zone)) for (const k of [o.material].flat()) belongs(k, r); }); this.move(n, item); if (f) this.recoat(n, item.set, item.zone, quiet); if (this.veil.has(item.id)) n.group.visible = false;
+      Object.assign(n, { id: item.id, zone: item.zone, key }); this.things.set(item.id, n); r.group.add(n.group); n.group.traverse(o => { o.userData.thing = item.id; if (o.material && (!f || f.zone !== item.zone)) for (const k of [o.material].flat()) belongs(k, r); }); this.move(n, item); if (f) this.recoat(n, item.set, item.zone, quiet); n.group.visible = !this.veil.has(item.id) && !(item.zone === 'surface' && item.where && item.where !== '*' && item.where !== this.rooms.surface.at);
     }
     this.items.set(item.id, item); if (!quiet) { this.settle(item.zone); if (zone && zone !== item.zone) this.settle(zone); }
   }

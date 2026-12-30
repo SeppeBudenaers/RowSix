@@ -16,7 +16,7 @@ export const WHEN = {
 export const JOIN = { then: 'After that', with: 'Together with somebody else', also: 'Together, the same person may' };
 export const ORDER = { row: 'In this order', any: 'In any order' }, WHO = { all: 'Everybody can help', one: 'One person does it all' }, MISS = { start: 'Back to the start', stay: 'Stay at that step' };
 export const SOUNDS = { bell: 'Shop bell', chime: 'Chime', ring: 'Telephone', coin: 'Coin', award: 'Prize', pop: 'Pop', gulp: 'Gulp', quack: 'Duck', giggle: 'Giggle', moan: 'Ghost', fright: 'Fright', bot: 'Robot', cheer: 'Crowd', clap: 'Applause', creak: 'Creaking wood', door: 'Door', stone: 'Heavy stone', whoosh: 'Whoosh', splash: 'Splash', thud: 'Thud', snap: 'Snap of fingers', boom: 'Explosion', thunder: 'Thunder', power: 'Power up', warp: 'Warp', alarm: 'Alarm', horn: 'Horn' };
-export const ROOMS = { lobby: 'Lobby', imax: 'IMAX', palace: 'The Palace', starship: 'Deck Nine', drivein: 'Starlite', studio: 'Room 5' };
+export const ROOMS = { lobby: 'Lobby', imax: 'IMAX', palace: 'The Palace', starship: 'Deck Nine', drivein: 'Starlite', studio: 'Room 5', surface: 'The planet where Deck Nine is' };
 /** What can happen. `thing`: to something in the room. `n`: numbers, each [name, normal, least, most, step]. `long`: how long it normally lasts; without it, it happens once. */
 export const WHAT = {
   hop: { name: 'It hops', thing: true, long: 2, n: [['Height (m)', .4, .02, 5, .05]] },

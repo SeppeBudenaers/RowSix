@@ -190,6 +190,10 @@ export function starship() {
   r.interact.push({ x: cx, y: 1.35, z: cz, reach: 2.6, label: () => alarm > 0 || warp > 0 ? null : 'Choose the next stop', act: c => { let k = after(next); if (k === place) k = after(k); c.prop('course:' + k); } });
   charted();
 
+  /* The lift to the lander: it only works where there is something to stand on. */
+  { const x = 5.1, z = -.95, lift = piece.open('lift', 'Lift to the lander', x, z, 0, { on: 'floor' }); b.geo(white, new THREE.LatheGeometry(vec([[0, 0], [.74, 0], [.76, .03], [.7, .08], [.58, .09], [0, .09]]), 56), x, 0, z).geo(rubber, new THREE.CircleGeometry(.54, 48), x, .093, z, -Math.PI / 2).geo(cyan, new THREE.TorusGeometry(.62, .014, 8, 64).rotateX(Math.PI / 2), x, .092, z).geo(white, new THREE.LatheGeometry(vec([[0, 2.42], [.6, 2.42], [.72, 2.5], [.72, 2.62], [.5, 2.74], [0, 2.76]]), 56), x, 0, z).geo(cyan, new THREE.TorusGeometry(.56, .014, 8, 64).rotateX(Math.PI / 2), x, 2.418, z); for (const a of [.5, 1.571, 2.642]) b.cyl(m.metal, .028, .028, 2.4, x + Math.cos(a) * .66, .06, z + Math.sin(a) * .66, { seg: 16 });
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(.55, .55, 2.3, 48, 1, true), new THREE.MeshBasicMaterial({ color: 0x2fbfff, ...GLOW, opacity: .1, side: THREE.DoubleSide })); tube.position.set(x, 1.26, z); group.add(tube); r.lamps.push(lamp(x, 2.3, z, 0x7ce8ff, 2.2, { reach: 4 })); r.interact.push({ x, y: 1.3, z, box: [1.1, 2.2, 1.1], reach: 2.6, label: () => alarm > 0 || warp > 0 || !r.down?.() ? null : `Go down to ${r.down()}`, act: c => c.go('surface') }); lift(); }
+
   /* The ship itself, by the door: one red eye and strong opinions. */
   const ex = -2.5, ey = 1.62, eyed = piece.open('eye', 'The ship itself', ex, -.3, Math.PI, { y: ey, on: 'wall' }); b.box(rubber, .46, 1.24, .08, ex, ey - .74, -.34, { round: .03 }).box(m.metal, .5, 1.28, .05, ex, ey - .76, -.325, { round: .02 }).geo(m.metal, new THREE.TorusGeometry(.125, .018, 12, 48), ex, ey, -.385);
   const eye = new THREE.Mesh(new THREE.SphereGeometry(.115, 32, 20).scale(1, 1, .42), new THREE.ShaderMaterial({ uniforms: { k: { value: 1 } }, vertexShader: 'varying vec3 o; void main(){ o = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying vec3 o; uniform float k; void main(){ float l = length(o.xy)/.115; vec3 c = vec3(.05,.0,.0)+vec3(1.6,.05,.02)*exp(-l*l*7.)*k*1.6+vec3(6.,4.,1.2)*exp(-l*l*160.)*k+vec3(.5)*smoothstep(.05,.0,length(o.xy/.115-vec2(-.42,.5))-.08)*.5; gl_FragColor = vec4(c,1.); }' })); eye.position.set(ex, ey, -.385); group.add(eye);
@@ -230,7 +234,7 @@ export function starship() {
   };
   const index = v => /[a-z]/.test(v) ? String(v) : +v === ROUND ? ROUND : (Math.floor(+v) % ROUND + ROUND) % ROUND || 0;
   /** What the windows show: where the ship is, or the planet somebody is making in the editor. */
-  const show = () => { const k = r.look ?? place, own = planets.get(k); r.drift?.(own); view.uniforms.uPlace.value = own ? 7 : typeof k === 'number' ? k : 0; if (own) paintGlobe(view.uniforms, own, r.print); };
+  const show = () => { const k = r.look ?? place, own = planets.get(k); r.drift?.(own); r.ground?.(k, own); view.uniforms.uPlace.value = own ? 7 : typeof k === 'number' ? k : 0; if (own) paintGlobe(view.uniforms, own, r.print); };
   r.arrive = v => { place = goal = index(v); next = after(place); r.place = place; show(); paint(); };
   r.busy = () => group.visible && (alarm > 0 || warp > 0); r.bound = () => String(goal); r.warping = () => view.uniforms.uWarp.value > .3; r.planets = planets; r.called = k => called(k)[0]; r.tour = tour; r.off = () => off;
   /** Every place an egg can fly to: { key: name }. */

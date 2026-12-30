@@ -113,6 +113,8 @@ Also lines in `level.json` (the Sky tab in the editor). What you leave out is as
   `ring` and `ringc`, `moons` (0 to 4) and `moonc`, `air` (glow), `cloud`, `lights` (cities at night), `sky` (mist), `stars`, `line` (text under the name).
   `round: false` keeps it off the star chart, `code` is for the star phone. `float`: `out` (outside the windows) or `in`, how many, which models. The id has at most 25 letters.
 - `{"id": "stops", "model": "stops", "zone": "starship", ..., "set": {"off": "1,4"}}` skips stops of the ship itself on the star chart.
+- On the ground: zone `surface`, 40 by 50 m, screen at `z` -44, reached with the lift on Deck Nine. How it looks follows from the planet by itself. Every planet except a `sun` has one, and so do
+  the stops `1` `2` `4` `5`. Add `"where": "planet-sugar"` (or `"stop-2"`) next to `zone` for something that stands on that planet only; without it, or with `"*"`, it stands on all of them.
 - A sky: only `sky-drivein` and `sky-lobby`. `top`, `glow` (horizon), `stars`, `clouds`, `cloudc`, `body` (`moon` `sun` `none` or a planet), `bodyc`, `size`, `round` and
   `high` (where it hangs, in degrees), `aurora`, `auroc`, `shoot` (shooting stars), `light` and `lightc` (on the ground), `picture` (all around, twice as wide as high).
 

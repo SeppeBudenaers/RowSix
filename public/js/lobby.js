@@ -20,7 +20,9 @@ export const VENUES = {
 };
 /** A room without a wall in common with the foyer: you design it yourself in the level editor. */
 export const STUDIO = { no: 5, title: 'Room 5', sub: 'Yours', font: '900 110px Urbanist', color: '#8ff0b4', glow: 0x37e08a, at: [0, -44], rot: 0 };
-export const HALLS = { ...VENUES, studio: STUDIO };
+/** The ground of the planet where Deck Nine is. You only get there with the lander. */
+export const GROUND = { no: 6, title: 'The surface', sub: 'Open air', font: '400 88px Michroma', color: '#ffc58a', glow: 0xff9a4a, at: [0, -110], rot: 0 };
+export const HALLS = { ...VENUES, studio: STUDIO, surface: GROUND };
 const SOFFIT = 4.3, EDGE = -4.7;
 export const MOON = new THREE.Vector3(.2, .37, .9).normalize();
 

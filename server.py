@@ -42,7 +42,7 @@ MAX_FILMS = 200
 VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 ITEMS = {"popcorn", "worm", "soda", "shake", "nachos", "sweets"}
 LOOK_PARTS = ("outfit", "skin", "hair", "tint", "beard", "hat", "glasses")
-SEAT_ID = re.compile(r"^(lobby|palace|imax|starship|drivein|studio):(\d{1,3}|[a-z0-9-]{1,40}-\d{1,3})$")
+SEAT_ID = re.compile(r"^(lobby|palace|imax|starship|drivein|studio|surface):(\d{1,3}|[a-z0-9-]{1,40}-\d{1,3})$")
 PART = 1024 * 1024                # shared films travel in pieces of this size
 MAX_FILE = 20 * 1024 ** 3
 MAX_FILES = 8                     # per party
@@ -66,6 +66,7 @@ PROGRAMMES = {
     "starship": ["R6MlUcmOul8", "UXqq0ZvbOnk", "Y-rmzh0PI3c", "TLkA0RELQ1g"],
     "drivein": ["uWiZxmClhdk", "mN0zPOpADL4", "PVGeM40dABA", "u9lj-c29dxI"],
     "studio": ["aqz-KE-bpKQ", "R6MlUcmOul8", "WhWc3b3KhnY"],
+    "surface": ["Y-rmzh0PI3c", "UXqq0ZvbOnk", "aqz-KE-bpKQ"],
 }
 
 
@@ -434,6 +435,8 @@ class Library:
         if isinstance(item.get("set"), dict):
             kept["set"] = {k: v[:200] if isinstance(v, str) else v for k, v in list(item["set"].items())[:20]
                            if re.fullmatch(r"\w{1,20}", str(k)) and (isinstance(v, (str, bool)) or isinstance(v, (int, float)) and math.isfinite(v))}
+        if re.fullmatch(r"[a-z0-9-]{1,40}|\*", str(item.get("where", ""))):
+            kept["where"] = item["where"]
         if item.get("name"):
             kept["name"] = str(item["name"])[:40]
         for flag in ("lock", "gone"):

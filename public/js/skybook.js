@@ -15,19 +15,19 @@ export class Skybook {
   get level() { return this.e.level; } get ship() { return this.e.rooms.starship; }
   planets() { return [...this.level.items.values()].filter(i => i.model === 'planet'); }
   /** The windows show the planet you are making, only to you, until you leave this page. */
-  look() { const on = this.e.on && this.e.tab === 'sky' && this.e.zone === 'starship' && this.level.items.has(this.open); this.ship.preview(on ? this.open : undefined); }
+  look() { const on = this.e.on && (this.e.tab === 'sky' || this.e.zone === 'surface') && (this.e.zone === 'starship' || this.e.zone === 'surface') && this.level.items.has(this.open); this.ship.preview(on ? this.open : undefined); }
   one(before, after, name) { this.e.commit([{ before, after }], null, false, name); }
   /** Changes one setting; what is as it always was is left out. */
   set(i, table, own, k, v, name) { const before = this.level.items.has(i.id) ? copy(i) : null, after = copy(i), set = { ...after.set, [k]: v }; if (v === (own[k] ?? table[k].is)) delete set[k]; if (Object.keys(set).length) after.set = set; else delete after.set; this.one(before, after, name); }
   add(kind) { const [name, set] = WORLDS[kind], names = this.planets().map(i => i.name), i = { id: 'planet-' + this.e.newId(), model: 'planet', zone: 'starship', at: [0, 0, 0], turn: [0, 0, 0], set }; let n = 1; i.name = name; while (names.includes(i.name)) i.name = `${name} ${++n}`; this.open = i.id; this.one(null, copy(i), `New planet`); this.window(); }
   /** Puts you in front of a window. */
-  window() { const e = this.e, g = this.ship.group; e.pos.copy(g.localToWorld(e.pos.clone().set(-this.ship.W / 2 + 3.6, 2.6 + this.ship.floor(-this.ship.W / 2 + 3.6, -9), -9))); e.yaw = g.rotation.y + Math.PI / 2; e.pitch = 0; e.moved = true; }
+  window() { if (this.e.zone !== 'starship') return; const e = this.e, g = this.ship.group; e.pos.copy(g.localToWorld(e.pos.clone().set(-this.ship.W / 2 + 3.6, 2.6 + this.ship.floor(-this.ship.W / 2 + 3.6, -9), -9))); e.yaw = g.rotation.y + Math.PI / 2; e.pitch = 0; e.moved = true; }
   up() { const e = this.e, z = e.zone, g = e.room.group, k = sky(this.item(z)), a = k.round * Math.PI / 180; e.pos.copy(g.localToWorld(e.pos.clone().set(0, z === 'lobby' ? 2.2 : 3, z === 'lobby' ? 5 : -14))); e.yaw = g.rotation.y - a; e.pitch = Math.min(1.2, Math.max(.1, k.high * Math.PI / 180 - .12)); e.moved = true; }
   item(zone) { return this.level.items.get('sky-' + zone) || { id: 'sky-' + zone, model: 'sky', zone, at: [0, 0, 0], turn: [0, 0, 0] }; }
 
   shelf() {
     const { make } = this.e, z = this.e.zone, b = (t, act, more = {}) => make('button', { type: 'button', textContent: t, onclick: act, ...more }), quiet = t => make('p', { className: 'quiet', textContent: t });
-    const out = z === 'starship' ? this.space(make, b, quiet) : SKIES[z] ? this.heaven(make, b, quiet) : [quiet('This room has no sky. These do:'), ...[['starship', 'Deck Nine: planets'], ['drivein', 'Starlite'], ['lobby', 'Outside the lobby']].map(([id, t]) => b(t, () => this.e.go(id), { className: 'design' }))]; this.look(); return out;
+    this.look(); const out = z === 'starship' || z === 'surface' ? this.space(make, b, quiet) : SKIES[z] ? this.heaven(make, b, quiet) : [quiet('This room has no sky. These do:'), ...[['starship', 'Deck Nine: planets'], ['drivein', 'Starlite'], ['lobby', 'Outside the lobby']].map(([id, t]) => b(t, () => this.e.go(id), { className: 'design' }))]; this.look(); return out;
   }
   field(label, value, o, done) { const f = this.e.option(label, value, o, done); f.querySelector('input,select')?.setAttribute('aria-label', label); return f; }
   picture(label, value, done, none) { return this.field(label, value, { is: '', pick: [...(none ? [''] : []), ...this.level.lib.pictures], names: [...(none ? [none] : []), ...this.level.lib.pictures.map(n => n.replace(/\.\w+$/, '').replace(/-/g, ' '))] }, done); }
@@ -42,7 +42,7 @@ export class Skybook {
     }
     const p = planet(i), set = (k, v, name) => this.set(i, PLANET, {}, k, v, name || `Changed ${p.name}`), f = k => this.field(PLANET[k].name, p[k], PLANET[k], v => set(k, v)), bad = wrong(i, { ...about, codes: others }), [kind, pic] = p.kind.split(':'), fl = floats(p.float), drift = (l, n = fl.n, where = fl.where) => set('float', l.length ? [where, n, l.join(',')].join(':').slice(0, 200) : '');
     const models = Object.keys(this.level.lib.models).filter(m => !/^drawn-|^stairs$|^wall$/.test(m) && !fl.list.includes(m)).map(m => [m, this.level.model(m).name]).sort((a, c) => a[1].localeCompare(c[1]));
-    return [make('div', { className: 'row' }, b('All planets', () => { this.open = null; this.e.shelf(); }), b('Fly there now', () => { if (!this.ship.busy()) { this.open = null; this.e.shelf(); this.e.fly2(i.id); } }, { className: 'main', title: 'For everybody on board' })),
+    return [make('div', { className: 'row' }, b('All planets', () => { this.open = null; this.e.shelf(); }), ...(this.e.zone === 'starship' && this.ship.down?.() ? [b('Go down', () => { this.e.go('surface'); }, { title: 'Look at the ground' })] : []), b('Fly there now', () => { if (!this.ship.busy()) { this.open = null; this.e.shelf(); this.e.fly2(i.id); } }, { className: 'main', title: 'For everybody on board' })),
       make('input', { className: 'title', value: p.name, maxLength: 30, ariaLabel: 'Name', onchange: e => { const v = e.target.value.trim(); if (v) this.one(copy(i), { ...copy(i), name: v }, 'Named a planet'); else this.e.shelf(); } }), ...(bad.length ? [make('p', { className: 'quiet', role: 'status', textContent: `Not ready: ${bad.join('; ')}.` })] : []),
       f('line'), this.field(PLANET.kind.name, kind, { is: 'gas', pick: Object.keys(KINDS), names: Object.values(KINDS) }, v => set('kind', v === 'picture' ? `picture:${this.level.lib.pictures[0] || ''}` : v)), ...(kind === 'picture' ? [this.picture('Which picture', pic, v => set('kind', 'picture:' + v))] : ['c1', 'c2', 'c3'].map(f)),
       ...SHAPE.filter(k => !(k === 'ringc' && !p.ring || k === 'moonc' && !p.moons || k === 'lights' && kind === 'sun')).map(f),
