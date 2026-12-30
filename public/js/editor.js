@@ -9,6 +9,7 @@ import { PER } from './lamps.js';
 import { Mason } from './mason.js';
 import { Eggbook } from './eggbook.js';
 import { Skybook } from './skybook.js';
+import { HALLS } from './heavens.js';
 import { PLATE, SLAB } from './plan.js';
 
 const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k !== null && k !== undefined)); return e; };
@@ -20,6 +21,8 @@ const HEIGHT = { imax: 8.6, palace: 7.6, starship: 6.8, drivein: 20 };
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), v => (v % 36).toString(36)).join('');
 const copy = v => JSON.parse(JSON.stringify(v));
 
+/** The colour somebody sees on a material, also when that is in its texture. */
+const shade = m => { const c = m.color.clone(), im = m.map?.image; if (im?.width) { const k = make('canvas', { width: 1, height: 1 }), g = k.getContext('2d'); try { g.drawImage(im, 0, 0, 1, 1); const [r, q, b] = g.getImageData(0, 0, 1, 1).data; c.multiply(new THREE.Color().setRGB(r / 255, q / 255, b / 255, THREE.SRGBColorSpace)); } catch { /* a picture from elsewhere */ } } return c.getHexString(); };
 export class Editor {
   constructor(w) {
     Object.assign(this, w); this.on = false; this.zone = 'lobby'; this.tool = 'drag'; this.grid = .05; this.snap = this.stick = true; this.picked = []; this.past = []; this.future = []; this.keys = new Set(); this.pos = V(); this.yaw = this.pitch = 0; this.tab = 'build'; this.find = ''; this.thumbs = new Map(); this.queue = [];
@@ -308,13 +311,13 @@ export class Editor {
   /** The right side: every setting of what you picked, in numbers too. */
   inspect() {
     const P = this.panel, ids = this.picked, b = (t, act, title = '') => make('button', { type: 'button', textContent: t, title, onclick: act }); this.numbers = null; P.replaceChildren();
-    if (!ids.length) { if (this.zone === 'studio') this.shell(); else P.append(make('p', { className: 'quiet', textContent: 'Pick something in the room or in the list to change it.' })); return; }
+    if (!ids.length) { if (this.zone === 'studio') this.shell(); else if (HALLS[this.zone]) this.canvas(); if (this.zone !== 'studio') P.append(make('p', { className: 'quiet', textContent: 'Pick something in the room or in the list to change it.' })); return; }
     const acts = make('div', { className: 'row' }, b('Duplicate', () => this.duplicate(), 'Ctrl+D'), b(ids.every(i => i.startsWith('fixed-')) ? 'Hide' : 'Delete', () => this.erase(), 'Delete'));
     const about = this.thing(ids[0])?.about, one = this.thing(ids[0])?.route, home = () => acts.append(b('Put back', () => this.set(k => { const f = this.level.fixed.get(k.id); k.at = [...f.home.at]; k.turn = [...f.home.turn]; delete k.size; }), 'Where it stood at first')), tell = () => { if (about) P.append(make('p', { className: 'quiet', textContent: about })); };
-    if (ids.length > 1) { const same = one && ids.every(id => this.thing(id)?.route === one); if (ids.every(id => this.level.fixed.has(id))) home(); P.append(make('h3', { textContent: same ? `${one}, ${ids.length} points` : `${ids.length} things` })); if (same) tell(); P.append( make('div', { className: 'row' }, b('Same height', () => this.line(1)), b('Line up X', () => this.line(0)), b('Line up Z', () => this.line(2)), b('Spread evenly', () => this.line(0, true))), acts); this.choices(); this.mason.panel(P); this.together(P); return; }
+    if (ids.length > 1) { const same = one && ids.every(id => this.thing(id)?.route === one); if (ids.every(id => this.level.fixed.has(id))) home(); P.append(make('h3', { textContent: same ? `${one}, ${ids.length} points` : `${ids.length} things` })); if (same) tell(); P.append(make('div', { className: 'row' }, b('Same height', () => this.line(1)), b('Line up X', () => this.line(0)), b('Line up Z', () => this.line(2)), b('Spread evenly', () => this.line(0, true))), acts); this.choices(); this.coats(P); this.mason.panel(P); this.together(P); return; }
     const id = ids[0], i = this.item(id), m = this.level.model(i.model), fixed = id.startsWith('fixed-'); acts.append(b(this.locked(id) ? 'Unlock' : 'Lock', () => this.set(k => { k.lock = !this.locked(id); if (!k.lock && id !== 'fixed-carpet') delete k.lock; }), 'A locked thing cannot be clicked in the room'));
     if (fixed) home();
-    P.append(fixed ? make('h3', { textContent: this.level.nameOf(i) }) : make('input', { className: 'title', value: this.level.nameOf(i), maxLength: 40, onchange: e => this.set(k => { const v = e.target.value.trim(); if (v && v !== m?.name) k.name = v; else delete k.name; }) }), acts); tell(); this.choices(); this.mason.panel(P); if ((!fixed || this.level.copies(id)) && !this.mason.drawn(id)) this.several(P, i);
+    P.append(fixed ? make('h3', { textContent: this.level.nameOf(i) }) : make('input', { className: 'title', value: this.level.nameOf(i), maxLength: 40, onchange: e => this.set(k => { const v = e.target.value.trim(); if (v && v !== m?.name) k.name = v; else delete k.name; }) }), acts); tell(); this.choices(); this.coats(P); this.mason.panel(P); if ((!fixed || this.level.copies(id)) && !this.mason.drawn(id)) this.several(P, i);
     // Place, turn and size, to the millimetre.
     const cells = {}, row = (label, key, k, step, dflt) => { const l = make('div', { className: 'nums' }, make('span', { textContent: label })); cells[key] = ['X', 'Y', 'Z'].map((axis, n) => { const f = make('input', { type: 'number', step, value: (i[key] || dflt)[n] * k, title: `${label} ${axis}`, onchange: () => { const v = parseFloat(f.value); if (!Number.isFinite(v)) return this.inspect(); this.set(t => { const l = [...(t[key] || dflt)]; if (key === 'size' && this.even) { const by = v / l[n]; l.forEach((q, a) => { l[a] = neat(q * by); }); } else l[n] = v / k; t[key] = l; if (key === 'size' && l.every(q => q === 1)) delete t.size; }); } }); f.ariaLabel = `${label} ${axis}`; l.append(f); return f; }); P.append(l); };
     P.append(make('div', { className: 'nums head' }, make('span'), ...['X', 'Y (up)', 'Z'].map(t => make('b', { textContent: t })))); row('Place (m)', 'at', 1, .01, [0, 0, 0]); row('Turn (°)', 'turn', 1, 1, [0, 0, 0]); row('Size (×)', 'size', 1, .05, [1, 1, 1]); this.even ??= true; P.append(make('label', { className: 'tick' }, make('input', { type: 'checkbox', checked: this.even, onchange: e => { this.even = e.target.checked; } }), 'Keep the proportions'));
@@ -331,6 +334,17 @@ export class Editor {
     const l = this.picked.map(id => this.item(id)), m = l[0].model && l.every(i => i.model === l[0].model) && !this.mason.drawn(l[0].id) && this.level.model(l[0].model); if (!m) return;
     for (const [k, o] of Object.entries(m.options || {})) if (!HIDE.has(k)) P.append(this.option(o.name || k, l[0].set?.[k] ?? o.is, o, v => this.set(t => { t.set = { ...t.set, [k]: v }; if (v === o.is) delete t.set[k]; if (!Object.keys(t.set).length) delete t.set; }), k === 'picture'));
   }
+  /** What a piece of the building is made of. With several picked, a change goes to every one that was built of the same. */
+  coats(P) {
+    const L = this.level, parts = new Map(); for (const id of this.picked) if (L.piece(id) || L.fixed.has(this.item(id).model)) L.skins(this.thing(id)).forEach((s, n) => { const key = s.m.uuid; if (!parts.has(key)) parts.set(key, { ...s, at: [] }); parts.get(key).at.push([id, 'm' + (n + 1)]); }); if (!parts.size) return;
+    const kinds = { ...WALLS, paint: 'Paint', gloss: 'Glossy paint', glow: 'Light' }, box = make('div', { className: 'coats' }, make('h3', { textContent: 'Materials' })), show = (at, on) => { for (const [id, k] of at) { const s = L.skins(this.thing(id))[k.slice(1) - 1]; for (const o of s.meshes) if (on) { o.userData.was ??= o.material; o.material = this.mark2 ??= new THREE.MeshBasicMaterial({ color: 0xffb52a }); } else if (o.userData.was) { o.material = o.userData.was; delete o.userData.was; } } };
+    const put = (at, spec, name) => { show(at, false); const by = new Map(); for (const [id, k] of at) { if (!by.has(id)) by.set(id, []); by.get(id).push(k); } this.commit([...by].map(([id, keys]) => { const before = copy(this.item(id)), after = copy(before); after.set = { ...after.set }; for (const k of keys) if (spec) after.set[k] = spec; else delete after.set[k]; if (!Object.keys(after.set).length) delete after.set; return { before, after }; }).filter(c => JSON.stringify(c.before) !== JSON.stringify(c.after)), null, false, name); };
+    [...parts.values()].forEach(({ m, at }, n) => {
+      const [id, k] = at[0], own = this.item(id).set?.[k], [kind, color] = own ? own.split(':') : ['', shade(m)], spec = (a, c) => put(at, [a, c, ...(a === 'carpet' || a === 'damask' ? ['c9a86a'] : [])].join(':'), 'Changed a material');
+      const s = make('select', { onchange: () => s.value ? spec(s.value, color) : put(at, null, 'Put a material back') }, make('option', { value: '', textContent: 'As it was built', selected: !own }), ...Object.entries(kinds).map(([v, t]) => make('option', { value: v, textContent: t, selected: v === kind }))), c = make('input', { type: 'color', value: '#' + color, onchange: () => spec(kind || 'paint', c.value.slice(1)) }), r = make('div', { className: 'opt two', onpointerenter: () => show(at, true), onpointerleave: () => show(at, false) }, make('span', { textContent: `Part ${n + 1}` }), s, c); s.ariaLabel = `Part ${n + 1}: material`; c.ariaLabel = `Part ${n + 1}: colour`; r.title = 'It lights up in the room while you point here'; s.onfocus = c.onfocus = () => show(at, false); box.append(r);
+      const same = [...L.fixed.values()].filter(f => f.zone === this.zone).flatMap(f => L.skins(f).flatMap((q, i) => q.m === m ? [[f.id, 'm' + (i + 1)]] : [])), others = same.filter(([i, q]) => this.item(i).set?.[q] !== own); if (others.length) box.append(make('button', { type: 'button', className: 'thing', textContent: `Same on ${others.length} more in this room`, onclick: () => put(same, own || null, 'Same material everywhere') }));
+    }); P.append(box);
+  }
   /** What may stand on the places you picked, such as the cars at Starlite: every model you light up can turn up there. */
   choices() {
     const l = this.picked.map(id => this.level.piece(id)?.pick), p = l[0], P = this.panel; if (!p || l.some(q => q?.names !== p.names)) return;
@@ -340,6 +354,7 @@ export class Editor {
       const by = new Map(this.picked.map((id, n) => [id, next[n]])); this.set(t => { const q = this.level.piece(t.id).pick, s = by.get(t.id); t.set = { ...t.set, [q.key]: s.join(',') }; if (s.length === 1 && s[0] === q.first) delete t.set[q.key]; if (!Object.keys(t.set).length) delete t.set; });
     };
     P.append(make('h3', { textContent: p.title }), make('div', { className: 'cards may' }, ...all.map(k => { const n = lists.filter(s => s.includes(k)).length, b = make('button', { type: 'button', title: n && n < l.length ? 'On for some of these places' : '', onclick: () => flip(k) }, this.sketch('car ' + k, () => p.draw(k)), make('span', { textContent: p.names[k] })); b.setAttribute('aria-pressed', n === l.length ? 'true' : n ? 'mixed' : 'false'); return b; })));
+    if (p.tint !== undefined) { const was = p.tint.toString(16).padStart(6, '0'); P.append(this.option('Colour of the car', this.item(this.picked[0]).set?.color || was, { is: was }, v => this.set(t => { t.set = { ...t.set, color: v }; if (v === was) delete t.set.color; if (!Object.keys(t.set).length) delete t.set; }))); }
     const same = [...this.level.things.values()].filter(t => t.zone === this.zone && t.group.visible && this.level.piece(t.id)?.pick?.names === p.names).map(t => t.id), days = this.peek(), next = make('button', { type: 'button', textContent: 'Show another day', title: 'Only you see this', onclick: () => { this.peek(1); this.inspect(); } });
     P.append(make('p', { className: 'quiet', textContent: `${one ? `${days ? `In ${days} ${days === 1 ? 'day' : 'days'}` : 'Today'}: ${p.names[p.now()].toLowerCase()}. ` : days ? `This is what stands there in ${days} ${days === 1 ? 'day' : 'days'}. ` : ''}Every morning each place draws one of its models, the same for everybody. A car somebody sits in stays.` }),
       make('div', { className: 'row' }, next, ...(days ? [make('button', { type: 'button', textContent: 'Back to today', onclick: () => { this.peek(0); this.inspect(); } })] : []), ...(same.length > l.length ? [make('button', { type: 'button', textContent: 'Pick all places', onclick: () => this.pick(same) })] : [])));
@@ -351,6 +366,13 @@ export class Editor {
     else if (typeof o.is === 'number') { const n = make('output', { textContent: value }); f = make('input', { type: 'range', min: o.min ?? 0, max: o.max ?? 10, step: o.step ?? .01, value, oninput: () => { n.textContent = f.value; }, onchange: () => done(+f.value) }); return make('label', { className: 'opt' }, make('span', { textContent: label }), f, n); }
     else if (/^[0-9a-f]{6}$/.test(o.is)) f = make('input', { type: 'color', value: '#' + value, onchange: () => done(f.value.slice(1)) }); else f = make('input', { type: 'text', value, maxLength: 200, onchange: () => done(f.value) });
     return make('label', { className: 'opt' }, make('span', { textContent: label }), f);
+  }
+  /** The film screen of this hall. */
+  canvas() {
+    const id = 'screen-' + this.zone, i = this.level.items.get(id), s = this.room.screen, f = this.room.first || s, top = { drivein: 32, imax: 23 }[this.zone] || 20; this.panel.append(make('h3', { textContent: 'The film screen' }));
+    const set = (k, v, is) => { const before = i ? copy(i) : null, after = { id, model: 'screen', zone: this.zone, at: [0, 0, 0], turn: [0, 0, 0], set: { ...i?.set, [k]: v } }; if (Math.abs(v - is) < .001) delete after.set[k]; this.commit([{ before, after: Object.keys(after.set).length ? after : null }].filter(c => c.before || c.after), null, false, 'Changed the screen'); };
+    for (const [k, name, v, o] of [['w', 'Width (m)', s.w, { is: neat(f.w), min: 3, max: top, step: .1 }], ['y', 'Height of the middle (m)', s.y, { is: neat(f.y), min: neat(f.y - 4), max: neat(f.y + 4), step: .05 }], ['out', 'Away from the wall (m)', s.z - f.z, { is: 0, min: 0, max: 15, step: .1 }]]) this.panel.append(this.option(name, neat(v, 100), o, q => set(k, q, o.is)));
+    if (i) this.panel.append(make('button', { type: 'button', textContent: 'As it was at first', onclick: () => this.commit([{ before: copy(i), after: null }], null, false, 'The first screen') }));
   }
   /** Room 5 itself: how large it is and what it is made of. */
   shell() {

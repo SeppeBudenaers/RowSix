@@ -58,7 +58,7 @@ const cells = new Map(), NONE = [];
 const rooms = {}, people = new Map(), shows = {}, interactables = [], colliders = [], beams = {}, slides = {};
 let mode = 'start', socket, myId = null, offset = 0, bestRtt = Infinity, lanUrl = null, online = false, show, foyer, secrets, awards, editor = null, house = 1, fade = 1, volume = store.get('volume', 80), speed = store.get('speed', 100), low = store.get('low', false), locked = false, gameLock = false;
 const now = () => Date.now() / 1000 + offset;
-const level = new Level(rooms, { changed: zone => { if (!built) return; layout(); resettle(zone); }, say: t => note(t), sky: zone => { if (!built) return; clearTimeout(late[zone]); late[zone] = setTimeout(() => { photograph(rooms[zone]); zoneShown = null; }, 500); } }); const late = {}; let built = false;
+const level = new Level(rooms, { changed: zone => { if (!built) return; layout(); resettle(zone); }, say: t => note(t), rehang: r => { rehang(r); if (built) later(r); }, sky: zone => { if (!built) return; clearTimeout(late[zone]); late[zone] = setTimeout(() => { photograph(rooms[zone]); zoneShown = null; }, 500); } }); const late = {}; let built = false;
 const homemade = rules({ level, me, sfx, note, now: () => now(), near: p => near(p), toss: () => toss, send: m => send(m), id: () => myId, rooms, present: () => mode !== 'edit' && mode !== 'start' && !secrets?.below.on, walking: () => mode === 'walk' && !secrets?.below.on && !secrets?.below.falling, editing: () => mode === 'edit', go: zone => { if (me.seat) stand(); enterRoom(zone); sfx.play('door'); }, ship: to => { if (rooms.starship.busy()) return; runProp('jump:' + to); send({ type: 'ship', place: to }); } });
 
 function build() {
@@ -77,13 +77,13 @@ function build() {
   secrets = eggs({ scene, camera, rooms, foyer, me, people, keys, sfx, note, post, now, near, toss: () => toss, id: () => myId, found: id => awards.found(id), complete: () => awards.complete, prop: n => actions.prop(n), tell: n => send({ type: 'prop', name: n }), arm: () => (armSkins(), { skin, sleeve }), lock: v => { gameLock = v; }, walking: () => mode === 'walk', editing: () => mode === 'edit', filled: () => fill, playing: () => !!shows[me.zone]?.playing, show: () => show, state: () => shows[me.zone],
     kick: () => { gesture.kick = 1; me.pitch = clamp(me.pitch + .06, -1.45, 1.45); }, drop: () => hold(null), spill: k => { me.load *= k; inHand()?.userData.fill?.(me.load); }, storm: (from, to, n) => toss.storm(from, to, low ? n / 3 | 0 : n) });
   rooms.starship.code = STAR_CODE; homemade.star(); for (const s of rooms.drivein.seats) if (!s.world) { s.world = rooms.drivein.group.localToWorld(new THREE.Vector3(s.x, s.y, s.z)); s.yaw = rooms.drivein.rot; }
-  rooms.drivein.before = () => rooms.drivein.park(carDay + ahead, parked); level.open(); layout(); built = true;
+  foyer.body = rooms.drivein.body; foyer.before = () => foyer.park(carDay + ahead); rooms.drivein.before = () => rooms.drivein.park(carDay + ahead, parked); level.open(); layout(); built = true;
 }
 /** The day of the cars at Starlite. The server says when a new one starts: in the morning, and never while somebody sits there. */
 const today = () => Math.floor((now() - 5 * 3600) / 86400); let carDay = today(), ahead = 0;
 /** Does somebody sit in the car on this place? */
 const parked = i => [me.seat?.id, ...[...people.values()].map(p => p.seat)].some(id => { if (typeof i === 'string') return id?.startsWith(i); const n = /^drivein:(\d+)$/.exec(id || ''); return n && n[1] >> 2 === i; });
-function repark() { if (rooms.drivein.park(carDay + ahead, parked)) { for (const z of new Set(['drivein', ...[...level.things.values()].filter(t => t.own).map(t => t.zone)])) level.settle(z); editor?.changed(); } }
+function repark() { if (foyer.park(carDay + ahead)) { level.settle('lobby'); editor?.changed(); } if (rooms.drivein.park(carDay + ahead, parked)) { for (const z of new Set(['drivein', ...[...level.things.values()].filter(t => t.own).map(t => t.zone)])) level.settle(z); editor?.changed(); } }
 /** Everything you can bump into and use, worked out again whenever the level changes. */
 function layout() {
   interactables.length = colliders.length = 0; cells.clear();
@@ -110,10 +110,13 @@ function resettle(zone) {
   if (me.seat && me.zone === zone) { const s = findSeat(me.seat.id); if (s) { if (s.world.distanceTo(me.pos) > .001 || s !== me.seat) { me.seat = s; me.pos.copy(s.world); } } else stand(); }
 }
 /** Hangs the screen of Room 5 again after its size changed. */
-function reshape() {
-  const r = rooms.studio, b = beams.studio; r.shape(level.lib.room); for (const m of r.hung) { m.geometry.dispose(); m.removeFromParent(); } for (const m of [b.mesh, b.dust, b.flare, ...b.shadows]) m.removeFromParent();
-  addScreen(r); beams.studio = new Beam(r.group, r.lens, r.screen, r.haze); beams.studio.placeClip(); if (filmRoom === 'studio') { show.room = null; filmRoom = null; } zoneShown = null; level.settle('studio');
-  clearTimeout(reshape.later); reshape.later = setTimeout(() => { for (const m of r.group.children) m.updateMatrixWorld(true); photograph(r); zoneShown = null; }, 500);
+function rehang(r) {
+  const b = beams[r.name]; for (const m of r.hung) { m.geometry.dispose(); m.removeFromParent(); } for (const m of [b.mesh, b.dust, b.flare, ...b.shadows]) m.removeFromParent();
+  addScreen(r); beams[r.name] = new Beam(r.group, r.lens, r.screen, r.haze); beams[r.name].placeClip(); if (filmRoom === r.name) { show.room = null; filmRoom = null; } zoneShown = null;
+}
+function reshape() { const r = rooms.studio; r.shape(level.lib.room); rehang(r); level.settle('studio'); later(r); }
+function later(r) {
+  clearTimeout(late[r.name]); late[r.name] = setTimeout(() => { for (const m of r.group.children) m.updateMatrixWorld(true); photograph(r); zoneShown = null; }, 500);
 }
 /** Photographs each room from its middle, twice, so that light bounces off its own walls. */
 async function capture() {

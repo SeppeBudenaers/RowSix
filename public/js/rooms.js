@@ -303,10 +303,10 @@ export function drivein() {
   const PLATES = ['OUTATIME', 'KA CHOW', 'VROOM 1', 'ECTO 12', '88 MPH', 'FAMILY', 'NO 5 LIVE', 'BEEP BEEP', 'RU 18', 'GREASED', 'I M LATE', 'NOT A BOT'], plates = new THREE.MeshStandardMaterial({ roughness: .4, map: canvasTex(1024, 1024, (g, w) => PLATES.forEach((t, i) => { const x = i % 3 * w / 3, y = Math.floor(i / 3) * 90; g.fillStyle = ['#f4f1e6', '#1d3f7d', '#f0b429'][i % 3]; g.fillRect(x, y, w / 3, 90); g.fillStyle = i % 3 === 1 ? '#fff' : '#1a1d28'; g.font = '900 62px Urbanist'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x + w / 6, y + 48, 310); })) }), black = mat(0x0c0c0e, .75);
   /** One car, standing at 0, 0. */
   const body = (model, color, paint = lacquer, window = pane) => { const m = shape(model), im = instanced(m.body, paint, [{ x: 0, y: 0, z: 0 }]), g = new THREE.Group(); im.setColorAt(0, new THREE.Color(color)); g.add(im, new THREE.Mesh(m.panes, window)); return g; };
-  const extra = new Map(), draw = (s, day) => { const n = CAR_ORDER.filter(k => s.list.includes(k)); return n[Math.floor(luck(day, s.n) * n.length)]; };
+  r.body = body; const extra = new Map(), draw = (s, day) => { const n = CAR_ORDER.filter(k => s.list.includes(k)); return n[Math.floor(luck(day, s.n) * n.length)]; };
   /** A place around x, z for the piece `p`. `i` chooses its plate, `n` its luck, `who` tells whose seats are taken. */
   const place = (p, { i, n, who, x, z, first, color, horn, id, name }) => {
-    const cars = {}, s = { model: null, list: [first], n, who }; r.props[horn] = play => { if (s.model !== NO_CAR) play('honk:' + s.model); };
+    const home = color, cars = {}, s = { model: null, list: [first], n, who }; r.props[horn] = play => { if (s.model !== NO_CAR) play('honk:' + s.model); };
     /** Puts this model here, with its own seats, horn and size. */
     s.park = model => {
       s.model = model; for (const k in cars) cars[k].visible = k === model; p.seats.length = p.solids.length = p.interact.length = 0; if (model === NO_CAR) return; const m = shape(model);
@@ -316,7 +316,7 @@ export function drivein() {
       p.interact.push({ x, y: m.honk[0], z: z + m.honk[1], label: () => 'Honk', act: a => a.prop(horn) });
     };
     /** The level says which models may stand here. */
-    p.tune = set => { const l = String(set?.models ?? '').split(',').filter(k => CARS[k]); s.list = l.length ? l : [first]; }; p.pick = { key: 'models', names: CARS, first, now: () => s.model, title: 'May park here', draw: k => k === NO_CAR ? null : body(k, color, carMaterial(), pane.clone()) }; return s;
+    p.tune = set => { const l = String(set?.models ?? '').split(',').filter(k => CARS[k]); s.list = l.length ? l : [first]; const c = /^[0-9a-f]{6}$/i.test(set?.color) ? parseInt(set.color, 16) : home; if (c !== color) { color = c; for (const g of Object.values(cars)) { g.children[0].setColorAt(0, new THREE.Color(color)); g.children[0].instanceColor.needsUpdate = true; } } }; p.pick = { key: 'models', tint: color, names: CARS, first, now: () => s.model, title: 'May park here', draw: k => k === NO_CAR ? null : body(k, color, carMaterial(), pane.clone()) }; return s;
   };
   const lot = LOT.map(([first, color], i) => {
     const x = [-9.75, -3.25, 3.25, 9.75][i % 4], z = [-13, -21, -29][i >> 2], close = piece.open(`car-${i + 1}`, `Parking place ${i + 1}`, x, z, 0, { on: 'floor' });

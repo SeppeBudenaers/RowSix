@@ -27,3 +27,4 @@
 
 #editor .hole .wide { grid-column: 1 / -1; justify-self: stretch; } #editor .hole > h3 { grid-column: 1 / -1; } #editor .hole input { width: 100%; } #editor .thing { text-align: left; overflow-wrap: anywhere; } #editor .egg { display: grid; gap: 2px; }
 #editor .quick { display: flex; flex-wrap: wrap; gap: 5px; } #editor .quick button { padding: 6px 9px; font-size: 14px; background: #ffffff1f; } #editor .quick button:hover { background: #ffffff33; } #editor .shelves .row { justify-content: space-between; align-items: center; } #editor .shelves .opt select, #editor .shelves .opt input[type=text] { min-width: 0; }
+#editor .coats { display: grid; gap: 7px; } #editor .coats .two { padding: 3px; margin: -3px; border-radius: 7px; } #editor .coats .two:hover { background: #ffb52a33; } #editor .coats .thing { justify-self: end; padding: 4px 9px; font-size: 13px; }

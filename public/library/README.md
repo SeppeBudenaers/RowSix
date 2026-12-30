@@ -73,6 +73,13 @@ What the Build tab draws is in `level.json` too, in every room:
 - `stairs`: `at` is the front of the first step, they climb towards minus z. If `h` ends at the top of a drawn floor, that floor opens by itself.
   Without a floor around the top: `"guard": false`.
 
+- Anything of the building can be made of something else: `"set": {"m1": "wood:4a2413", "m2": "paint:20243a:.4"}` on its `fixed-` line (or on a copy). The parts are numbered
+  in the order in which the editor shows them under Materials; the materials are those at the end of this page.
+- In front of the lobby: `fixed-outside-car-1` to `11`, `fixed-outside-tree-1` to `5`, `fixed-outside-lamp-1` to `4`. Such a car takes `models` like a place at Starlite, and also
+  `plain`. All cars take `color`: `"set": {"models": "comet,plain", "color": "22aa66"}`. The sign near the doors is `fixed-invite`.
+- The film screen of a hall: `{"id": "screen-imax", "model": "screen", "zone": "imax", "at": [0, 0, 0], "turn": [0, 0, 0], "set": {"w": 14, "y": 1.5, "out": 3}}`: its width, the height
+  of its middle, and how far it hangs from the wall. Also `screen-palace`, `screen-starship`, `screen-drivein`.
+
 ### Your own Easter eggs
 "When this happens, do that" is one line in `level.json` too (the Eggs tab in the editor). Things are named by their id and stand in the same room:
 
